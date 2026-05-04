@@ -6,10 +6,12 @@
 
 use crate::error::{Error, Result};
 use crate::formats::amber::{AMBERTrajFormat, Convention, FileMode};
+#[cfg(feature = "pdb")]
 use crate::formats::pdb::PDBFormat;
 use crate::formats::sdf::SDFFormat;
 use crate::formats::smi::SMIFormat;
 use crate::formats::tng::TNGFormat;
+#[cfg(feature = "xyz")]
 use crate::formats::xyz::XYZFormat;
 use crate::frame::Frame;
 use std::fs::File;
@@ -23,8 +25,11 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum FormatKind {
     /// XYZ file format.
+    #[cfg(feature = "xyz")]
     XYZ,
+
     /// PDB file format.
+    #[cfg(feature = "pdb")]
     PDB,
     /// SMILES file format.
     SMI,
@@ -53,7 +58,10 @@ impl FormatKind {
             .ok_or_else(|| Error::UnknownFormat(path.display().to_string()))?;
 
         match ext.to_ascii_lowercase().as_str() {
+            #[cfg(feature = "xyz")]
             "xyz" => Ok(Self::XYZ),
+
+            #[cfg(feature = "pdb")]
             "pdb" => Ok(Self::PDB),
             "smi" => Ok(Self::SMI),
             "sdf" => Ok(Self::SDF),
@@ -181,7 +189,9 @@ impl<C: Codec> TextWriter<C> {
 macro_rules! format_dispatch {
     ($self:expr, $method:ident $(, $arg:expr)*) => {
         match $self {
+            #[cfg(feature = "xyz")]
             Self::Xyz(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "pdb")]
             Self::Pdb(inner) => inner.$method($($arg),*),
             Self::Smi(inner) => inner.$method($($arg),*),
             Self::Sdf(inner) => inner.$method($($arg),*),
@@ -194,7 +204,9 @@ macro_rules! format_dispatch {
 /// Format reader — one variant per supported format.
 /// Text formats are wrapped in [`TextReader`], binary formats appear directly.
 pub(crate) enum FormatReader {
+    #[cfg(feature = "xyz")]
     Xyz(TextReader<XYZFormat>),
+    #[cfg(feature = "pdb")]
     Pdb(TextReader<PDBFormat>),
     Smi(TextReader<SMIFormat>),
     Sdf(TextReader<SDFFormat>),
@@ -205,7 +217,9 @@ pub(crate) enum FormatReader {
 impl FormatReader {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
+            #[cfg(feature = "xyz")]
             FormatKind::XYZ => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
+            #[cfg(feature = "pdb")]
             FormatKind::PDB => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
             FormatKind::SMI => Ok(Self::Smi(TextReader::open(path, SMIFormat::default())?)),
             FormatKind::SDF => Ok(Self::Sdf(TextReader::open(path, SDFFormat)?)),
@@ -242,7 +256,9 @@ impl FormatReader {
 /// Format writer — one variant per supported format.
 /// Text formats are wrapped in [`TextWriter`], binary formats appear directly.
 pub(crate) enum FormatWriter {
+    #[cfg(feature = "xyz")]
     Xyz(TextWriter<XYZFormat>),
+    #[cfg(feature = "pdb")]
     Pdb(TextWriter<PDBFormat>),
     Smi(TextWriter<SMIFormat>),
     Sdf(TextWriter<SDFFormat>),
@@ -257,12 +273,13 @@ fn unsupported(kind: FormatKind, operation: &str) -> Error {
 impl FormatWriter {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
-            FormatKind::XYZ
-            | FormatKind::PDB
-            | FormatKind::SMI
-            | FormatKind::SDF
-            | FormatKind::AMBERRestart
-            | FormatKind::TNG => Err(unsupported(kind, "append")),
+            #[cfg(feature = "xyz")]
+            FormatKind::XYZ => Err(unsupported(kind, "append")),
+            #[cfg(feature = "pdb")]
+            FormatKind::PDB => Err(unsupported(kind, "append")),
+            FormatKind::SMI | FormatKind::SDF | FormatKind::AMBERRestart | FormatKind::TNG => {
+                Err(unsupported(kind, "append"))
+            }
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Append,
@@ -275,7 +292,9 @@ impl FormatWriter {
     }
     pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
+            #[cfg(feature = "xyz")]
             FormatKind::XYZ => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
+            #[cfg(feature = "pdb")]
             FormatKind::PDB => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
             FormatKind::SMI => Ok(Self::Smi(TextWriter::create(path, SMIFormat::default())?)),
             FormatKind::SDF => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),

@@ -19,7 +19,7 @@ rust-version = "1.91.1"
 [dependencies]
 thiserror = "2.0.21"
 nalgebra = "0.35.0"
-phf = { version = "0.14.0", features = ["macros"]}
+phf = { version = "0.14.0", features = ["macros"], optional = true }
 log = "0.4.35"
 yowl = "0.4.0"
 netcdf3 = "0.6.1"
@@ -30,6 +30,14 @@ criterion = { version = "0.8.2", features = ["html_reports"]}
 assert_approx_eq = "1.1.0"
 tempfile = "3.27.0"
 
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["xyz"]
+xyz = []
+pdb = ["dep:phf"]
 
 [[bench]]
 name = "tng"
@@ -42,10 +50,12 @@ harness = false
 [[bench]]
 name = "xyz"
 harness = false
+required-features = ["xyz"]
 
 [[bench]]
 name = "pdb"
 harness = false
+required-features = ["pdb"]
 
 [[bench]]
 name = "amber"

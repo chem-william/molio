@@ -18,6 +18,12 @@ Currently supports
 | AMBER Traj          | .ncrst    |
 | TNG (read-only)     | .tng      |
 
+XYZ and PDB support are behind the `xyz` and `pdb` cargo features. Only `xyz` is enabled by default; to read and write PDB files, enable `pdb`:
+
+```sh
+cargo add molio --features pdb
+```
+
 This project is heavily inspired by [`chemfiles`](https://github.com/chemfiles/chemfiles/), a modern C++ library with the same purpose.
 
 ## Usage
@@ -55,7 +61,7 @@ use molio::{Atom, Frame, Trajectory};
 
 fn main() -> molio::Result<()> {
     // Create a trajectory file for writing
-    let path = Path::new("output.pdb");
+    let path = Path::new("output.xyz");
     let mut writer = Trajectory::create(path)?;
 
     // Populate Frame with a single C atom with position [1.0, 2.0, 3.0]
