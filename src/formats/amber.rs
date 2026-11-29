@@ -339,7 +339,7 @@ fn scale_factor(variable: &Variable) -> Result<f64, CError> {
 }
 
 #[derive(Copy, Debug, Clone)]
-#[allow(dead_code)]
+#[expect(dead_code)]
 enum FortranFormat {
     Char { width: u16, repeat: u16 },
     Int { width: u16, repeat: u16 },
@@ -493,7 +493,7 @@ enum PeriodicBox {
 
 #[derive(Copy, Clone, Debug, Default)]
 /// The following descriptions are directly from the specification: https://ambermd.org/prmtop.pdf
-#[allow(non_snake_case, dead_code)]
+#[expect(non_snake_case, dead_code)]
 struct Pointers {
     /// Number of atoms
     NATOM: u64,
