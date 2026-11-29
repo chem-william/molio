@@ -132,7 +132,9 @@ impl TNGFormat {
     }
 
     pub fn create(_path: &Path) -> Result<Self, CError> {
-        unimplemented!("create (and write) is still unimplemented for TNG")
+        Err(CError::UnsupportedFileFormat(
+            "TNG (writing not supported)".to_string(),
+        ))
     }
 
     pub fn read(&mut self) -> Result<Frame, CError> {

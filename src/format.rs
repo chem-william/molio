@@ -250,19 +250,24 @@ pub(crate) enum FormatWriter {
     Tng(TNGFormat),
 }
 
+fn unsupported(kind: FormatKind, operation: &str) -> CError {
+    CError::UnsupportedFileFormat(format!("{kind:?} ({operation} not supported)"))
+}
+
 impl FormatWriter {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self, CError> {
         match kind {
-            FormatKind::XYZ | FormatKind::PDB | FormatKind::SMI | FormatKind::SDF => {
-                unimplemented!("we cannot append to a text format")
-            }
+            FormatKind::XYZ
+            | FormatKind::PDB
+            | FormatKind::SMI
+            | FormatKind::SDF
+            | FormatKind::AMBERRestart
+            | FormatKind::TNG => Err(unsupported(kind, "append")),
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Append,
                 Convention::Amber,
             )?)),
-            FormatKind::AMBERRestart => unimplemented!("amber restart open on formatwriter"),
-            FormatKind::TNG => unimplemented!("tng cannot append"),
             FormatKind::Guess => {
                 unreachable!("Guess should be resolved before reaching FormatWriter")
             }
@@ -275,7 +280,7 @@ impl FormatWriter {
             FormatKind::SMI => Ok(Self::Smi(TextWriter::create(path, SMIFormat::default())?)),
             FormatKind::SDF => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::create(path)?)),
-            FormatKind::AMBERRestart => unimplemented!("amber restart create on formatwriter"),
+            FormatKind::AMBERRestart => Err(unsupported(kind, "create")),
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::create(path)?)),
             FormatKind::Guess => {
                 unreachable!("Guess should be resolved before reaching FormatWriter")
