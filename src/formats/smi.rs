@@ -422,7 +422,6 @@ impl Codec for SMIFormat {
         let Ok(mut parsed_smiles) = built_smiles else {
             let e = line.trim();
             warn!("could not parse '{e}'. skipping for now");
-            eprintln!("could not parse '{e}'. skipping for now");
             return Ok(Frame::new());
         };
 

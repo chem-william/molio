@@ -885,8 +885,8 @@ impl PDBFormat {
 
         info.resname.clone_from(&residue.name);
         if info.resname.len() > 3 {
-            eprint!(
-                "warning: residue '{}' name is too long, it will be truncated",
+            warn!(
+                "residue '{}' name is too long, it will be truncated",
                 info.resname
             );
             info.resname = info.resname.chars().take(3).collect();
