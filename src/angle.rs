@@ -49,7 +49,7 @@ impl Angle {
             "can not have the same atom twice in an angle"
         );
         Angle {
-            data: [std::cmp::min(i, k), j, std::cmp::max(i, k)],
+            data: [i.min(k), j, i.max(k)],
         }
     }
 }

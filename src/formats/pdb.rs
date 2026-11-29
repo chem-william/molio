@@ -510,7 +510,7 @@ impl PDBFormat {
         frame.unit_cell = unit_cell;
 
         if line.len() >= 55 {
-            let space_group_slice = &line[55..std::cmp::min(line.len(), 65)];
+            let space_group_slice = &line[55..line.len().min(65)];
             // TODO: handle this as a warning (somehow)?
             let space_group = std::str::from_utf8(space_group_slice).unwrap();
             if !space_group.contains("P 1") && !space_group.contains("P1") {
@@ -852,7 +852,7 @@ impl PDBFormat {
 
     fn to_pdb_index(value: i64, width: usize) -> String {
         let encoded = encode_hybrid36(width, value + 1);
-        if encoded.chars().nth(0).unwrap() == '*'
+        if encoded.starts_with('*')
             && (value == MAX_HYBRID36_W4_NUMBER || value == MAX_HYBRID36_W5_NUMBER)
         {
             let t = if width == 5 { "atom" } else { "residue" };
@@ -906,7 +906,7 @@ impl PDBFormat {
                 "residues's chain id '{}' is too long, it will be trunctated",
                 info.chainid
             );
-            info.chainid = info.chainid.chars().nth(0).unwrap().to_string();
+            info.chainid = info.chainid.chars().next().unwrap().to_string();
         }
 
         info.insertion_code = residue
@@ -919,7 +919,7 @@ impl PDBFormat {
                 "residue's insertion code '{}' is too long, it will be truncated",
                 info.insertion_code
             );
-            info.insertion_code = info.insertion_code.chars().nth(0).unwrap().to_string();
+            info.insertion_code = info.insertion_code.chars().next().unwrap().to_string();
         }
 
         info.segment = residue
@@ -1000,7 +1000,7 @@ impl Codec for PDBFormat {
                     if line.len() < 11 {
                         continue;
                     }
-                    let end = std::cmp::min(line.len(), 80);
+                    let end = line.len().min(80);
                     let title = line[10..end].trim_ascii();
                     let current = frame
                         .properties
@@ -1254,7 +1254,7 @@ impl Codec for PDBFormat {
                     PDBFormat::to_pdb_index(correction, 5)
                 )?;
 
-                let last = std::cmp::min(connections, 4 * (conect_line + 1));
+                let last = connections.min(4 * (conect_line + 1));
                 for c_ij in c.iter().take(last).skip(4 * conect_line) {
                     write!(writer, "{:>5}", PDBFormat::to_pdb_index(*c_ij, 5))?;
                 }
