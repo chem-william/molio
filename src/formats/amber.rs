@@ -798,7 +798,7 @@ impl AMBERTrajFormat {
                     ..Default::default()
                 });
             }
-            Err(e) => return Err(CError::GenericError(e.to_string())),
+            Err(e) => return Err(e.into()),
         };
 
         validate_common(&file_reader, convention.as_str())?;
