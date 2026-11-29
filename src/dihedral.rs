@@ -51,7 +51,7 @@ impl Dihedral {
             "cannot have an atom twice in a dihedral angle"
         );
 
-        let data = if std::cmp::max(i, j) < std::cmp::max(k, m) {
+        let data = if i.max(j) < k.max(m) {
             [i, j, k, m]
         } else {
             [m, k, j, i]

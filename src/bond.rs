@@ -76,8 +76,8 @@ impl Bond {
     #[must_use]
     pub fn new(i: usize, j: usize) -> Self {
         assert!(i != j, "can not have a bond between an atom and itself");
-        let a = std::cmp::min(i, j);
-        let b = std::cmp::max(i, j);
+        let a = i.min(j);
+        let b = i.max(j);
         Bond { data: [a, b] }
     }
 }

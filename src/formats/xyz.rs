@@ -119,11 +119,11 @@ impl XYZFormat {
                     properties.insert(name.to_string(), PropertyKind::Vector3D);
                 }
                 (1, k) => {
-                    properties.insert(name.to_string(), k.clone());
+                    properties.insert(name.to_string(), *k);
                 }
                 (n, k) => {
                     for i in 0..n {
-                        properties.insert(format!("{name}_{i}"), k.clone());
+                        properties.insert(format!("{name}_{i}"), *k);
                     }
                 }
             }

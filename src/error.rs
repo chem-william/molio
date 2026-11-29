@@ -6,6 +6,7 @@
 use thiserror::Error;
 
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum CError {
     #[error("Unsupported file format: `{0}`")]
     UnsupportedFileFormat(String),
@@ -21,7 +22,7 @@ pub enum CError {
     },
     #[error("unknown format: {0}")]
     UnknownFormat(String),
-    #[error("")]
+    #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
     #[error("Failed to parse float: {0}")]
     ParseFloatError(#[from] std::num::ParseFloatError),
@@ -35,22 +36,16 @@ pub enum CError {
         actual_record_type: String,
         reason: String,
     },
-}
-
-impl From<netcdf3::ReadError> for CError {
-    fn from(err: netcdf3::ReadError) -> Self {
-        Self::GenericError(err.to_string())
-    }
-}
-
-impl From<netcdf3::error::InvalidDataSet> for CError {
-    fn from(err: netcdf3::error::InvalidDataSet) -> Self {
-        Self::GenericError(err.to_string())
-    }
+    #[error("netcdf read error: {0}")]
+    NetcdfRead(#[from] netcdf3::ReadError),
+    #[error("invalid netcdf data set: {0}")]
+    NetcdfDataSet(#[from] netcdf3::error::InvalidDataSet),
+    #[error("netcdf write error: {0:?}")]
+    NetcdfWrite(netcdf3::WriteError),
 }
 
 impl From<netcdf3::WriteError> for CError {
     fn from(err: netcdf3::WriteError) -> Self {
-        Self::GenericError(format!("{err:?}"))
+        Self::NetcdfWrite(err)
     }
 }

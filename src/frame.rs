@@ -61,7 +61,7 @@ impl Frame {
     /// Index of the frame in the file.
     ///
     /// This is set by [`Trajectory`] when reading.
-    pub fn get_frame_index(&self) -> usize {
+    pub fn frame_index(&self) -> usize {
         self.index
     }
 
