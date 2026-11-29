@@ -714,10 +714,9 @@ impl PDBFormat {
         let mut bonds_to_add = Vec::with_capacity(residues.len() * 3);
 
         for residue in residues {
-            let residue_table = find(&residue.name);
-            if residue_table.is_none() {
+            let Some(residue_table) = find(&residue.name) else {
                 continue;
-            }
+            };
 
             let mut atom_name_to_index = HashMap::<String, usize>::new();
             for &atom in residue {
@@ -774,7 +773,7 @@ impl PDBFormat {
                 bonds_to_add.push((ho5, o5));
             }
 
-            for link in residue_table.unwrap() {
+            for link in residue_table {
                 let first_atom = atom_name_to_index.get(pdb_connectivity::INTERNER[link.0]);
                 let second_atom = atom_name_to_index.get(pdb_connectivity::INTERNER[link.1]);
 
@@ -869,14 +868,12 @@ impl PDBFormat {
     ) -> ResidueInformation {
         let mut info = ResidueInformation::new();
 
-        if residue.is_none() {
+        let Some(residue) = residue else {
             let val = *max_resid;
             *max_resid += 1;
             info.resid = PDBFormat::to_pdb_index(val, 4);
             return info;
-        }
-
-        let residue = residue.as_ref().unwrap();
+        };
 
         if residue
             .get("is_standard_pdb")

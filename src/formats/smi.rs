@@ -419,13 +419,12 @@ impl Codec for SMIFormat {
         read(smiles, &mut builder, Some(&mut trace)).expect("Failed to parse SMILES");
         let built_smiles = builder.build();
 
-        if built_smiles.is_err() {
+        let Ok(mut parsed_smiles) = built_smiles else {
             let e = line.trim();
             warn!("could not parse '{e}'. skipping for now");
             eprintln!("could not parse '{e}'. skipping for now");
             return Ok(Frame::new());
-        }
-        let mut parsed_smiles = built_smiles.unwrap();
+        };
 
         topology.atoms.reserve(parsed_smiles.len());
         for (i, yowl_atom) in parsed_smiles.iter_mut().enumerate() {
