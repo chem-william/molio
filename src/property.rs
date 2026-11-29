@@ -13,7 +13,7 @@ use crate::error::CError;
 
 const EPSILON: f64 = 1e-12;
 
-#[derive(PartialEq, Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PropertyKind {
     Bool,
     Double,
