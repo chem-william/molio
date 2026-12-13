@@ -1,0 +1,14 @@
+HELIX    1   1 ALA A    1  GLY B    2  1                                   2
+HELIX    2   2 ALA A   1x  GLY A    2  1                                   2
+HELIX    3   3 ALA A    1  GLY A    2  0                                   2
+HELIX    4   4 ALA A    1  GLY A    2 xx                                   2
+SHEET    1   A 1 ALA A   1  GLY B   2  0
+SHEET    1   A 1 ALA A  1x  GLY A   2  0
+TURN     1  T1 ALA A   1  GLY B   2 
+TURN     1  T1 ALA A  1x  GLY A   2 
+HELIX    5   5 SER A    3  LEU A    4  1                                   2
+ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00  0.00           C
+ATOM      2  CA  GLY A   2       3.800   0.000   0.000  1.00  0.00           C
+ATOM      3  CA  SER A   3       7.600   0.000   0.000  1.00  0.00           C
+ATOM      4  CA  LEU A   4      11.400   0.000   0.000  1.00  0.00           C
+END

@@ -584,11 +584,11 @@ impl PDBFormat {
         }
     }
 
-    fn parse_helix(&mut self, line: &[u8]) -> Result<(), CError> {
+    fn parse_helix(&mut self, line: &[u8]) {
         // the helix class in columns 39-40 is the last field we need
         if line.len() < 40 {
             warn!("HELIX record too short: {}", as_str(line));
-            return Ok(());
+            return;
         }
 
         let chain_start = line[19] as char;
@@ -598,13 +598,17 @@ impl PDBFormat {
         let resname_start = line[15..18].trim_ascii();
         let resname_end = line[27..30].trim_ascii();
 
-        let resid_start = decode_hybrid36(4, &line[21..25])?;
-        let resid_end = decode_hybrid36(4, &line[33..37])?;
+        let (Ok(resid_start), Ok(resid_end)) = (
+            decode_hybrid36(4, &line[21..25]),
+            decode_hybrid36(4, &line[33..37]),
+        ) else {
+            warn!("HELIX record contains invalid numbers: '{}'", as_str(line));
+            return;
+        };
 
         if chain_start != chain_end {
-            return Err(CError::GenericError(format!(
-                "warning: HELIX chain {chain_start} and {chain_end} are not the same"
-            )));
+            warn!("HELIX chain {chain_start} and {chain_end} are not the same");
+            return;
         }
 
         let start = FullResidueId {
@@ -621,28 +625,23 @@ impl PDBFormat {
             insertion_code: inscode_end,
         };
 
-        let helix_type = &as_str(line[38..40].trim_ascii())
-            .parse::<usize>()
-            .inspect_err(|e| warn!("failed to parse helix type: {e}"))
-            .unwrap();
+        let Ok(helix_type) = as_str(line[38..40].trim_ascii()).parse::<usize>() else {
+            warn!("could not parse helix type: '{}'", as_str(&line[38..40]));
+            return;
+        };
 
-        if *helix_type <= 10 {
-            self.secinfo.insert(
-                start,
-                (
-                    end,
-                    HelixType::nth(helix_type - 1).expect("unknown helix type"),
-                ),
-            );
+        match helix_type.checked_sub(1).and_then(HelixType::nth) {
+            Some(helix) => {
+                self.secinfo.insert(start, (end, helix));
+            }
+            None => warn!("invalid HELIX type {helix_type}"),
         }
-
-        Ok(())
     }
 
-    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> Result<(), CError> {
+    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) {
         if line.len() < end + 10 {
             warn!("secondary structure record too short: '{}'", as_str(line));
-            return Ok(());
+            return;
         }
 
         let resname_start = line[start..start + 3].trim_ascii();
@@ -651,13 +650,20 @@ impl PDBFormat {
         let chain_end = line[end + 4] as char;
 
         if chain_start != chain_end {
-            return Err(CError::GenericError(format!(
-                "warning: secondary chain {chain_start} and {chain_end} are not the same"
-            )));
+            warn!("secondary structure chain {chain_start} and {chain_end} are not the same");
+            return;
         }
 
-        let resid_start = decode_hybrid36(4, &line[start + 5..start + 9])?;
-        let resid_end = decode_hybrid36(4, &line[end + 5..end + 9])?;
+        let (Ok(resid_start), Ok(resid_end)) = (
+            decode_hybrid36(4, &line[start + 5..start + 9]),
+            decode_hybrid36(4, &line[end + 5..end + 9]),
+        ) else {
+            warn!(
+                "secondary structure record contains invalid numbers: '{}'",
+                as_str(line)
+            );
+            return;
+        };
         let inscode_start = line[start + 9] as char;
         let inscode_end = line[end + 9] as char;
 
@@ -676,8 +682,6 @@ impl PDBFormat {
         };
 
         self.secinfo.insert(start, (end, "extended"));
-
-        Ok(())
     }
 
     #[must_use]
@@ -1040,9 +1044,9 @@ impl Codec for PDBFormat {
                     // Else we have read a frame
                     got_end = true;
                 }
-                Record::HELIX => self.parse_helix(line).unwrap(),
-                Record::SHEET => self.parse_secondary(line, 17, 28).unwrap(),
-                Record::TURN => self.parse_secondary(line, 15, 26).unwrap(),
+                Record::HELIX => self.parse_helix(line),
+                Record::SHEET => self.parse_secondary(line, 17, 28),
+                Record::TURN => self.parse_secondary(line, 15, 26),
                 Record::TER => {
                     if line.len() >= 12 {
                         let ter_serial =
@@ -2000,6 +2004,27 @@ mod tests {
                 .iter()
                 .all(|r| r.get("secondary_structure").is_none())
         );
+    }
+
+    #[test]
+    fn malformed_secondary_structure_records() {
+        let path = Path::new("./src/tests-data/pdb/bad-secondary.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.size(), 4);
+
+        // malformed records covering residues 1-2 are skipped
+        let topology = frame.topology();
+        assert!(topology.residues[0].get("secondary_structure").is_none());
+        assert!(topology.residues[1].get("secondary_structure").is_none());
+
+        // the valid record after them is still used
+        for residue in &topology.residues[2..4] {
+            assert_eq!(
+                residue.get("secondary_structure").unwrap().expect_string(),
+                "right-handed alpha helix"
+            );
+        }
     }
 
     #[test]
