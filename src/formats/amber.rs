@@ -274,7 +274,7 @@ fn scale_for_distance(units: &str) -> f64 {
         "meters" | "meter" | "m" => 1e10,
         "centimeters" | "centimeter" | "cm" => 1e8,
         "micrometers" | "micrometer" | "µm" | "um" => 1e4,
-        "nanometers" | "nanometer" | "nm" => 1e4,
+        "nanometers" | "nanometer" | "nm" => 10.0,
         "bohrs" | "bohr" => 0.52918,
         unknown => {
             warn!("unknown unit ({unknown}) for distances");
@@ -1741,6 +1741,17 @@ mod tests {
         trajectory::Trajectory,
         unit_cell::{CellShape, UnitCell},
     };
+
+    #[test]
+    fn distance_unit_scale_factors() {
+        use super::{scale_for_distance, scale_for_velocity};
+
+        assert_approx_eq!(scale_for_distance("angstrom"), 1.0);
+        assert_approx_eq!(scale_for_distance("nm"), 10.0);
+        assert_approx_eq!(scale_for_distance("nanometers"), 10.0);
+        assert_approx_eq!(scale_for_distance("um"), 1e4);
+        assert_approx_eq!(scale_for_velocity("nm/ps"), 10.0);
+    }
 
     #[test]
     fn read_files_in_netcdf_format() {
