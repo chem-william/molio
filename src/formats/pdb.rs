@@ -585,8 +585,10 @@ impl PDBFormat {
     }
 
     fn parse_helix(&mut self, line: &[u8]) -> Result<(), CError> {
-        if line.len() < 33 + 5 {
+        // the helix class in columns 39-40 is the last field we need
+        if line.len() < 40 {
             warn!("HELIX record too short: {}", as_str(line));
+            return Ok(());
         }
 
         let chain_start = line[19] as char;
@@ -640,6 +642,7 @@ impl PDBFormat {
     fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> Result<(), CError> {
         if line.len() < end + 10 {
             warn!("secondary structure record too short: '{}'", as_str(line));
+            return Ok(());
         }
 
         let resname_start = line[start..start + 3].trim_ascii();
@@ -1980,6 +1983,23 @@ mod tests {
         let path = Path::new("./src/tests-data/pdb/short-cryst1.pdb");
         let trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
+    }
+
+    #[test]
+    fn short_secondary_structure_records() {
+        let path = Path::new("./src/tests-data/pdb/short-secondary.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.size(), 4);
+
+        let topology = frame.topology();
+        assert_eq!(topology.residues.len(), 2);
+        assert!(
+            topology
+                .residues
+                .iter()
+                .all(|r| r.get("secondary_structure").is_none())
+        );
     }
 
     #[test]
