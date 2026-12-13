@@ -517,6 +517,14 @@ mod tests {
             _ => panic!("Expected VectorXD property"),
         }
 
+        assert_eq!(
+            Property::VectorXD(vec.clone()),
+            Property::VectorXD(vec.clone())
+        );
+        assert_ne!(
+            Property::VectorXD(vec.clone()),
+            Property::VectorXD(vec![1.0, 2.0, 3.0, 4.0, 6.0])
+        );
         assert_ne!(
             Property::VectorXD(vec.clone()),
             Property::VectorXD(vec![1.0, 2.0, 3.0])
