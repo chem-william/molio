@@ -517,6 +517,28 @@ mod tests {
     }
 
     #[test]
+    fn read_bond_orders() {
+        let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
+        let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let topology = frame.topology();
+
+        let orders = topology.bond_orders();
+        let count = |order| orders.iter().filter(|&&o| o == order).count();
+        assert_eq!(count(BondOrder::Single), 16);
+        assert_eq!(count(BondOrder::Double), 5);
+        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
+        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Double);
+
+        let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
+        let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let topology = frame.topology();
+
+        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
+        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Aromatic);
+        assert_eq!(topology.bond_order(8, 9).unwrap(), BondOrder::Triple);
+    }
+
+    #[test]
     #[should_panic(expected = "atom line is too small for SDF")]
     fn too_small_atom_line() {
         let path = Path::new("./src/tests-data/sdf/bad-atom-line.sdf");
