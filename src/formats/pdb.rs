@@ -653,8 +653,8 @@ impl PDBFormat {
             )));
         }
 
-        let resid_start = decode_hybrid36(4, &line[start..start + 4])?;
-        let resid_end = decode_hybrid36(4, &line[end..end + 4])?;
+        let resid_start = decode_hybrid36(4, &line[start + 5..start + 9])?;
+        let resid_end = decode_hybrid36(4, &line[end + 5..end + 9])?;
         let inscode_start = line[start + 9] as char;
         let inscode_end = line[end + 9] as char;
 
@@ -1773,6 +1773,39 @@ mod tests {
                 .expect_string(),
             "L"
         );
+    }
+
+    #[test]
+    fn secondary_structure_from_sheet() {
+        let path = Path::new("./src/tests-data/pdb/1bcu.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        let topology = frame.topology();
+
+        let residue_in_chain_h = |resid: i64| {
+            topology
+                .residues
+                .iter()
+                .find(|r| {
+                    r.id == Some(resid)
+                        && r.get("chainid").map(Property::expect_string) == Some("H")
+                })
+                .unwrap()
+        };
+
+        // SHEET    1   A 4 LYS H  81  MET H  84  0
+        // SHEET    3   B 3 LEU H  85  ILE H  90 -1  N  TYR H  89   O  LEU H 105
+        for resid in 81..=90 {
+            assert_eq!(
+                residue_in_chain_h(resid)
+                    .get("secondary_structure")
+                    .unwrap()
+                    .expect_string(),
+                "extended"
+            );
+        }
+        assert!(residue_in_chain_h(80).get("secondary_structure").is_none());
+        assert!(residue_in_chain_h(91).get("secondary_structure").is_none());
     }
 
     #[test]
