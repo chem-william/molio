@@ -886,4 +886,36 @@ X 0.0 0.0 0.0
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, expected);
     }
+
+    #[test]
+    fn round_trip_quotes_in_frame_properties() {
+        let properties = [("single", "'"), ("quoted", "'quoted'"), ("a=b", "x")];
+
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H".to_string()), [0.0; 3]);
+        for (key, value) in properties {
+            frame
+                .properties
+                .insert(key.to_string(), Property::String(value.to_string()));
+        }
+
+        let named_tmpfile = Builder::new()
+            .prefix("quotes-xyz")
+            .suffix(".xyz")
+            .tempfile()
+            .unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        drop(trajectory);
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        for (key, value) in properties {
+            assert_eq!(
+                read.properties.get(key),
+                Some(&Property::String(value.to_string())),
+                "property {key}"
+            );
+        }
+    }
 }
