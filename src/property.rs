@@ -96,9 +96,7 @@ impl PartialEq for Property {
     }
 }
 
-impl Eq for Property {}
-
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Properties(HashMap<String, Property>);
 
 impl Properties {

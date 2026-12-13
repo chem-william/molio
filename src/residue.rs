@@ -25,7 +25,7 @@ pub struct FullResidueId {
     pub resname: String,
 }
 
-#[derive(Default, Debug, Clone, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, PartialEq)]
 pub struct Residue {
     /// Name of the residue
     pub name: String,
