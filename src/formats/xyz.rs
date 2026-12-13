@@ -23,17 +23,30 @@ pub struct XYZFormat;
 type PropertiesList = BTreeMap<String, PropertyKind>;
 
 impl XYZFormat {
+    /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the lattice has fewer than nine numbers, or if they do not
+    /// describe a valid unit cell.
     #[must_use]
     pub fn parse_unitcell(lattice: &str) -> UnitCell {
+        Self::try_parse_unitcell(lattice).expect("failed to convert lattice to unit cell")
+    }
+
+    fn try_parse_unitcell(lattice: &str) -> Result<UnitCell, CError> {
         let mut matrix = Matrix3::zeros();
+        let mut values = lattice.split_whitespace();
+        for entry in &mut matrix {
+            let value = values.next().ok_or_else(|| {
+                CError::GenericError(format!("expected 9 values in Lattice, got '{lattice}'"))
+            })?;
+            *entry = value.parse::<f64>().map_err(|e| {
+                CError::GenericError(format!("invalid value '{value}' in Lattice: {e}"))
+            })?;
+        }
 
-        matrix.iter_mut().zip(lattice.split_whitespace()).for_each(
-            |(matrix_entry, lattice_item)| {
-                *matrix_entry = lattice_item.parse::<f64>().expect("expected float");
-            },
-        );
-
-        UnitCell::new_from_matrix(matrix).expect("failed to convert lattice to unit cell")
+        UnitCell::new_from_matrix(matrix)
     }
 
     fn read_atomic_properties(
@@ -176,7 +189,7 @@ impl XYZFormat {
         }
 
         if let Some(lattice) = properties.get("Lattice") {
-            frame.unit_cell = XYZFormat::parse_unitcell(lattice);
+            frame.unit_cell = XYZFormat::try_parse_unitcell(lattice)?;
         }
 
         if let Some(prop_string) = properties.get("Properties") {
@@ -690,6 +703,38 @@ mod tests {
     #[should_panic(expected = "MissingToken")]
     fn read_bad_files8() {
         assert_read_at_fails!(8);
+    }
+
+    #[test]
+    fn parse_unitcell() {
+        assert_eq!(
+            super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 12"),
+            UnitCell::new_from_matrix(Matrix3::from_diagonal(&[10.0, 11.0, 12.0].into())).unwrap()
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "failed to convert lattice to unit cell")]
+    fn parse_unitcell_panics_on_bad_lattice() {
+        let _ = super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 abc");
+    }
+
+    #[test]
+    fn read_bad_lattice() {
+        for (lattice, message) in [
+            ("10 0 0 0 10 0 0 0 abc", "invalid value 'abc' in Lattice"),
+            ("10 0 0 0 10 0", "expected 9 values in Lattice"),
+            (
+                "-10 0 0 0 10 0 0 0 10",
+                "invalid unit cell matrix with negative determinant",
+            ),
+        ] {
+            let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+            std::fs::write(file.path(), format!("1\nLattice=\"{lattice}\"\nC 0 0 0\n")).unwrap();
+            let mut trajectory = Trajectory::open(file.path()).unwrap();
+            let error = trajectory.read().unwrap_err().to_string();
+            assert!(error.contains(message), "{lattice}: {error}");
+        }
     }
 
     const EXPECTED_CONTENT: &str = r#"4
