@@ -11,8 +11,6 @@ use nalgebra::Matrix3;
 
 use crate::error::CError;
 
-const EPSILON: f64 = 1e-12;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PropertyKind {
     Bool,
@@ -23,7 +21,7 @@ pub enum PropertyKind {
     VectorXD,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Property {
     Bool(bool),
     Double(f64),
@@ -39,66 +37,7 @@ impl Default for Property {
     }
 }
 
-/// Returns `true` if `a` and `b` are both finite and within `epsilon` of each other.
-/// Any `NaN` or infinite value always compares as `false`.
-fn almost_eq(a: f64, b: f64, epsilon: f64) -> bool {
-    // Reject NaN outright
-    if a.is_nan() || b.is_nan() {
-        return false;
-    }
-    // Reject infinities outright
-    if a.is_infinite() || b.is_infinite() {
-        return false;
-    }
-    // Both are finite: compare absolute difference
-    (a - b).abs() <= epsilon
-}
-
-impl PartialEq for Property {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Property::Bool(a), Property::Bool(b)) => a == b,
-
-            (Property::Double(a), Property::Double(b)) => almost_eq(*a, *b, EPSILON),
-
-            (Property::String(a), Property::String(b)) => a == b,
-
-            (Property::Vector3D(a), Property::Vector3D(b)) => a
-                .iter()
-                .zip(b.iter())
-                .all(|(x, y)| almost_eq(*x, *y, EPSILON)),
-
-            // nalgebra's Matrix3<f64>: compare each entry
-            (Property::Matrix3x3(a), Property::Matrix3x3(b)) => {
-                for i in 0..3 {
-                    for j in 0..3 {
-                        if !almost_eq(a[(i, j)], b[(i, j)], EPSILON) {
-                            return false;
-                        }
-                    }
-                }
-                true
-            }
-
-            // variable-length vector of f64: same pattern
-            (Property::VectorXD(a), Property::VectorXD(b)) => {
-                if a.len() != b.len() {
-                    return false;
-                }
-                a.iter()
-                    .zip(b.iter())
-                    .all(|(x, y)| almost_eq(*x, *y, EPSILON))
-            }
-
-            // different variants are never equal
-            _ => false,
-        }
-    }
-}
-
-impl Eq for Property {}
-
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Properties(HashMap<String, Property>);
 
 impl Properties {
@@ -487,9 +426,8 @@ mod tests {
             Property::Vector3D([1.0, 2.0, 3.0])
         );
 
-        // Test floating-point approximate equality
-        assert_eq!(Property::Double(1.0), Property::Double(1.0 + EPSILON / 2.0));
-        assert_ne!(Property::Double(1.0), Property::Double(1.0 + EPSILON * 2.0));
+        // Floats compare exactly
+        assert_ne!(Property::Double(1.0), Property::Double(1.0 + f64::EPSILON));
 
         // Test different types are not equal
         assert_ne!(Property::Bool(true), Property::String("true".to_string()));
@@ -497,11 +435,11 @@ mod tests {
 
         // Test NaN and infinity handling
         assert_ne!(Property::Double(f64::NAN), Property::Double(f64::NAN));
-        assert_ne!(
+        assert_eq!(
             Property::Double(f64::INFINITY),
             Property::Double(f64::INFINITY)
         );
-        assert_ne!(
+        assert_eq!(
             Property::Double(f64::NEG_INFINITY),
             Property::Double(f64::NEG_INFINITY)
         );
@@ -517,6 +455,14 @@ mod tests {
             _ => panic!("Expected VectorXD property"),
         }
 
+        assert_eq!(
+            Property::VectorXD(vec.clone()),
+            Property::VectorXD(vec.clone())
+        );
+        assert_ne!(
+            Property::VectorXD(vec.clone()),
+            Property::VectorXD(vec![1.0, 2.0, 3.0, 4.0, 6.0])
+        );
         assert_ne!(
             Property::VectorXD(vec.clone()),
             Property::VectorXD(vec![1.0, 2.0, 3.0])
