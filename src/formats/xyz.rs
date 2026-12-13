@@ -728,6 +728,10 @@ mod tests {
                 "-10 0 0 0 10 0 0 0 10",
                 "invalid unit cell matrix with negative determinant",
             ),
+            (
+                "nan 0 0 0 10 0 0 0 10",
+                "a unit cell matrix can not contain non-finite values",
+            ),
         ] {
             let file = Builder::new().suffix(".xyz").tempfile().unwrap();
             std::fs::write(file.path(), format!("1\nLattice=\"{lattice}\"\nC 0 0 0\n")).unwrap();

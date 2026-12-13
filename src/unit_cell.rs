@@ -121,13 +121,20 @@ mod utils {
 mod validation {
     use super::{CError, Vec3D, utils};
 
-    /// Validate cell angles
+    /// Validate cell lengths
     ///
     /// # Errors
     ///
     /// Returns an error if:
+    /// - Any length is NaN or infinite
     /// - Any length is negative
     pub fn check_lengths(lengths: Vec3D) -> Result<(), CError> {
+        if let Some(&length) = lengths.as_ref().iter().find(|x| !x.is_finite()) {
+            return Err(CError::GenericError(format!(
+                "non-finite length found: {length}"
+            )));
+        }
+
         if let Some(&length) = lengths.as_ref().iter().find(|&&x| x < 0.0) {
             return Err(CError::GenericError(format!(
                 "negative length found: {length}"
@@ -201,8 +208,13 @@ mod matrix {
 
         cell_matrix[(2, 0)] = cos_beta;
         cell_matrix[(2, 1)] = (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
-        cell_matrix[(2, 2)] =
-            (1.0 - cell_matrix[(2, 0)].powi(2) - cell_matrix[(2, 1)].powi(2)).sqrt();
+        let cz_squared = 1.0 - cell_matrix[(2, 0)].powi(2) - cell_matrix[(2, 1)].powi(2);
+        if cz_squared <= 0.0 || !cz_squared.is_finite() {
+            return Err(CError::GenericError(
+                "unit cell angles do not define a valid triclinic cell".to_string(),
+            ));
+        }
+        cell_matrix[(2, 2)] = cz_squared.sqrt();
         cell_matrix[(2, 0)] *= lengths[2];
         cell_matrix[(2, 1)] *= lengths[2];
         cell_matrix[(2, 2)] *= lengths[2];
@@ -232,6 +244,11 @@ impl UnitCell {
         UnitCell::new_from_lengths(Vec3D([0.0, 0.0, 0.0]))
     }
 
+    /// Create a unit cell with the given lengths and 90° angles.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any length is negative, NaN or infinite.
     #[must_use]
     pub fn new_from_lengths(lengths: Vec3D) -> Self {
         UnitCell::new_from_lengths_angles(lengths, Vec3D([90.0, 90.0, 90.0])).unwrap()
@@ -240,10 +257,12 @@ impl UnitCell {
     /// # Errors
     ///
     /// Returns an error if:
+    /// - Any length is NaN or infinite
     /// - Any length is negative
     /// - Any angle is negative
     /// - Any angle is zero
     /// - Any angle is 180 degrees or greater
+    /// - The angles do not define a valid triclinic cell
     pub fn new_from_lengths_angles(lengths: Vec3D, angles: Vec3D) -> Result<Self, CError> {
         let matrix = matrix::cell_matrix_from_lengths_angles(lengths, angles)?;
         Self::new_from_matrix(matrix)
@@ -251,11 +270,19 @@ impl UnitCell {
 
     /// # Errors
     ///
+    /// Will return `Err` if the input matrix contains NaN or infinite values
+    ///
     /// Will return `Err` if the determinant of the input matrix < 0.0
     ///
     /// Will return `Err` if the input matrix [`CellShape::Orthorhombic`], but
     /// not diagonal
     pub fn new_from_matrix(matrix: Matrix3<f64>) -> Result<Self, CError> {
+        if matrix.iter().any(|x| !x.is_finite()) {
+            return Err(CError::GenericError(
+                "a unit cell matrix can not contain non-finite values".to_string(),
+            ));
+        }
+
         let mut matrix = matrix;
         if matrix.determinant() < 0.0 {
             return Err(CError::GenericError(
@@ -395,6 +422,48 @@ mod tests {
         let mut triclinic = UnitCell::new_from_lengths([10.0, 10.0, 10.0].into());
         triclinic.shape = CellShape::Triclinic;
         assert_ne!(cell, triclinic);
+    }
+
+    #[test]
+    fn test_unit_cell_non_finite_lengths() {
+        for (lengths, value) in [
+            ([f64::NAN, 1.0, 1.0], "NaN"),
+            ([1.0, f64::INFINITY, 1.0], "inf"),
+            ([1.0, 1.0, f64::NEG_INFINITY], "-inf"),
+        ] {
+            let error =
+                UnitCell::new_from_lengths_angles(lengths.into(), [90.0, 90.0, 90.0].into())
+                    .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("generic error: non-finite length found: {value}")
+            );
+        }
+    }
+
+    #[test]
+    fn test_unit_cell_invalid_angles() {
+        let error = UnitCell::new_from_lengths_angles(
+            [10.0, 10.0, 10.0].into(),
+            [10.0, 10.0, 170.0].into(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "generic error: unit cell angles do not define a valid triclinic cell"
+        );
+    }
+
+    #[test]
+    fn test_unit_cell_non_finite_matrix() {
+        for value in [f64::NAN, f64::INFINITY] {
+            let matrix = Matrix3::new(value, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0);
+            let error = UnitCell::new_from_matrix(matrix).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "generic error: a unit cell matrix can not contain non-finite values"
+            );
+        }
     }
 
     #[test]
