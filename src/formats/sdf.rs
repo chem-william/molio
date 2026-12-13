@@ -24,10 +24,11 @@ impl Codec for SDFFormat {
         let mut frame = Frame::new();
         let _ = reader.read_line(&mut line)?;
 
-        if !line.is_empty() {
+        let name = line.trim();
+        if !name.is_empty() {
             frame
                 .properties
-                .insert("name".to_string(), Property::String(line.clone()));
+                .insert("name".to_string(), Property::String(name.to_string()));
         }
         reader.read_line(&mut line)?; // Program line - skip it
         reader.read_line(&mut line)?; // Comment line - skip it
@@ -463,6 +464,36 @@ mod tests {
 
         let prop2 = frame.properties.get("PUBCHEM_MOLECULAR_FORMULA").unwrap();
         assert_eq!(prop2.expect_string(), "C9H8O4");
+    }
+
+    #[test]
+    fn read_name() {
+        let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
+        let mut trajectory = Trajectory::open(path).unwrap();
+
+        let frame = trajectory.read().unwrap().unwrap();
+        let name = frame.properties.get("name").unwrap();
+        assert_eq!(name.expect_string(), "2244");
+    }
+
+    #[test]
+    fn round_trip_read_write_read() {
+        let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut writer = Trajectory::create(named_tmpfile.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let reread = trajectory.read().unwrap().unwrap();
+        assert_eq!(reread.len(), frame.len());
+        assert_eq!(
+            reread.properties.get("name").unwrap().expect_string(),
+            "2244"
+        );
     }
 
     #[test]
