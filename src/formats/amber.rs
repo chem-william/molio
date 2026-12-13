@@ -1877,6 +1877,12 @@ mod tests {
         assert_eq!(residue.id.unwrap(), 1);
         assert_eq!(topology.residues.last().unwrap().id.unwrap(), 320);
 
+        // the last residue ends at the last atom, there is no next residue pointer
+        let last = topology.residues.last().unwrap();
+        assert_eq!(last.len(), 11);
+        assert!(last.contains(4920));
+        assert!(last.contains(4930));
+
         let bonds = topology.bonds();
         // NBONH=2401 (bonds with H) + MBONA=2606 (bonds without H)
         assert_eq!(bonds.len(), 5007);
