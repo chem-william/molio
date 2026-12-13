@@ -19,7 +19,7 @@ use std::path::Path;
 /// Supported trajectory file formats.
 ///
 /// `FormatKind` is only responsible for format selection and guessing. The
-/// actual format machinery lives in [`FormatReader`] and [`FormatWriter`].
+/// actual format machinery lives in `FormatReader` and `FormatWriter`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FormatKind {
     /// XYZ file format.
@@ -75,7 +75,7 @@ impl FormatKind {
 /// Low-level codec trait for text-based formats.
 ///
 /// Text formats implement this trait with the minimal hooks needed to
-/// parse/write individual frames. [`TextReader`] and [`TextWriter`] handle
+/// parse/write individual frames. `TextReader` and `TextWriter` handle
 /// frame indexing, seeking, and buffered I/O on top of this.
 pub trait Codec {
     /// Reads the next [`Frame`] from `reader`.

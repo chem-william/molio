@@ -60,12 +60,12 @@ impl Frame {
 
     /// Index of the frame in the file.
     ///
-    /// This is set by [`Trajectory`] when reading.
+    /// This is set by [`TrajectoryReader`](crate::trajectory::TrajectoryReader) when reading.
     pub fn frame_index(&self) -> usize {
         self.index
     }
 
-    /// Set the frame index to [`index`]
+    /// Set the frame index to `index`.
     pub fn set_frame_index(&mut self, index: usize) {
         self.index = index;
     }
