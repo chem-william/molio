@@ -293,4 +293,49 @@ mod tests {
         let invalid_frame = reader.read_at(4).unwrap();
         assert!(invalid_frame.is_none());
     }
+
+    #[test]
+    fn test_frames() {
+        let path = PathBuf::from(TEST_XYZ_PATH);
+        let mut reader = Trajectory::open(&path).unwrap();
+        assert!(!reader.is_empty());
+
+        let sizes: Vec<usize> = reader.frames().map(|frame| frame.unwrap().size()).collect();
+        assert_eq!(sizes, [192, 62, 8]);
+
+        let empty = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut reader = Trajectory::open(empty.path()).unwrap();
+        assert!(reader.is_empty());
+        assert!(reader.frames().next().is_none());
+    }
+
+    #[test]
+    fn test_read_continues_after_read_at() {
+        let path = PathBuf::from(TEST_XYZ_PATH);
+        let mut reader = Trajectory::open(&path).unwrap();
+        reader.read_at(0).unwrap().unwrap();
+
+        let frame = reader.read().unwrap().unwrap();
+        assert_eq!(frame.size(), 62);
+        assert_eq!(frame.frame_index(), 1);
+
+        let frame = reader.read().unwrap().unwrap();
+        assert_eq!(frame.size(), 8);
+        assert_eq!(frame.frame_index(), 2);
+
+        assert!(reader.read().unwrap().is_none());
+    }
+
+    #[test]
+    fn test_writer_frame_count() {
+        let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut writer = Trajectory::create(tmpfile.path()).unwrap();
+        assert_eq!(writer.frame_count(), 0);
+
+        let mut frame = Frame::new();
+        frame.resize(1).unwrap();
+        writer.write(&frame).unwrap();
+        writer.write(&frame).unwrap();
+        assert_eq!(writer.frame_count(), 2);
+    }
 }
