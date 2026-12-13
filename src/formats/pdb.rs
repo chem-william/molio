@@ -840,7 +840,7 @@ impl PDBFormat {
     // message
     fn check_values_size(values: Vec3D, width: i32, context: &str) -> Result<(), CError> {
         let max_pos = f64::powi(10.0, width) - 1.0;
-        let max_neg = -f64::powi(10.0, width) - 1.0;
+        let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
         if values[0] > max_pos
             || values[1] > max_pos
@@ -2361,5 +2361,33 @@ END
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, EXPECTED);
+    }
+
+    #[test]
+    fn write_values_too_big_for_pdb() {
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.resize(1).unwrap();
+        frame.unit_cell = UnitCell::new_from_lengths([1_234_567_890.0; 3].into());
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in cell lengths is too big for representation in PDB format"
+        );
+
+        frame.unit_cell = UnitCell::new_from_lengths([12.0; 3].into());
+        frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in atomic position is too big for representation in PDB format"
+        );
+
+        // negative values need one character for the sign
+        frame.positions_mut()[0] = [-12_345_678.0, 2.0, 3.0];
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in atomic position is too big for representation in PDB format"
+        );
     }
 }
