@@ -220,10 +220,7 @@ pub struct UnitCell {
 
 impl PartialEq for UnitCell {
     fn eq(&self, other: &Self) -> bool {
-        self.matrix
-            .iter()
-            .zip(other.matrix.iter())
-            .all(|(a, b)| (a - b).abs() < f64::EPSILON)
+        self.shape == other.shape && self.matrix == other.matrix
     }
 }
 
@@ -394,6 +391,10 @@ mod tests {
             )
             .unwrap()
         );
+
+        let mut triclinic = UnitCell::new_from_lengths([10.0, 10.0, 10.0].into());
+        triclinic.shape = CellShape::Triclinic;
+        assert_ne!(cell, triclinic);
     }
 
     #[test]

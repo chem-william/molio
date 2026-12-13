@@ -521,14 +521,14 @@ mod tests {
         assert_eq!(frame.size(), 192);
 
         // Reading the unit cell
-        let mut unit_cell = UnitCell::new();
-        unit_cell.matrix[(0, 0)] = 8.431_160_35;
-        unit_cell.matrix[(0, 1)] = 0.158_219_155_128;
-        unit_cell.matrix[(1, 1)] = 14.504_243_186_3;
-        unit_cell.matrix[(0, 2)] = 1.169_806_636_24;
-        unit_cell.matrix[(1, 2)] = 4.468_514_985_5;
-        unit_cell.matrix[(2, 2)] = 14.910_009_640_5;
-        assert_eq!(frame.unit_cell, unit_cell);
+        let mut matrix = Matrix3::zeros();
+        matrix[(0, 0)] = 8.431_160_35;
+        matrix[(0, 1)] = 0.158_219_155_128;
+        matrix[(1, 1)] = 14.504_243_186_3;
+        matrix[(0, 2)] = 1.169_806_636_24;
+        matrix[(1, 2)] = 4.468_514_985_5;
+        matrix[(2, 2)] = 14.910_009_640_5;
+        assert_eq!(frame.unit_cell, UnitCell::new_from_matrix(matrix).unwrap());
 
         // Frame level properties
         assert_approx_eq!(
