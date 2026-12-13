@@ -30,9 +30,13 @@ impl<'a> ExtendedXyzParser<'a> {
     }
 
     /// Splits an input string into tokens, honoring single and double quotes.
-    fn split_tokens(input: &str) -> Vec<String> {
+    ///
+    /// A token is split into key and value at its first `=` outside quotes,
+    /// so a quoted key or value can contain `=`. The quotes around a section
+    /// are dropped, but a quote of the other kind inside it is kept.
+    fn split_tokens(input: &str) -> Vec<Token> {
         let mut tokens = Vec::new();
-        let mut current = String::new();
+        let mut current = Token::default();
         let mut state = State::Whitespace;
 
         for ch in input.chars() {
@@ -46,21 +50,20 @@ impl<'a> ExtendedXyzParser<'a> {
                         state = State::SingleQuoted;
                     } else {
                         state = State::Unquoted;
-                        current.push(ch);
+                        current.push_unquoted(ch);
                     }
                 }
                 State::Unquoted => {
                     if ch.is_whitespace() {
                         // end token
-                        tokens.push(current.clone());
-                        current.clear();
+                        tokens.push(std::mem::take(&mut current));
                         state = State::Whitespace;
                     } else if ch == '"' {
                         state = State::DoubleQuoted;
                     } else if ch == '\'' {
                         state = State::SingleQuoted;
                     } else {
-                        current.push(ch);
+                        current.push_unquoted(ch);
                     }
                 }
                 State::DoubleQuoted => {
@@ -93,24 +96,37 @@ impl<'a> ExtendedXyzParser<'a> {
     /// Parses a single line of KEY=VALUE and standalone flags into a [`ExtendedXyzProperties`].
     #[must_use]
     pub fn parse(&self) -> ExtendedXyzProperties {
-        let mut map = BTreeMap::new();
-        for tok in ExtendedXyzParser::split_tokens(self.line) {
-            if let Some(idx) = tok.find('=') {
-                let key = &tok[..idx];
-                let mut val = tok[idx + 1..].to_string();
-                // strip surrounding quotes if present
-                if (val.starts_with('"') && val.ends_with('"'))
-                    || (val.starts_with('\'') && val.ends_with('\''))
-                {
-                    val = val[1..val.len() - 1].to_string();
-                }
-                map.insert(key.to_string(), val);
-            } else {
-                // no '=', treat as boolean flag
-                map.insert(tok, "true".to_string());
-            }
+        ExtendedXyzParser::split_tokens(self.line)
+            .into_iter()
+            // a token without '=' is a boolean flag
+            .map(|token| (token.key, token.value.unwrap_or_else(|| "true".to_string())))
+            .collect()
+    }
+}
+
+/// A `KEY=VALUE` token, or a standalone `KEY` flag when `value` is `None`.
+#[derive(Default)]
+struct Token {
+    key: String,
+    value: Option<String>,
+}
+
+impl Token {
+    /// Adds a character from a quoted section, which is always literal.
+    fn push(&mut self, ch: char) {
+        match &mut self.value {
+            Some(value) => value.push(ch),
+            None => self.key.push(ch),
         }
-        map
+    }
+
+    /// Adds a character from outside quotes, where the first `=` starts the value.
+    fn push_unquoted(&mut self, ch: char) {
+        if ch == '=' && self.value.is_none() {
+            self.value = Some(String::new());
+        } else {
+            self.push(ch);
+        }
     }
 }
 
@@ -125,5 +141,21 @@ mod tests {
         assert_eq!(m["Properties"], "species:S:1:pos:R:3");
         assert_eq!(m["name"], "test file");
         assert_eq!(m["debug"], "true");
+    }
+
+    #[test]
+    fn quotes_inside_keys_and_values() {
+        let parse = |line| ExtendedXyzParser::new(line).parse();
+
+        // a quote of the other kind is part of the value
+        assert_eq!(parse(r#"name="'quoted'""#)["name"], "'quoted'");
+        assert_eq!(parse(r#"name="'""#)["name"], "'");
+        assert_eq!(parse(r#"name='"quoted"'"#)["name"], "\"quoted\"");
+
+        // an '=' inside quotes does not split the key from the value
+        let properties = parse(r#""a=b"="x""#);
+        assert_eq!(properties.len(), 1);
+        assert_eq!(properties["a=b"], "x");
+        assert_eq!(parse(r#"a="x=y""#)["a"], "x=y");
     }
 }

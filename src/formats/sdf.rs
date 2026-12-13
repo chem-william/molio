@@ -24,10 +24,11 @@ impl Codec for SDFFormat {
         let mut frame = Frame::new();
         let _ = reader.read_line(&mut line)?;
 
-        if !line.is_empty() {
+        let name = line.trim();
+        if !name.is_empty() {
             frame
                 .properties
-                .insert("name".to_string(), Property::String(line.clone()));
+                .insert("name".to_string(), Property::String(name.to_string()));
         }
         reader.read_line(&mut line)?; // Program line - skip it
         reader.read_line(&mut line)?; // Comment line - skip it
@@ -466,6 +467,36 @@ mod tests {
     }
 
     #[test]
+    fn read_name() {
+        let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
+        let mut trajectory = Trajectory::open(path).unwrap();
+
+        let frame = trajectory.read().unwrap().unwrap();
+        let name = frame.properties.get("name").unwrap();
+        assert_eq!(name.expect_string(), "2244");
+    }
+
+    #[test]
+    fn round_trip_read_write_read() {
+        let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut writer = Trajectory::create(named_tmpfile.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let reread = trajectory.read().unwrap().unwrap();
+        assert_eq!(reread.len(), frame.len());
+        assert_eq!(
+            reread.properties.get("name").unwrap().expect_string(),
+            "2244"
+        );
+    }
+
+    #[test]
     fn read_charges() {
         let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
         let mut trajectory = Trajectory::open(path).unwrap();
@@ -483,6 +514,28 @@ mod tests {
         assert_approx_eq!(frame[8].charge, 0.0);
         assert_approx_eq!(frame[9].charge, 0.0);
         assert_approx_eq!(frame[10].charge, 0.0);
+    }
+
+    #[test]
+    fn read_bond_orders() {
+        let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
+        let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let topology = frame.topology();
+
+        let orders = topology.bond_orders();
+        let count = |order| orders.iter().filter(|&&o| o == order).count();
+        assert_eq!(count(BondOrder::Single), 16);
+        assert_eq!(count(BondOrder::Double), 5);
+        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
+        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Double);
+
+        let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
+        let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let topology = frame.topology();
+
+        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
+        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Aromatic);
+        assert_eq!(topology.bond_order(8, 9).unwrap(), BondOrder::Triple);
     }
 
     #[test]

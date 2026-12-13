@@ -584,9 +584,11 @@ impl PDBFormat {
         }
     }
 
-    fn parse_helix(&mut self, line: &[u8]) -> Result<(), CError> {
-        if line.len() < 33 + 5 {
+    fn parse_helix(&mut self, line: &[u8]) {
+        // the helix class in columns 39-40 is the last field we need
+        if line.len() < 40 {
             warn!("HELIX record too short: {}", as_str(line));
+            return;
         }
 
         let chain_start = line[19] as char;
@@ -596,13 +598,17 @@ impl PDBFormat {
         let resname_start = line[15..18].trim_ascii();
         let resname_end = line[27..30].trim_ascii();
 
-        let resid_start = decode_hybrid36(4, &line[21..25])?;
-        let resid_end = decode_hybrid36(4, &line[33..37])?;
+        let (Ok(resid_start), Ok(resid_end)) = (
+            decode_hybrid36(4, &line[21..25]),
+            decode_hybrid36(4, &line[33..37]),
+        ) else {
+            warn!("HELIX record contains invalid numbers: '{}'", as_str(line));
+            return;
+        };
 
         if chain_start != chain_end {
-            return Err(CError::GenericError(format!(
-                "warning: HELIX chain {chain_start} and {chain_end} are not the same"
-            )));
+            warn!("HELIX chain {chain_start} and {chain_end} are not the same");
+            return;
         }
 
         let start = FullResidueId {
@@ -619,27 +625,23 @@ impl PDBFormat {
             insertion_code: inscode_end,
         };
 
-        let helix_type = &as_str(line[38..40].trim_ascii())
-            .parse::<usize>()
-            .inspect_err(|e| warn!("failed to parse helix type: {e}"))
-            .unwrap();
+        let Ok(helix_type) = as_str(line[38..40].trim_ascii()).parse::<usize>() else {
+            warn!("could not parse helix type: '{}'", as_str(&line[38..40]));
+            return;
+        };
 
-        if *helix_type <= 10 {
-            self.secinfo.insert(
-                start,
-                (
-                    end,
-                    HelixType::nth(helix_type - 1).expect("unknown helix type"),
-                ),
-            );
+        match helix_type.checked_sub(1).and_then(HelixType::nth) {
+            Some(helix) => {
+                self.secinfo.insert(start, (end, helix));
+            }
+            None => warn!("invalid HELIX type {helix_type}"),
         }
-
-        Ok(())
     }
 
-    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> Result<(), CError> {
+    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) {
         if line.len() < end + 10 {
             warn!("secondary structure record too short: '{}'", as_str(line));
+            return;
         }
 
         let resname_start = line[start..start + 3].trim_ascii();
@@ -648,13 +650,20 @@ impl PDBFormat {
         let chain_end = line[end + 4] as char;
 
         if chain_start != chain_end {
-            return Err(CError::GenericError(format!(
-                "warning: secondary chain {chain_start} and {chain_end} are not the same"
-            )));
+            warn!("secondary structure chain {chain_start} and {chain_end} are not the same");
+            return;
         }
 
-        let resid_start = decode_hybrid36(4, &line[start..start + 4])?;
-        let resid_end = decode_hybrid36(4, &line[end..end + 4])?;
+        let (Ok(resid_start), Ok(resid_end)) = (
+            decode_hybrid36(4, &line[start + 5..start + 9]),
+            decode_hybrid36(4, &line[end + 5..end + 9]),
+        ) else {
+            warn!(
+                "secondary structure record contains invalid numbers: '{}'",
+                as_str(line)
+            );
+            return;
+        };
         let inscode_start = line[start + 9] as char;
         let inscode_end = line[end + 9] as char;
 
@@ -673,8 +682,6 @@ impl PDBFormat {
         };
 
         self.secinfo.insert(start, (end, "extended"));
-
-        Ok(())
     }
 
     #[must_use]
@@ -833,7 +840,7 @@ impl PDBFormat {
     // message
     fn check_values_size(values: Vec3D, width: i32, context: &str) -> Result<(), CError> {
         let max_pos = f64::powi(10.0, width) - 1.0;
-        let max_neg = -f64::powi(10.0, width) - 1.0;
+        let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
         if values[0] > max_pos
             || values[1] > max_pos
@@ -1037,9 +1044,9 @@ impl Codec for PDBFormat {
                     // Else we have read a frame
                     got_end = true;
                 }
-                Record::HELIX => self.parse_helix(line).unwrap(),
-                Record::SHEET => self.parse_secondary(line, 17, 28).unwrap(),
-                Record::TURN => self.parse_secondary(line, 15, 26).unwrap(),
+                Record::HELIX => self.parse_helix(line),
+                Record::SHEET => self.parse_secondary(line, 17, 28),
+                Record::TURN => self.parse_secondary(line, 15, 26),
                 Record::TER => {
                     if line.len() >= 12 {
                         let ter_serial =
@@ -1776,6 +1783,39 @@ mod tests {
     }
 
     #[test]
+    fn secondary_structure_from_sheet() {
+        let path = Path::new("./src/tests-data/pdb/1bcu.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        let topology = frame.topology();
+
+        let residue_in_chain_h = |resid: i64| {
+            topology
+                .residues
+                .iter()
+                .find(|r| {
+                    r.id == Some(resid)
+                        && r.get("chainid").map(Property::expect_string) == Some("H")
+                })
+                .unwrap()
+        };
+
+        // SHEET    1   A 4 LYS H  81  MET H  84  0
+        // SHEET    3   B 3 LEU H  85  ILE H  90 -1  N  TYR H  89   O  LEU H 105
+        for resid in 81..=90 {
+            assert_eq!(
+                residue_in_chain_h(resid)
+                    .get("secondary_structure")
+                    .unwrap()
+                    .expect_string(),
+                "extended"
+            );
+        }
+        assert!(residue_in_chain_h(80).get("secondary_structure").is_none());
+        assert!(residue_in_chain_h(91).get("secondary_structure").is_none());
+    }
+
+    #[test]
     fn read_protein_residues() {
         let path = Path::new("./src/tests-data/pdb/hemo.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
@@ -1947,6 +1987,44 @@ mod tests {
         let path = Path::new("./src/tests-data/pdb/short-cryst1.pdb");
         let trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
+    }
+
+    #[test]
+    fn short_secondary_structure_records() {
+        let path = Path::new("./src/tests-data/pdb/short-secondary.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.size(), 4);
+
+        let topology = frame.topology();
+        assert_eq!(topology.residues.len(), 2);
+        assert!(
+            topology
+                .residues
+                .iter()
+                .all(|r| r.get("secondary_structure").is_none())
+        );
+    }
+
+    #[test]
+    fn malformed_secondary_structure_records() {
+        let path = Path::new("./src/tests-data/pdb/bad-secondary.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.size(), 4);
+
+        // malformed records covering residues 1-2 are skipped
+        let topology = frame.topology();
+        assert!(topology.residues[0].get("secondary_structure").is_none());
+        assert!(topology.residues[1].get("secondary_structure").is_none());
+
+        // the valid record after them is still used
+        for residue in &topology.residues[2..4] {
+            assert_eq!(
+                residue.get("secondary_structure").unwrap().expect_string(),
+                "right-handed alpha helix"
+            );
+        }
     }
 
     #[test]
@@ -2283,5 +2361,33 @@ END
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, EXPECTED);
+    }
+
+    #[test]
+    fn write_values_too_big_for_pdb() {
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.resize(1).unwrap();
+        frame.unit_cell = UnitCell::new_from_lengths([1_234_567_890.0; 3].into());
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in cell lengths is too big for representation in PDB format"
+        );
+
+        frame.unit_cell = UnitCell::new_from_lengths([12.0; 3].into());
+        frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in atomic position is too big for representation in PDB format"
+        );
+
+        // negative values need one character for the sign
+        frame.positions_mut()[0] = [-12_345_678.0, 2.0, 3.0];
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in atomic position is too big for representation in PDB format"
+        );
     }
 }

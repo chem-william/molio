@@ -1,0 +1,8 @@
+HELIX    1   1 ALA A    1  GLY A    2
+SHEET    1   A 1 ALA A   1  GLY A
+TURN     1 T1  ALA A   1  GLY A
+ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N
+ATOM      2  CA  ALA A   1       1.458   0.000   0.000  1.00  0.00           C
+ATOM      3  N   GLY A   2       2.009   1.420   0.000  1.00  0.00           N
+ATOM      4  CA  GLY A   2       3.467   1.420   0.000  1.00  0.00           C
+END

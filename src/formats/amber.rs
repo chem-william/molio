@@ -274,7 +274,7 @@ fn scale_for_distance(units: &str) -> f64 {
         "meters" | "meter" | "m" => 1e10,
         "centimeters" | "centimeter" | "cm" => 1e8,
         "micrometers" | "micrometer" | "µm" | "um" => 1e4,
-        "nanometers" | "nanometer" | "nm" => 1e4,
+        "nanometers" | "nanometer" | "nm" => 10.0,
         "bohrs" | "bohr" => 0.52918,
         unknown => {
             warn!("unknown unit ({unknown}) for distances");
@@ -1743,6 +1743,17 @@ mod tests {
     };
 
     #[test]
+    fn distance_unit_scale_factors() {
+        use super::{scale_for_distance, scale_for_velocity};
+
+        assert_approx_eq!(scale_for_distance("angstrom"), 1.0);
+        assert_approx_eq!(scale_for_distance("nm"), 10.0);
+        assert_approx_eq!(scale_for_distance("nanometers"), 10.0);
+        assert_approx_eq!(scale_for_distance("um"), 1e4);
+        assert_approx_eq!(scale_for_velocity("nm/ps"), 10.0);
+    }
+
+    #[test]
     fn read_files_in_netcdf_format() {
         let path = Path::new("./src/tests-data/netcdf/water.nc");
         let mut trajectory = Trajectory::open(path).unwrap();
@@ -1865,6 +1876,12 @@ mod tests {
 
         assert_eq!(residue.id.unwrap(), 1);
         assert_eq!(topology.residues.last().unwrap().id.unwrap(), 320);
+
+        // the last residue ends at the last atom, there is no next residue pointer
+        let last = topology.residues.last().unwrap();
+        assert_eq!(last.len(), 11);
+        assert!(last.contains(4920));
+        assert!(last.contains(4930));
 
         let bonds = topology.bonds();
         // NBONH=2401 (bonds with H) + MBONA=2606 (bonds without H)
