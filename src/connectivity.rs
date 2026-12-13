@@ -287,6 +287,30 @@ mod tests {
     }
 
     #[test]
+    fn test_dihedrals_found_by_one_loop() {
+        // `recalculate` finds dihedrals from each angle i-j-k in two loops: one
+        // adds an atom bonded to i (m-i-j-k), the other an atom bonded to k
+        // (i-j-k-m). Angles are stored with i < k, so which loop finds a
+        // dihedral depends on the atom numbers. A chain like 1-2-3-4 is found
+        // by both loops, which hides a broken loop. Each chain below is found
+        // by only one of them.
+        let mut connectivity = Connectivity::default();
+
+        // 3-0-1-2, from the angles 1-0-3 and 0-1-2: only the first loop finds it
+        connectivity.add_bond(3, 0, BondOrder::Single);
+        connectivity.add_bond(0, 1, BondOrder::Single);
+        connectivity.add_bond(1, 2, BondOrder::Single);
+
+        // 12-19-18-16, from the angles 12-19-18 and 16-18-19: only the second loop finds it
+        connectivity.add_bond(12, 19, BondOrder::Single);
+        connectivity.add_bond(19, 18, BondOrder::Single);
+        connectivity.add_bond(18, 16, BondOrder::Single);
+
+        let expected = BTreeSet::from([Dihedral::new(3, 0, 1, 2), Dihedral::new(12, 19, 18, 16)]);
+        assert_eq!(connectivity.dihedrals(), &expected);
+    }
+
+    #[test]
     fn test_impropers_generation() {
         let mut connectivity = Connectivity::default();
 
