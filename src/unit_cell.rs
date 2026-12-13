@@ -380,6 +380,23 @@ mod tests {
     }
 
     #[test]
+    fn test_unit_cell_equality() {
+        let cell = UnitCell::new_from_lengths([10.0, 10.0, 10.0].into());
+        assert_eq!(cell, UnitCell::new_from_lengths([10.0, 10.0, 10.0].into()));
+        assert_ne!(cell, UnitCell::new_from_lengths([11.0, 10.0, 10.0].into()));
+
+        assert_ne!(cell, UnitCell::new());
+        assert_ne!(
+            cell,
+            UnitCell::new_from_lengths_angles(
+                [10.0, 10.0, 10.0].into(),
+                [120.0, 90.0, 90.0].into()
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
     fn test_check_lengths_valid() {
         let lengths = [1.0, 2.0, 3.0];
         assert!(validation::check_lengths(lengths.into()).is_ok());
