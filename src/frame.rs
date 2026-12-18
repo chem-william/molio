@@ -36,25 +36,14 @@ pub struct Frame {
 impl Frame {
     #[must_use]
     pub fn new() -> Self {
-        Frame {
-            index: 0,
-            unit_cell: UnitCell::new(),
-            properties: Properties::new(),
-            positions: vec![],
-            velocities: None,
-            topology: Topology::default(),
-        }
+        Self::default()
     }
 
     #[must_use]
     pub fn from_unitcell(unit_cell: UnitCell) -> Self {
-        Frame {
-            index: 0,
+        Self {
             unit_cell,
-            properties: Properties::new(),
-            positions: vec![],
-            velocities: None,
-            topology: Topology::default(),
+            ..Self::default()
         }
     }
 
