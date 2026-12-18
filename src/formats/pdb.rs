@@ -540,48 +540,46 @@ impl PDBFormat {
         Ok(usize::try_from(pdb_atom_id).unwrap() - self.atom_offsets.first().unwrap())
     }
 
-    fn add_bond(frame: &mut Frame, line: &[u8], i: usize, j: usize) {
+    fn add_bond(frame: &mut Frame, line: &[u8], i: usize, j: usize) -> Result<(), CError> {
         if i >= frame.size() || j >= frame.size() {
             warn!(
                 "ignoring CONECT ('{}') with atomic indexes bigger than frame size ({})",
                 as_str(line.trim_ascii()),
                 frame.size()
             );
-            return;
+            return Ok(());
         }
-        frame
-            .add_bond(i, j, BondOrder::Unknown)
-            .expect("could not add bond on frame when parsing CONECT");
+        frame.add_bond(i, j, BondOrder::Unknown)
     }
 
-    fn parse_conect(&self, frame: &mut Frame, line: &[u8]) {
+    fn parse_conect(&self, frame: &mut Frame, line: &[u8]) -> Result<(), CError> {
         debug_assert_eq!(&line[..6], b"CONECT");
 
         let line_length = line.trim_ascii().len();
 
-        let index_i = self
-            .read_index(line, 6)
-            .expect("could not read index when parsing CONECT");
+        let index_i = self.read_index(line, 6)?;
 
         if line_length > 11 {
-            let index_j = self.read_index(line, 11).unwrap();
-            PDBFormat::add_bond(frame, line, index_i, index_j);
+            let index_j = self.read_index(line, 11)?;
+            PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
         if line_length > 16 {
-            let index_j = self.read_index(line, 16).unwrap();
-            PDBFormat::add_bond(frame, line, index_i, index_j);
+            let index_j = self.read_index(line, 16)?;
+            PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
         if line_length > 21 {
-            let index_j = self.read_index(line, 21).unwrap();
-            PDBFormat::add_bond(frame, line, index_i, index_j);
+            let index_j = self.read_index(line, 21)?;
+            PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
         if line_length > 26 {
-            let index_j = self.read_index(line, 26).unwrap();
-            PDBFormat::add_bond(frame, line, index_i, index_j);
+            let index_j = self.read_index(line, 26)?;
+            PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
+
+        Ok(())
     }
 
     fn parse_helix(&mut self, line: &[u8]) {
@@ -1026,7 +1024,7 @@ impl Codec for PDBFormat {
                 Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line).unwrap(),
                 Record::ATOM => self.parse_atom(&mut frame, line, false).unwrap(),
                 Record::HETATM => self.parse_atom(&mut frame, line, true).unwrap(),
-                Record::CONECT => self.parse_conect(&mut frame, line),
+                Record::CONECT => self.parse_conect(&mut frame, line)?,
                 Record::MODEL => self.models += 1,
                 Record::ENDMDL => {
                     // look one line ahead to see if the next Record is an `END`
@@ -2025,6 +2023,28 @@ mod tests {
                 "right-handed alpha helix"
             );
         }
+    }
+
+    #[test]
+    fn conect_with_itself() {
+        let path = Path::new("./src/tests-data/pdb/self-conect.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let error = trajectory.read().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "generic error: can not have a bond between atom 0 and itself"
+        );
+    }
+
+    #[test]
+    fn conect_with_bad_index() {
+        let path = Path::new("./src/tests-data/pdb/bad-conect-index.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let error = trajectory.read().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "generic error: the value '*0000' is not a valid hybrid 36 number"
+        );
     }
 
     #[test]

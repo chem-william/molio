@@ -144,28 +144,42 @@ impl Topology {
         Ok(())
     }
 
-    // TODO: should this check be moved to Connectivity::add_bond?
-    pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<(), CError> {
+    /// Checks that `i` and `j` can form a bond: both are in bounds, and they
+    /// are different atoms ([`Bond::new`] panics otherwise).
+    // TODO: should this check be moved to Connectivity?
+    fn check_bond_indices(&self, i: usize, j: usize) -> Result<(), CError> {
         let amount_atoms = self.len();
         if i >= amount_atoms || j >= amount_atoms {
             return Err(CError::GenericError(format!(
                 "out of bounds atomic index. We have {amount_atoms}, but the bond indices are {i} and {j}"
             )));
         }
+        if i == j {
+            return Err(CError::GenericError(format!(
+                "can not have a bond between atom {i} and itself"
+            )));
+        }
+        Ok(())
+    }
 
+    /// Adds a bond between the atoms at index `i` and `j`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
+    pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<(), CError> {
+        self.check_bond_indices(i, j)?;
         self.connect.add_bond(i, j, bond_order);
         Ok(())
     }
 
-    // TODO: should this check be moved to Connectivity::remove_bond?
+    /// Removes the bond between the atoms at index `i` and `j`, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
     pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<(), CError> {
-        let amount_atoms = self.len();
-        if i >= amount_atoms || j >= amount_atoms {
-            return Err(CError::GenericError(format!(
-                "out of bounds atomic index. We have {amount_atoms}, but the bond indices are {i} and {j}"
-            )));
-        }
-
+        self.check_bond_indices(i, j)?;
         self.connect.remove_bond(i, j);
         Ok(())
     }
@@ -174,8 +188,10 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// Returns an error if no bond exists between the specified atom indices or if indices are out of bounds.
+    /// Returns an error if no bond exists between the specified atom indices,
+    /// if the indices are out of bounds, or if `i == j`.
     pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder, CError> {
+        self.check_bond_indices(i, j)?;
         self.connect.bond_order(i, j)
     }
 
@@ -387,5 +403,20 @@ mod tests {
 
         // Same residue is always linked to itself
         assert!(topology.are_linked(&residue1, &residue1));
+    }
+
+    #[test]
+    fn bond_with_itself_is_an_error() {
+        let mut topology = Topology::default();
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
+        topology.add_bond(0, 1, BondOrder::Single).unwrap();
+
+        assert!(topology.add_bond(0, 0, BondOrder::Single).is_err());
+        assert!(topology.remove_bond(1, 1).is_err());
+        assert!(topology.bond_order(0, 0).is_err());
+
+        // the existing bond is untouched
+        assert_eq!(topology.bond_order(0, 1).unwrap(), BondOrder::Single);
     }
 }

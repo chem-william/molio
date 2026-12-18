@@ -223,11 +223,18 @@ mod matrix {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UnitCell {
     pub matrix: Matrix3<f64>,
     pub shape: CellShape,
     pub matrix_inv_transposed: Option<Matrix3<f64>>,
+}
+
+/// The default unit cell is the infinite cell from [`UnitCell::new`].
+impl Default for UnitCell {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PartialEq for UnitCell {
@@ -352,6 +359,11 @@ mod tests {
         assert_eq!(cell.matrix, Matrix3::zeros());
         assert_eq!(cell.shape, CellShape::Infinite);
         assert!(cell.matrix_inv_transposed.is_none());
+    }
+
+    #[test]
+    fn test_unit_cell_default_is_new() {
+        assert_eq!(UnitCell::default().shape, CellShape::Infinite);
     }
 
     #[test]
