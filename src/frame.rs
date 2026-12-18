@@ -164,6 +164,10 @@ impl Frame {
 
     /// Add a bond in the system, between the atoms at index `i` and
     /// `j`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<(), CError> {
         self.topology.add_bond(i, j, bond_order)
     }
