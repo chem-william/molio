@@ -557,27 +557,25 @@ impl PDBFormat {
 
         let line_length = line.trim_ascii().len();
 
-        let index_i = self
-            .read_index(line, 6)
-            .expect("could not read index when parsing CONECT");
+        let index_i = self.read_index(line, 6)?;
 
         if line_length > 11 {
-            let index_j = self.read_index(line, 11).unwrap();
+            let index_j = self.read_index(line, 11)?;
             PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
         if line_length > 16 {
-            let index_j = self.read_index(line, 16).unwrap();
+            let index_j = self.read_index(line, 16)?;
             PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
         if line_length > 21 {
-            let index_j = self.read_index(line, 21).unwrap();
+            let index_j = self.read_index(line, 21)?;
             PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
         if line_length > 26 {
-            let index_j = self.read_index(line, 26).unwrap();
+            let index_j = self.read_index(line, 26)?;
             PDBFormat::add_bond(frame, line, index_i, index_j)?;
         }
 
@@ -2035,6 +2033,17 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "generic error: can not have a bond between atom 0 and itself"
+        );
+    }
+
+    #[test]
+    fn conect_with_bad_index() {
+        let path = Path::new("./src/tests-data/pdb/bad-conect-index.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let error = trajectory.read().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "generic error: the value '*0000' is not a valid hybrid 36 number"
         );
     }
 
