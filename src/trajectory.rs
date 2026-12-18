@@ -7,7 +7,7 @@
 use crate::error::CError;
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
-use log::error;
+use log::warn;
 use std::path::Path;
 
 /// A handle to a trajectory file for reading.
@@ -21,9 +21,14 @@ pub struct TrajectoryReader {
 }
 
 /// A handle to a trajectory file for writing.
+///
+/// The file is finalized by [`TrajectoryWriter::finish`], or when the writer is
+/// dropped.
 pub struct TrajectoryWriter {
     strategy: FormatWriter,
     frame_count: usize,
+    /// Whether the file has been finalized, so `Drop` does not do it again.
+    finished: bool,
 }
 
 /// Index type that guarantees the frame exists in a trajectory.
@@ -94,6 +99,7 @@ impl Trajectory {
         Ok(TrajectoryWriter {
             strategy,
             frame_count: 0,
+            finished: false,
         })
     }
 
@@ -124,6 +130,7 @@ impl Trajectory {
         Ok(TrajectoryWriter {
             strategy,
             frame_count: 0,
+            finished: false,
         })
     }
 }
@@ -208,12 +215,17 @@ impl TrajectoryWriter {
         Ok(())
     }
 
-    /// Finalizes the trajectory file.
+    /// Finalizes the trajectory file and closes the writer.
+    ///
+    /// Dropping the writer also finalizes the file, but can only log a
+    /// failure. Call this to handle the error instead.
     ///
     /// # Errors
     ///
     /// Returns an error if finalization fails.
-    pub fn finish(&mut self) -> Result<(), CError> {
+    pub fn finish(mut self) -> Result<(), CError> {
+        // Set first so `Drop` does not retry a failed finalization.
+        self.finished = true;
         self.strategy.finish()
     }
 
@@ -226,8 +238,10 @@ impl TrajectoryWriter {
 
 impl Drop for TrajectoryWriter {
     fn drop(&mut self) {
-        if let Err(error) = self.finish() {
-            error!("warning: Failed to finalize trajectory file: {error}");
+        if !self.finished
+            && let Err(error) = self.strategy.finish()
+        {
+            warn!("Failed to finalize trajectory file: {error}");
         }
     }
 }
@@ -235,9 +249,18 @@ impl Drop for TrajectoryWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::fs;
+    use std::path::{Path, PathBuf};
 
     const TEST_XYZ_PATH: &str = "./src/tests-data/xyz/extended.xyz";
+
+    fn count_end_records(path: &Path) -> usize {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter(|line| line.trim_end() == "END")
+            .count()
+    }
 
     #[test]
     fn test_trajectory_open() {
@@ -337,5 +360,31 @@ mod tests {
         writer.write(&frame).unwrap();
         writer.write(&frame).unwrap();
         assert_eq!(writer.frame_count(), 2);
+    }
+
+    #[test]
+    fn test_finish_finalizes_once() {
+        let tmpfile = tempfile::Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut writer = Trajectory::create(tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.resize(1).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+
+        assert_eq!(count_end_records(tmpfile.path()), 1);
+    }
+
+    #[test]
+    fn test_drop_finalizes() {
+        let tmpfile = tempfile::Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut writer = Trajectory::create(tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.resize(1).unwrap();
+        writer.write(&frame).unwrap();
+        drop(writer);
+
+        assert_eq!(count_end_records(tmpfile.path()), 1);
     }
 }
