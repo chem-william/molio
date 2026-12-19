@@ -218,7 +218,7 @@ impl XYZFormat {
     }
 
     fn get_atom_properties(frame: &Frame) -> PropertiesList {
-        if frame.size() == 0 {
+        if frame.is_empty() {
             return PropertiesList::new();
         }
 
@@ -449,7 +449,7 @@ impl Codec for XYZFormat {
         let positions = frame.positions();
         let properties = XYZFormat::get_atom_properties(frame);
 
-        writeln!(writer, "{}", frame.size())?;
+        writeln!(writer, "{}", frame.len())?;
         writeln!(
             writer,
             "{}",
@@ -531,7 +531,7 @@ mod tests {
         assert_eq!(trajectory.len(), 3);
 
         let frame = trajectory.read_at(0).unwrap().unwrap();
-        assert_eq!(frame.size(), 192);
+        assert_eq!(frame.len(), 192);
 
         // Reading the unit cell
         let mut matrix = Matrix3::zeros();
@@ -594,7 +594,7 @@ mod tests {
 
         // different types
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 62);
+        assert_eq!(frame.len(), 62);
         let vector3d = frame[0].properties["CS"].expect_vector3d();
         assert_approx_eq!(vector3d[0], 198.20, 1e-12);
         assert_approx_eq!(vector3d[1], 202.27, 1e-12);
@@ -602,7 +602,7 @@ mod tests {
 
         // Different syntaxes for bool values
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 8);
+        assert_eq!(frame.len(), 8);
         assert!(frame[0].properties["bool"].expect_bool());
         assert!(frame[1].properties["bool"].expect_bool());
         assert!(frame[2].properties["bool"].expect_bool());

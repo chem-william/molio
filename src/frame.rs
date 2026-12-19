@@ -72,11 +72,11 @@ impl Frame {
     }
 
     pub fn set_topology(&mut self, topology: Topology) -> Result<(), CError> {
-        if topology.len() != self.size() {
+        if topology.len() != self.len() {
             return Err(CError::GenericError(format!(
                 "the topology contains {} atoms, but the frame contains {} atoms",
                 topology.len(),
-                self.size(),
+                self.len(),
             )));
         }
 
@@ -174,11 +174,13 @@ impl Frame {
 
     pub(crate) fn add_velocities(&mut self) {
         if self.velocities.is_none() {
-            self.velocities = Some(vec![[0.0; 3]; self.size()]);
+            self.velocities = Some(vec![[0.0; 3]; self.len()]);
         }
     }
 
-    pub(crate) fn size(&self) -> usize {
+    /// Returns the number of atoms in this frame.
+    #[must_use]
+    pub fn len(&self) -> usize {
         debug_assert_eq!(self.positions.len(), self.topology.len());
 
         if let Some(velocities) = self.velocities.as_ref() {
@@ -186,6 +188,12 @@ impl Frame {
         }
 
         self.positions.len()
+    }
+
+    /// Returns `true` if this frame contains no atoms.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 

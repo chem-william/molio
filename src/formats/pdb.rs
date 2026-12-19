@@ -353,7 +353,7 @@ impl PDBFormat {
             .map_err(|e| CError::GenericError(format!("expected double, found {e}")))?;
         frame.add_atom(atom, [x, y, z]);
 
-        let atom_id = frame.size() - 1;
+        let atom_id = frame.len() - 1;
         let insertion_code = line[26] as char;
         // If there's no residue information so return early
         let Ok(resid) = decode_hybrid36(4, &line[22..26]) else {
@@ -541,11 +541,11 @@ impl PDBFormat {
     }
 
     fn add_bond(frame: &mut Frame, line: &[u8], i: usize, j: usize) -> Result<(), CError> {
-        if i >= frame.size() || j >= frame.size() {
+        if i >= frame.len() || j >= frame.len() {
             warn!(
                 "ignoring CONECT ('{}') with atomic indexes bigger than frame size ({})",
                 as_str(line.trim_ascii()),
-                frame.size()
+                frame.len()
             );
             return Ok(());
         }
@@ -1218,7 +1218,7 @@ impl Codec for PDBFormat {
             }
         }
 
-        let mut connect = vec![Vec::new(); frame.size()];
+        let mut connect = vec![Vec::new(); frame.len()];
         for bond in frame.topology().bonds() {
             if is_atom_record[bond[0]] && is_atom_record[bond[1]] {
                 // both must be standard residue atoms
@@ -1243,7 +1243,7 @@ impl Codec for PDBFormat {
             ));
         }
 
-        for (idx, c) in connect.iter().enumerate().take(frame.size()) {
+        for (idx, c) in connect.iter().enumerate().take(frame.len()) {
             let connections = c.len();
             let lines = connections / 4 + 1;
             if connections == 0 {
@@ -1350,7 +1350,7 @@ mod tests {
         assert_eq!(trajectory.len(), 100);
 
         let mut frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 297);
+        assert_eq!(frame.len(), 297);
 
         let mut positions = frame.positions();
         assert_approx_eq!(positions[0][0], 0.417, 1e-3);
@@ -1370,7 +1370,7 @@ mod tests {
         trajectory.read().unwrap().unwrap();
         frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.size(), 297);
+        assert_eq!(frame.len(), 297);
         positions = frame.positions();
 
         assert_approx_eq!(positions[0][0], 0.299, 1e-4);
@@ -1583,7 +1583,7 @@ mod tests {
 
         assert_eq!(frame.topology().residues.len(), 1);
         let residue = frame.topology().residues[0].clone();
-        assert_eq!(residue.len(), frame.size());
+        assert_eq!(residue.len(), frame.len());
         assert_eq!(residue.name, "LIG");
     }
 
@@ -1916,7 +1916,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.size(), 20);
+        assert_eq!(frame.len(), 20);
         assert_eq!(frame[0].name, "C1");
         assert_eq!(frame[19].name, "C18");
         assert_eq!(
@@ -1936,7 +1936,7 @@ mod tests {
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 2);
+        assert_eq!(frame.len(), 2);
 
         assert_eq!(frame[0].name, "C1");
         assert_eq!(frame[1].name, "C2");
@@ -1951,10 +1951,10 @@ mod tests {
         assert_eq!(trajectory.len(), 2);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 4);
+        assert_eq!(frame.len(), 4);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 7);
+        assert_eq!(frame.len(), 7);
     }
 
     #[test]
@@ -1964,10 +1964,10 @@ mod tests {
         assert_eq!(trajectory.len(), 2);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 2223);
+        assert_eq!(frame.len(), 2223);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 2223);
+        assert_eq!(frame.len(), 2223);
     }
 
     #[test]
@@ -1977,7 +1977,7 @@ mod tests {
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 8);
+        assert_eq!(frame.len(), 8);
     }
 
     #[test]
@@ -1992,7 +1992,7 @@ mod tests {
         let path = Path::new("./src/tests-data/pdb/short-secondary.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 4);
+        assert_eq!(frame.len(), 4);
 
         let topology = frame.topology();
         assert_eq!(topology.residues.len(), 2);
@@ -2009,7 +2009,7 @@ mod tests {
         let path = Path::new("./src/tests-data/pdb/bad-secondary.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 4);
+        assert_eq!(frame.len(), 4);
 
         // malformed records covering residues 1-2 are skipped
         let topology = frame.topology();
@@ -2052,7 +2052,7 @@ mod tests {
         let path = Path::new("./src/tests-data/pdb/short-atom.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 9);
+        assert_eq!(frame.len(), 9);
 
         assert_eq!(frame[0].name, "O");
         assert_eq!(frame[5].name, "H");
@@ -2368,7 +2368,7 @@ END
         let mut read_trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
         assert_eq!(read_trajectory.len(), 2);
         let frame1 = read_trajectory.read().unwrap().unwrap();
-        assert_eq!(frame1.size(), 4);
+        assert_eq!(frame1.len(), 4);
         assert_eq!(
             frame1[0].properties.get("altloc").unwrap().expect_string(),
             "A"
@@ -2377,7 +2377,7 @@ END
             frame1[1].properties.get("altloc").unwrap().expect_string(),
             "B"
         );
-        assert_eq!(read_trajectory.read().unwrap().unwrap().size(), 7);
+        assert_eq!(read_trajectory.read().unwrap().unwrap().len(), 7);
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, EXPECTED);

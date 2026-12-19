@@ -168,7 +168,7 @@ impl Codec for SDFFormat {
 
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError> {
         let topology = frame.topology();
-        debug_assert!(frame.size() == topology.len());
+        debug_assert!(frame.len() == topology.len());
 
         let mut frame_name = frame
             .properties
@@ -187,7 +187,7 @@ impl Codec for SDFFormat {
         writeln!(
             writer,
             "{:>3}{:>3}  0     0  0  0  0  0  0999 V2000",
-            frame.size(),
+            frame.len(),
             topology.bonds().len()
         )?;
 
@@ -385,7 +385,7 @@ mod tests {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 47);
+        assert_eq!(frame.len(), 47);
 
         // Check positions
         let positions = frame.positions();
