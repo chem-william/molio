@@ -311,12 +311,12 @@ mod tests {
         // Read first frame
         let idx0 = reader.frame_index(0).unwrap();
         let frame0 = reader.read_frame(idx0).unwrap();
-        assert_eq!(frame0.size(), 192);
+        assert_eq!(frame0.len(), 192);
 
         // Read second frame
         let idx1 = reader.frame_index(1).unwrap();
         let frame1 = reader.read_frame(idx1).unwrap();
-        assert_eq!(frame1.size(), 62);
+        assert_eq!(frame1.len(), 62);
     }
 
     #[test]
@@ -333,11 +333,11 @@ mod tests {
 
         // Read first frame
         let frame0 = reader.read_at(0).unwrap().unwrap();
-        assert_eq!(frame0.size(), 192);
+        assert_eq!(frame0.len(), 192);
 
         // Read second frame
         let frame1 = reader.read_at(1).unwrap().unwrap();
-        assert_eq!(frame1.size(), 62);
+        assert_eq!(frame1.len(), 62);
 
         // Try to read frame at invalid index
         let invalid_frame = reader.read_at(4).unwrap();
@@ -350,7 +350,7 @@ mod tests {
         let mut reader = Trajectory::open(&path).unwrap();
         assert!(!reader.is_empty());
 
-        let sizes: Vec<usize> = reader.frames().map(|frame| frame.unwrap().size()).collect();
+        let sizes: Vec<usize> = reader.frames().map(|frame| frame.unwrap().len()).collect();
         assert_eq!(sizes, [192, 62, 8]);
 
         let empty = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
@@ -366,11 +366,11 @@ mod tests {
         reader.read_at(0).unwrap().unwrap();
 
         let frame = reader.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 62);
+        assert_eq!(frame.len(), 62);
         assert_eq!(frame.frame_index(), 1);
 
         let frame = reader.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 8);
+        assert_eq!(frame.len(), 8);
         assert_eq!(frame.frame_index(), 2);
 
         assert!(reader.read().unwrap().is_none());

@@ -1530,7 +1530,7 @@ impl AMBERTrajFormat {
 
     pub fn write(&mut self, frame: &Frame) -> Result<(), CError> {
         if !self.initialized {
-            self.n_atoms = frame.size();
+            self.n_atoms = frame.len();
             self.has_velocities = frame.velocities().is_some();
             if let Some(Property::String(name)) = frame.properties.get("name") {
                 self.file_title.clone_from(name);
@@ -1538,11 +1538,11 @@ impl AMBERTrajFormat {
             self.initialized = true;
         }
 
-        if frame.size() != self.n_atoms {
+        if frame.len() != self.n_atoms {
             return Err(CError::GenericError(format!(
                 "this file can only write frames with {} atoms, but the frame contains {} atoms",
                 self.n_atoms,
-                frame.size()
+                frame.len()
             )));
         }
 
@@ -1759,7 +1759,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.size(), 297);
+        assert_eq!(frame.len(), 297);
 
         assert_eq!(frame.properties.get("name"), None);
 
@@ -1785,7 +1785,7 @@ mod tests {
         trajectory.read().unwrap().unwrap();
         trajectory.read().unwrap().unwrap();
         let mut frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 297);
+        assert_eq!(frame.len(), 297);
         assert_eq!(frame.properties.get("name"), None);
 
         let positions = frame.positions();
@@ -1827,7 +1827,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.size(), 1989);
+        assert_eq!(frame.len(), 1989);
         assert_eq!(
             frame.properties.get("name").unwrap().as_string().unwrap(),
             "Cpptraj Generated trajectory"
@@ -1932,7 +1932,7 @@ mod tests {
         assert_eq!(trajectory.len(), 26);
 
         let frame = trajectory.read_at(12).unwrap().unwrap();
-        assert_eq!(frame.size(), 1938);
+        assert_eq!(frame.len(), 1938);
         assert_eq!(frame.properties.get("name"), None);
 
         let cell = frame.cell();
@@ -2106,7 +2106,7 @@ mod tests {
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 297);
+        assert_eq!(frame.len(), 297);
         assert_eq!(
             frame.properties.get("name").unwrap().as_string().unwrap(),
             "Cpptraj Generated Restart"

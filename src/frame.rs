@@ -10,7 +10,8 @@ use crate::property::Properties;
 use crate::residue::Residue;
 use crate::unit_cell::UnitCell;
 use crate::{atom::Atom, topology::Topology};
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
+use std::slice;
 
 #[derive(Debug, Default)]
 pub struct Frame {
@@ -72,11 +73,11 @@ impl Frame {
     }
 
     pub fn set_topology(&mut self, topology: Topology) -> Result<(), CError> {
-        if topology.len() != self.size() {
+        if topology.len() != self.len() {
             return Err(CError::GenericError(format!(
                 "the topology contains {} atoms, but the frame contains {} atoms",
                 topology.len(),
-                self.size(),
+                self.len(),
             )));
         }
 
@@ -98,6 +99,12 @@ impl Frame {
     /// Set the unit cell of this frame to `cell`
     pub fn set_unit_cell(&mut self, cell: UnitCell) {
         self.unit_cell = cell;
+    }
+
+    /// Returns the atoms in this frame.
+    #[must_use]
+    pub fn atoms(&self) -> &[Atom] {
+        &self.topology.atoms
     }
 
     #[must_use]
@@ -174,11 +181,13 @@ impl Frame {
 
     pub(crate) fn add_velocities(&mut self) {
         if self.velocities.is_none() {
-            self.velocities = Some(vec![[0.0; 3]; self.size()]);
+            self.velocities = Some(vec![[0.0; 3]; self.len()]);
         }
     }
 
-    pub(crate) fn size(&self) -> usize {
+    /// Returns the number of atoms in this frame.
+    #[must_use]
+    pub fn len(&self) -> usize {
         debug_assert_eq!(self.positions.len(), self.topology.len());
 
         if let Some(velocities) = self.velocities.as_ref() {
@@ -186,6 +195,17 @@ impl Frame {
         }
 
         self.positions.len()
+    }
+
+    /// Returns `true` if this frame contains no atoms.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Returns an iterator over the atoms in this frame.
+    pub fn iter(&self) -> slice::Iter<'_, Atom> {
+        self.atoms().iter()
     }
 }
 
@@ -203,11 +223,12 @@ impl IndexMut<usize> for Frame {
     }
 }
 
-impl Deref for Frame {
-    type Target = Vec<Atom>;
+impl<'a> IntoIterator for &'a Frame {
+    type Item = &'a Atom;
+    type IntoIter = slice::Iter<'a, Atom>;
 
-    fn deref(&self) -> &Self::Target {
-        &self.topology.atoms
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }
 
@@ -244,6 +265,23 @@ mod tests {
         let pos = frame.positions();
         assert_approx_eq!(pos[0][0], 1.0);
         assert_approx_eq!(pos[1][0], 4.0);
+    }
+
+    #[test]
+    fn test_frame_atoms() {
+        let mut frame = Frame::new();
+        assert!(frame.is_empty());
+
+        frame.add_atom(Atom::new("H".to_string()), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("O".to_string()), [4.0, 5.0, 6.0]);
+
+        assert_eq!(frame.len(), 2);
+        assert!(!frame.is_empty());
+
+        let symbols: Vec<_> = frame.atoms().iter().map(|atom| &atom.symbol).collect();
+        assert_eq!(symbols, ["H", "O"]);
+        assert!(frame.iter().eq(frame.atoms()));
+        assert!((&frame).into_iter().eq(frame.atoms()));
     }
 
     #[test]

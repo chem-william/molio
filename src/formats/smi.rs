@@ -534,19 +534,19 @@ impl Codec for SMIFormat {
     }
 
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError> {
-        if frame.size() == 0 {
+        if frame.is_empty() {
             writeln!(writer)?;
         }
 
-        let mut adj_list: Vec<Vec<usize>> = Vec::with_capacity(frame.size());
-        adj_list.extend((0..frame.size()).map(|_| Vec::new()));
+        let mut adj_list: Vec<Vec<usize>> = Vec::with_capacity(frame.len());
+        adj_list.extend((0..frame.len()).map(|_| Vec::new()));
         for bond in frame.topology().bonds() {
             adj_list[bond[0]].push(bond[1]);
             adj_list[bond[1]].push(bond[0]);
         }
 
         let ring_atoms = SMIFormat::find_rings(&adj_list);
-        let mut written = vec![false; frame.size()];
+        let mut written = vec![false; frame.len()];
         let mut branch_stack = 0;
 
         let mut ring_stack: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -752,17 +752,17 @@ mod tests {
         // Check to make sure things aren't exploding
         // reading: C1CC2C1CC2
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         assert_eq!(frame.topology().bonds().len(), 7);
 
         // reading: c1ccccc1	Benzene
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         assert_eq!(frame.topology().bonds().len(), 6);
 
         // reading: C(Cl)(Cl)(Cl)
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 4);
+        assert_eq!(frame.len(), 4);
         let topology = frame.topology();
         let bonds = topology.bonds();
         assert_eq!(bonds.len(), 3);
@@ -780,18 +780,18 @@ mod tests {
         let path = Path::new("./src/tests-data/smi/test.smi");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read_at(1).unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
         // TODO: requires correct parsing of dative bonds (<- and ->)
         // let frame = trajectory.read_at(7).unwrap().unwrap();
-        // assert_eq!(frame.size(), 9);
+        // assert_eq!(frame.len(), 9);
         // let topology = frame.topology();
         // assert_eq!(topology.bonds().len(), 6);
 
         let frame = trajectory.read_at(5).unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
     }
 
     #[test]
@@ -799,18 +799,18 @@ mod tests {
         let path = Path::new("./src/tests-data/smi/spaces.smi");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read_at(1).unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
         // TODO: requires correct parsing of dative bonds (<- and ->)
         // let frame = trajectory.read_at(7).unwrap().unwrap();
-        // assert_eq!(frame.size(), 9);
+        // assert_eq!(frame.len(), 9);
         // let topology = frame.topology();
         // assert_eq!(topology.bonds().len(), 6);
 
         let frame = trajectory.read_at(5).unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
@@ -825,7 +825,7 @@ mod tests {
         trajectory.read().unwrap().unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
     }
@@ -843,7 +843,7 @@ mod tests {
         while let Some(next_frame) = trajectory.read().unwrap() {
             frame = next_frame;
         }
-        assert_eq!(frame.size(), 14);
+        assert_eq!(frame.len(), 14);
         assert_eq!(frame[0].symbol, "Db");
         assert_eq!(frame[13].symbol, "Og");
     }
@@ -855,7 +855,7 @@ mod tests {
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 5);
+        assert_eq!(frame.len(), 5);
         assert_eq!(frame[0].charge, 0.0);
         assert_eq!(frame[0].symbol, "O");
         assert_eq!(frame[4].charge, -1.0);
@@ -870,7 +870,7 @@ mod tests {
 
         // C1(CC1CC1CC1)
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 7);
+        assert_eq!(frame.len(), 7);
         let bonds = frame.topology().bonds();
         assert_eq!(bonds.len(), 8);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
@@ -884,7 +884,7 @@ mod tests {
 
         // C1.C1CC1CC1
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         let bonds = frame.topology().bonds();
         assert_eq!(bonds.len(), 6);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
@@ -899,7 +899,7 @@ mod tests {
 
         // C1CC11CC1
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 5);
+        assert_eq!(frame.len(), 5);
         let bonds = frame.topology().bonds();
         assert_eq!(bonds.len(), 6);
 
@@ -919,7 +919,7 @@ mod tests {
 
         // C1CC2C1CC2
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 6);
+        assert_eq!(frame.len(), 6);
         let bonds = frame.topology().bonds();
         assert_eq!(bonds.len(), 7);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
@@ -1026,11 +1026,11 @@ mod tests {
 
         // No explicit hydrogens, so the size should be 26 atoms
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 26);
+        assert_eq!(frame.len(), 26);
 
         // Converting the original SDF file using MarvinSketch preverses the explicit hydrogens
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.size(), 30);
+        assert_eq!(frame.len(), 30);
 
         // For the next test, too many bonds were parsed
         let frame = trajectory.read().unwrap().unwrap();
