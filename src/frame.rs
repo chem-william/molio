@@ -10,7 +10,7 @@ use crate::property::Properties;
 use crate::residue::Residue;
 use crate::unit_cell::UnitCell;
 use crate::{atom::Atom, topology::Topology};
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
 use std::slice;
 
 #[derive(Debug, Default)]
@@ -229,14 +229,6 @@ impl<'a> IntoIterator for &'a Frame {
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
-    }
-}
-
-impl Deref for Frame {
-    type Target = Vec<Atom>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.topology.atoms
     }
 }
 
