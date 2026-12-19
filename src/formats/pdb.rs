@@ -1158,7 +1158,7 @@ impl Codec for PDBFormat {
             }
 
             let residue = frame.topology().residue_for_atom(idx);
-            let resinfo = PDBFormat::get_residue_information(residue.as_ref(), &mut max_resid);
+            let resinfo = PDBFormat::get_residue_information(residue, &mut max_resid);
 
             if resinfo.atom_hetatm == "ATOM  " {
                 is_atom_record[idx] = true;
@@ -1211,7 +1211,7 @@ impl Codec for PDBFormat {
                 resinfo.segment,
                 frame[idx].symbol
             )?;
-            if residue.as_ref().is_some() {
+            if residue.is_some() {
                 last_residue = Some(resinfo);
             } else {
                 last_residue = None;
