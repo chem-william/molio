@@ -197,10 +197,10 @@ impl Topology {
 
     /// Returns the [`Residue`] containing the specified atom index, if any.
     #[must_use]
-    pub fn residue_for_atom(&self, index: usize) -> Option<Residue> {
+    pub fn residue_for_atom(&self, index: usize) -> Option<&Residue> {
         self.residue_mapping
             .get(&index)
-            .map(|residue_index| self.residues[*residue_index].clone())
+            .map(|&residue_index| &self.residues[residue_index])
     }
 
     /// Returns `true` if the two specified residues are linked by a bond.
