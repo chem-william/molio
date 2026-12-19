@@ -21,9 +21,22 @@ pub mod topology;
 pub mod trajectory;
 pub mod unit_cell;
 
-use std::path::Path;
+pub use crate::angle::Angle;
+pub use crate::atom::Atom;
+pub use crate::bond::{Bond, BondOrder};
+pub use crate::connectivity::Connectivity;
+pub use crate::dihedral::Dihedral;
+pub use crate::error::CError;
+pub use crate::format::FormatKind;
+pub use crate::frame::Frame;
+pub use crate::improper::Improper;
+pub use crate::property::{Properties, Property, PropertyKind};
+pub use crate::residue::Residue;
+pub use crate::topology::Topology;
+pub use crate::trajectory::{FrameIndex, Trajectory, TrajectoryReader, TrajectoryWriter};
+pub use crate::unit_cell::{CellShape, UnitCell};
 
-use crate::trajectory::Trajectory;
+use std::path::Path;
 
 /// Read a trajectory file and return the total number of atoms processed
 #[must_use]

@@ -21,6 +21,19 @@ pub enum PropertyKind {
     VectorXD,
 }
 
+/// A value stored in [`Properties`].
+///
+/// Each variant can be built from its inner value with [`From`]/[`Into`]:
+///
+/// ```
+/// use molio::{Properties, Property};
+///
+/// let mut properties = Properties::new();
+/// properties.insert("energy".into(), 1.5.into());
+/// properties.insert("name".into(), "water".into());
+///
+/// assert_eq!(properties["energy"], Property::Double(1.5));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum Property {
     Bool(bool),
@@ -34,6 +47,48 @@ pub enum Property {
 impl Default for Property {
     fn default() -> Self {
         Property::Bool(false)
+    }
+}
+
+impl From<bool> for Property {
+    fn from(value: bool) -> Self {
+        Property::Bool(value)
+    }
+}
+
+impl From<f64> for Property {
+    fn from(value: f64) -> Self {
+        Property::Double(value)
+    }
+}
+
+impl From<String> for Property {
+    fn from(value: String) -> Self {
+        Property::String(value)
+    }
+}
+
+impl From<&str> for Property {
+    fn from(value: &str) -> Self {
+        Property::String(value.to_owned())
+    }
+}
+
+impl From<[f64; 3]> for Property {
+    fn from(value: [f64; 3]) -> Self {
+        Property::Vector3D(value)
+    }
+}
+
+impl From<Matrix3<f64>> for Property {
+    fn from(value: Matrix3<f64>) -> Self {
+        Property::Matrix3x3(value)
+    }
+}
+
+impl From<Vec<f64>> for Property {
+    fn from(value: Vec<f64>) -> Self {
+        Property::VectorXD(value)
     }
 }
 
@@ -511,6 +566,32 @@ mod tests {
         assert_eq!(keys.len(), 2);
         assert!(keys.contains(&"bool_prop".to_string()));
         assert!(keys.contains(&"double_prop".to_string()));
+    }
+
+    #[test]
+    fn test_property_from() {
+        assert_eq!(Property::from(true), Property::Bool(true));
+        assert_eq!(Property::from(1.5), Property::Double(1.5));
+        assert_eq!(
+            Property::from("hello"),
+            Property::String("hello".to_string())
+        );
+        assert_eq!(
+            Property::from("hello".to_string()),
+            Property::String("hello".to_string())
+        );
+        assert_eq!(
+            Property::from([1.0, 2.0, 3.0]),
+            Property::Vector3D([1.0, 2.0, 3.0])
+        );
+        assert_eq!(
+            Property::from(Matrix3::identity()),
+            Property::Matrix3x3(Matrix3::identity())
+        );
+        assert_eq!(
+            Property::from(vec![1.0, 2.0]),
+            Property::VectorXD(vec![1.0, 2.0])
+        );
     }
 
     #[test]

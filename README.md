@@ -26,7 +26,7 @@ This project is heavily inspired by [`chemfiles`](https://github.com/chemfiles/c
 
 ```rust
 use std::path::Path;
-use molio::trajectory::Trajectory;
+use molio::Trajectory;
 
 // Open a trajectory file
 let path = Path::new("./src/tests-data/xyz/extended.xyz");
@@ -47,7 +47,7 @@ let unit_cell = frame.unit_cell;
 
 ```rust
 use std::path::Path;
-use molio::{trajectory::Trajectory, frame::Frame, atom::Atom};
+use molio::{Atom, Frame, Trajectory};
 
 // Create a trajectory file for writing
 let path = Path::new("output.pdb");

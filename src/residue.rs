@@ -77,6 +77,12 @@ impl Residue {
         self.atoms.is_empty()
     }
 
+    /// Returns an iterator over the indexes of the atoms in this residue, in
+    /// increasing order.
+    pub fn iter(&self) -> Iter<'_, usize> {
+        self.atoms.iter()
+    }
+
     /// Check if the residue contains a given atom with index `i`
     #[must_use]
     pub fn contains(&self, index: usize) -> bool {
@@ -94,13 +100,22 @@ impl<'a> IntoIterator for &'a Residue {
     type IntoIter = Iter<'a, usize>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.atoms.iter()
+        self.iter()
     }
 }
 
-#[expect(dead_code)]
-impl Residue {
-    fn iter(&self) -> Iter<'_, usize> {
-        <&Self as IntoIterator>::into_iter(self)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iter_yields_atoms_in_order() {
+        let mut residue = Residue::new_from_name("ALA");
+        residue.add_atom(3);
+        residue.add_atom(1);
+        residue.add_atom(2);
+
+        assert_eq!(residue.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(residue.iter().eq(&residue));
     }
 }
