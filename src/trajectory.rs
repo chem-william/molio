@@ -8,6 +8,7 @@ use crate::error::CError;
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
+use std::fmt;
 use std::path::Path;
 
 /// A handle to a trajectory file for reading.
@@ -20,6 +21,15 @@ pub struct TrajectoryReader {
     index: usize,
 }
 
+impl fmt::Debug for TrajectoryReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TrajectoryReader")
+            .field("size", &self.size)
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A handle to a trajectory file for writing.
 ///
 /// The file is finalized by [`TrajectoryWriter::finish`], or when the writer is
@@ -29,6 +39,15 @@ pub struct TrajectoryWriter {
     frame_count: usize,
     /// Whether the file has been finalized, so `Drop` does not do it again.
     finished: bool,
+}
+
+impl fmt::Debug for TrajectoryWriter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TrajectoryWriter")
+            .field("frame_count", &self.frame_count)
+            .field("finished", &self.finished)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Index type that guarantees the frame exists in a trajectory.
@@ -405,5 +424,22 @@ mod tests {
             frame = f.unwrap();
         }
         assert_eq!(frame.frame_index(), 2);
+    }
+
+    #[test]
+    fn test_debug() {
+        let mut reader = Trajectory::open(TEST_XYZ_PATH).unwrap();
+        reader.read().unwrap();
+        assert_eq!(
+            format!("{reader:?}"),
+            "TrajectoryReader { size: 3, index: 1, .. }"
+        );
+
+        let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
+        let writer = Trajectory::create(tmpfile.path()).unwrap();
+        assert_eq!(
+            format!("{writer:?}"),
+            "TrajectoryWriter { frame_count: 0, finished: false, .. }"
+        );
     }
 }
