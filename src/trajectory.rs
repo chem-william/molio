@@ -203,6 +203,14 @@ impl TrajectoryReader {
     }
 }
 
+impl Iterator for TrajectoryReader {
+    type Item = Result<Frame, CError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.read().transpose()
+    }
+}
+
 impl TrajectoryWriter {
     /// Writes a frame to the trajectory.
     ///
@@ -386,5 +394,16 @@ mod tests {
         drop(writer);
 
         assert_eq!(count_end_records(tmpfile.path()), 1);
+    }
+
+    #[test]
+    fn test_reader_works_as_iterator() {
+        let path = PathBuf::from(TEST_XYZ_PATH);
+
+        let mut frame = Frame::new();
+        for f in Trajectory::open(&path).unwrap() {
+            frame = f.unwrap();
+        }
+        assert_eq!(frame.frame_index(), 2);
     }
 }
