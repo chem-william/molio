@@ -26,44 +26,52 @@ This project is heavily inspired by [`chemfiles`](https://github.com/chemfiles/c
 
 ```rust
 use std::path::Path;
-use molio::Trajectory;
+use molio::{CError, Trajectory};
 
-// Open a trajectory file
-let path = Path::new("./src/tests-data/xyz/extended.xyz");
-let mut trajectory = Trajectory::open(path).unwrap();
+fn main() -> Result<(), CError> {
+    // Open a trajectory file
+    let path = Path::new("./src/tests-data/xyz/extended.xyz");
+    let mut trajectory = Trajectory::open(path)?;
 
-// Read a specific frame
-let frame = trajectory.read_at(0).unwrap().unwrap();
+    // Read a specific frame (`None` if the index is out of bounds)
+    let frame = trajectory.read_at(0)?.expect("the file has a first frame");
 
-// Access frame properties
-let energy = frame.properties["ENERGY"].expect_double();
+    // Access frame properties
+    let energy = frame.properties["ENERGY"].expect_double();
 
-// Access atomic properties
-let atom = &frame[0];
-let unit_cell = frame.unit_cell;
+    // Access atomic properties
+    let atom = &frame[0];
+    let unit_cell = frame.unit_cell;
+
+    Ok(())
+}
 ```
 
 ### Writing Trajectories
 
 ```rust
 use std::path::Path;
-use molio::{Atom, Frame, Trajectory};
+use molio::{Atom, CError, Frame, Trajectory};
 
-// Create a trajectory file for writing
-let path = Path::new("output.pdb");
-let mut writer = Trajectory::create(path).unwrap();
+fn main() -> Result<(), CError> {
+    // Create a trajectory file for writing
+    let path = Path::new("output.pdb");
+    let mut writer = Trajectory::create(path)?;
 
-// Populate Frame with a single C atom with position [1.0, 2.0, 3.0]
-let mut frame = Frame::new();
-frame.add_atom(Atom::new("C".to_string()), [1.0, 2.0, 3.0]);
-// ..add other properties here
+    // Populate Frame with a single C atom with position [1.0, 2.0, 3.0]
+    let mut frame = Frame::new();
+    frame.add_atom(Atom::new("C"), [1.0, 2.0, 3.0]);
+    // ..add other properties here
 
-// Write frames
-writer.write(&frame).unwrap();
+    // Write frames
+    writer.write(&frame)?;
 
-// Optionally, explicitly finalize the file (for example, adds END record for PDB)
-// If not called explicitly, finalization happens when writer is dropped
-writer.finish().unwrap();
+    // Optionally, explicitly finalize the file (for example, adds END record for PDB)
+    // If not called explicitly, finalization happens when writer is dropped
+    writer.finish()?;
+
+    Ok(())
+}
 ```
 
 ### Format specific notes
