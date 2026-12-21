@@ -217,6 +217,7 @@ impl TrajectoryReader {
     }
 
     /// Returns whether [`Self`] is empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.size == 0
     }
