@@ -39,6 +39,10 @@ impl Index<usize> for Dihedral {
 
 impl Dihedral {
     /// Create a new `Dihedral` containing the atoms `i`, `j`, `k` and `m`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any of `i`, `j`, `k`, `m` has the same value as another
     #[must_use]
     pub fn new(i: usize, j: usize, k: usize, m: usize) -> Self {
         assert!(

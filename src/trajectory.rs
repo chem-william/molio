@@ -103,10 +103,30 @@ impl Trajectory {
         })
     }
 
+    /// Opens a trajectory file for appending, using format autodetection.
+    ///
+    /// Only the AMBER `NetCDF` trajectory format (`.nc`) supports appending.
+    /// If the file does not exist or is not a `NetCDF` file, a new file is
+    /// written in its place.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the format is unknown or does not support
+    /// appending, or if the file is a `NetCDF` file that is not a valid AMBER
+    /// trajectory.
     pub fn append(path: impl AsRef<Path>) -> Result<TrajectoryWriter, CError> {
         Self::append_with_format(path, FormatKind::Guess)
     }
 
+    /// Opens a trajectory file for appending with an explicit format.
+    ///
+    /// Only [`FormatKind::AMBER`] supports appending. If the file does not
+    /// exist or is not a `NetCDF` file, a new file is written in its place.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the format does not support appending, or if the
+    /// file is a `NetCDF` file that is not a valid AMBER trajectory.
     pub fn append_with_format(
         path: impl AsRef<Path>,
         format: FormatKind,

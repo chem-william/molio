@@ -64,7 +64,7 @@ impl Index<usize> for Improper {
     ///
     /// Panics if `index` is not 0, 1, 2 or 3.
     fn index(&self, index: usize) -> &Self::Output {
-        assert!(index < 4, "can not access atom n° {index} in dihedral");
+        assert!(index < 4, "can not access atom n° {index} in improper");
 
         &self.data[index]
     }
@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "can not access atom n° 4 in dihedral")]
+    #[should_panic(expected = "can not access atom n° 4 in improper")]
     fn test_improper_index_out_of_bounds() {
         let improper = Improper::new(5, 1, 8, 3);
         let _ = improper[4]; // This should panic
