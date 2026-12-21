@@ -20,7 +20,7 @@ use std::path::Path;
 ///
 /// `FormatKind` is only responsible for format selection and guessing. The
 /// actual format machinery lives in `FormatReader` and `FormatWriter`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum FormatKind {
     /// XYZ file format.
     XYZ,

@@ -36,7 +36,7 @@ impl Index<usize> for Vec3D {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Default, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum CellShape {
     #[default]
     Orthorhombic,
@@ -223,7 +223,7 @@ mod matrix {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct UnitCell {
     pub matrix: Matrix3<f64>,
     pub shape: CellShape,

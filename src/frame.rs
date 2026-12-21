@@ -13,7 +13,7 @@ use crate::{atom::Atom, topology::Topology};
 use std::ops::{Index, IndexMut};
 use std::slice;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Frame {
     /// Index of the grame in the file
     pub(crate) index: usize,
@@ -282,6 +282,21 @@ mod tests {
         assert_eq!(symbols, ["H", "O"]);
         assert!(frame.iter().eq(frame.atoms()));
         assert!((&frame).into_iter().eq(frame.atoms()));
+    }
+
+    #[test]
+    fn test_frame_clone() {
+        let mut frame = Frame::from_unitcell(UnitCell::new_from_lengths([10.0, 10.0, 10.0].into()));
+        frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
+        frame.properties.insert("name".into(), "water".into());
+
+        let mut clone = frame.clone();
+        clone.positions_mut()[0] = [0.0; 3];
+
+        assert_eq!(frame.positions(), [[1.0, 2.0, 3.0]]);
+        assert_eq!(clone.atoms(), frame.atoms());
+        assert_eq!(clone.cell(), frame.cell());
+        assert_eq!(clone.properties, frame.properties);
     }
 
     #[test]
