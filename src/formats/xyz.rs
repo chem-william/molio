@@ -54,8 +54,8 @@ impl XYZFormat {
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
     ) -> Result<(), CError> {
-        for (name, kind) in properties {
-            if kind == &PropertyKind::Vector3D {
+        for (name, &kind) in properties {
+            if kind == PropertyKind::Vector3D {
                 // For Vector3D, collect all three components first
                 let x = tokens.next().ok_or(CError::MissingToken)?;
                 let y = tokens.next().ok_or(CError::MissingToken)?;
@@ -149,20 +149,20 @@ impl XYZFormat {
         // Try parsing as bool first
         let lowercased = value.to_lowercase();
         if ["t", "true", "f", "false"].contains(&lowercased.as_str()) {
-            return Property::parse_value(&lowercased, &PropertyKind::Bool)
+            return Property::parse_value(&lowercased, PropertyKind::Bool)
                 .unwrap_or_else(|_| Property::String(value.to_string()));
         }
 
         // Try parsing as vector/matrix
         let parts: Vec<&str> = value.split_whitespace().collect();
         match parts.len() {
-            1 => Property::parse_value(value, &PropertyKind::Double)
+            1 => Property::parse_value(value, PropertyKind::Double)
                 .unwrap_or_else(|_| Property::String(value.to_string())),
-            3 => Property::parse_value(value, &PropertyKind::Vector3D)
+            3 => Property::parse_value(value, PropertyKind::Vector3D)
                 .unwrap_or_else(|_| Property::String(value.to_string())),
-            9 => Property::parse_value(value, &PropertyKind::Matrix3x3)
+            9 => Property::parse_value(value, PropertyKind::Matrix3x3)
                 .unwrap_or_else(|_| Property::String(value.to_string())),
-            _ => Property::parse_value(value, &PropertyKind::VectorXD)
+            _ => Property::parse_value(value, PropertyKind::VectorXD)
                 .unwrap_or_else(|_| Property::String(value.to_string())),
         }
     }

@@ -274,7 +274,7 @@ impl Property {
     /// # Errors
     ///
     /// Returns an error if `value` cannot be parsed into the requested kind.
-    pub fn parse_value(value: &str, kind: &PropertyKind) -> Result<Property, CError> {
+    pub fn parse_value(value: &str, kind: PropertyKind) -> Result<Property, CError> {
         match kind {
             PropertyKind::String => StringParser::parse(value),
             PropertyKind::Bool => BoolParser::parse(value),
@@ -698,25 +698,25 @@ mod tests {
     fn test_parse_value() {
         // Test general parse_value method
         assert_eq!(
-            Property::parse_value("true", &PropertyKind::Bool).unwrap(),
+            Property::parse_value("true", PropertyKind::Bool).unwrap(),
             Property::Bool(true)
         );
 
         assert_approx_eq!(
-            Property::parse_value(&std::f64::consts::PI.to_string(), &PropertyKind::Double)
+            Property::parse_value(&std::f64::consts::PI.to_string(), PropertyKind::Double)
                 .unwrap()
                 .expect_double(),
             std::f64::consts::PI
         );
 
         assert_eq!(
-            Property::parse_value("hello", &PropertyKind::String)
+            Property::parse_value("hello", PropertyKind::String)
                 .unwrap()
                 .expect_string(),
             "hello"
         );
 
-        let vector = Property::parse_value("1.0 2.0 3.0", &PropertyKind::Vector3D).unwrap();
+        let vector = Property::parse_value("1.0 2.0 3.0", PropertyKind::Vector3D).unwrap();
         assert_eq!(vector.as_vector3d().unwrap(), [1.0, 2.0, 3.0]);
     }
 
