@@ -36,7 +36,7 @@ impl Index<usize> for Vec3D {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Default, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum CellShape {
     #[default]
     Orthorhombic,
@@ -181,7 +181,6 @@ mod matrix {
     /// Returns an error if the lengths or angles are invalid
     pub fn cell_matrix_from_lengths_angles(
         lengths: Vec3D,
-        // TODO: probably this shouldn't be mut
         angles: Vec3D,
     ) -> Result<Matrix3<f64>, CError> {
         validation::check_lengths(lengths)?;
@@ -223,7 +222,7 @@ mod matrix {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct UnitCell {
     pub matrix: Matrix3<f64>,
     pub shape: CellShape,

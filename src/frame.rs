@@ -13,7 +13,7 @@ use crate::{atom::Atom, topology::Topology};
 use std::ops::{Index, IndexMut};
 use std::slice;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Frame {
     /// Index of the grame in the file
     pub(crate) index: usize,
@@ -156,17 +156,18 @@ impl Frame {
         Ok(())
     }
 
-    /// Reserves capacity for at least `size` more elements in this frames
-    /// [`Topology`] and [`Self::positions`].
+    /// Reserves capacity for at least `size` more atoms in this frame's
+    /// [`Topology`], [positions](Self::positions) and
+    /// [velocities](Self::velocities), if any.
     ///
     /// # Panics
     /// Panics if the new capacity of the underlying `Vec`s exceed `isize::MAX` bytes
     pub fn reserve(&mut self, size: usize) {
         self.topology.reserve(size);
         self.positions.reserve(size);
-        // if self.velocities.is_some() {
-        //     self.velocities.reserve();
-        // }
+        if let Some(velocities) = &mut self.velocities {
+            velocities.reserve(size);
+        }
     }
 
     /// Add a bond in the system, between the atoms at index `i` and
@@ -272,8 +273,8 @@ mod tests {
         let mut frame = Frame::new();
         assert!(frame.is_empty());
 
-        frame.add_atom(Atom::new("H".to_string()), [1.0, 2.0, 3.0]);
-        frame.add_atom(Atom::new("O".to_string()), [4.0, 5.0, 6.0]);
+        frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("O"), [4.0, 5.0, 6.0]);
 
         assert_eq!(frame.len(), 2);
         assert!(!frame.is_empty());
@@ -282,6 +283,29 @@ mod tests {
         assert_eq!(symbols, ["H", "O"]);
         assert!(frame.iter().eq(frame.atoms()));
         assert!((&frame).into_iter().eq(frame.atoms()));
+    }
+
+    #[test]
+    fn test_frame_clone() {
+        let mut frame = Frame::from_unitcell(UnitCell::new_from_lengths([10.0, 10.0, 10.0].into()));
+        frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
+        frame.properties.insert("name".into(), "water".into());
+
+        let mut clone = frame.clone();
+        clone.positions_mut()[0] = [0.0; 3];
+
+        assert_eq!(frame.positions(), [[1.0, 2.0, 3.0]]);
+        assert_eq!(clone.atoms(), frame.atoms());
+        assert_eq!(clone.cell(), frame.cell());
+        assert_eq!(clone.properties, frame.properties);
+    }
+
+    #[test]
+    fn test_reserve_velocities() {
+        let mut frame = Frame::new();
+        frame.add_velocities();
+        frame.reserve(10);
+        assert!(frame.velocities.as_ref().unwrap().capacity() >= 10);
     }
 
     #[test]

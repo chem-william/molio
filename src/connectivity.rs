@@ -36,13 +36,6 @@ pub struct Connectivity {
     biggest_atom: usize,
 }
 
-/// Add a bond between atoms `i` and `j`
-/// Remove any bond between atoms `i` and `j`
-/// Update the indices of the bonds after atom removal
-///
-/// This shifts all indices bigger than `index` in the
-/// bonds/angles/dihedrals/impropers lists by -1
-/// Get the bond order of the bond between `i` and `j`
 impl Connectivity {
     pub fn angles(&mut self) -> &BTreeSet<Angle> {
         if !self.up_to_date {
@@ -65,6 +58,8 @@ impl Connectivity {
         &self.impropers
     }
 
+    /// Add a bond between the atoms `i` and `j`. If the bond already exists,
+    /// its bond order is kept.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) {
         self.up_to_date = false;
 

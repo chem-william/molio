@@ -2024,7 +2024,7 @@ mod tests {
         frame.add_velocities();
         for i in 0..4 {
             frame.add_atom_with_velocity(
-                crate::atom::Atom::new("X".to_string()),
+                crate::atom::Atom::new("X"),
                 [1.0 * f64::from(i), 2.0 * f64::from(i), 3.0 * f64::from(i)],
                 [-3.0, -2.0, -1.0],
             );

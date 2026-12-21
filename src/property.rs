@@ -269,6 +269,29 @@ impl Property {
         }
     }
 
+    /// Returns the vector if this is a [`Property::VectorXD`] property, or `None` otherwise.
+    #[must_use]
+    pub fn as_vectorxd(&self) -> Option<&[f64]> {
+        if let Property::VectorXD(ref v) = *self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the vector.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the property is not [`Property::VectorXD`].
+    #[must_use]
+    pub fn expect_vectorxd(&self) -> &[f64] {
+        match *self {
+            Property::VectorXD(ref v) => v,
+            ref other => panic!("expected VectorXD, found {other:?}"),
+        }
+    }
+
     /// Parses the given string `value` into a [`Property`] of the specified [`PropertyKind`].
     ///
     /// # Errors
@@ -468,6 +491,13 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "expected VectorXD")]
+    fn test_expect_vectorxd_panic() {
+        let prop = Property::Double(1.0);
+        let _ = prop.expect_vectorxd();
+    }
+
+    #[test]
     fn test_property_equality() {
         // Test basic equality
         assert_eq!(Property::Bool(true), Property::Bool(true));
@@ -505,10 +535,10 @@ mod tests {
         let vec = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         let prop = Property::VectorXD(vec.clone());
 
-        match &prop {
-            Property::VectorXD(v) => assert_eq!(v, &vec),
-            _ => panic!("Expected VectorXD property"),
-        }
+        assert_eq!(prop.as_vectorxd(), Some(vec.as_slice()));
+        assert_eq!(prop.expect_vectorxd(), vec);
+        assert_eq!(prop.as_double(), None);
+        assert_eq!(Property::Double(1.0).as_vectorxd(), None);
 
         assert_eq!(
             Property::VectorXD(vec.clone()),
