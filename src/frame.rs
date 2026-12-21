@@ -108,7 +108,7 @@ impl Frame {
     }
 
     #[must_use]
-    pub fn positions(&self) -> &Vec<[f64; 3]> {
+    pub fn positions(&self) -> &[[f64; 3]] {
         &self.positions
     }
 
