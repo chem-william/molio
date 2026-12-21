@@ -773,13 +773,13 @@ F 4.0 5.0 6.0
         frame
             .properties
             .insert("stress".to_string(), Property::Matrix3x3(Matrix3::zeros()));
-        let atom = Atom::with_symbol("A".to_string(), "O".to_string());
+        let atom = Atom::with_symbol("A", "O");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
-        let atom = Atom::new("B".to_string());
+        let atom = Atom::new("B");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
-        let atom = Atom::new("C".to_string());
+        let atom = Atom::new("C");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
-        let atom = Atom::new("D".to_string());
+        let atom = Atom::new("D");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
 
         // atomic properties
@@ -890,10 +890,10 @@ F 4.0 5.0 6.0
             .properties
             .insert("all_quotes'\"".to_string(), Property::Bool(true));
 
-        let atom = Atom::new("E".to_string());
+        let atom = Atom::new("E");
         frame.add_atom(atom, [4.0, 5.0, 6.0]);
 
-        let atom = Atom::new("F".to_string());
+        let atom = Atom::new("F");
         frame.add_atom(atom, [4.0, 5.0, 6.0]);
 
         trajectory.write(&frame).unwrap();
@@ -941,7 +941,7 @@ X 0.0 0.0 0.0
         let properties = [("single", "'"), ("quoted", "'quoted'"), ("a=b", "x")];
 
         let mut frame = Frame::new();
-        frame.add_atom(Atom::new("H".to_string()), [0.0; 3]);
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
         for (key, value) in properties {
             frame
                 .properties

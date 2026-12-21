@@ -76,7 +76,7 @@ impl Topology {
                 )));
             }
         }
-        self.atoms.resize(size, Atom::new("X".to_string()));
+        self.atoms.resize(size, Atom::new("X"));
         Ok(())
     }
 
@@ -236,15 +236,15 @@ mod tests {
         let mut topology = Topology::default();
         assert_eq!(topology.len(), 0);
 
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
         assert_eq!(topology.len(), 2);
     }
 
     #[test]
     fn resize_success() {
         let mut topology = Topology::default();
-        topology.atoms.push(Atom::new("C".to_string()));
+        topology.atoms.push(Atom::new("C"));
 
         // Resize to a larger size should succeed
         assert!(topology.resize(3).is_ok());
@@ -264,9 +264,9 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add three atoms
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
-        topology.atoms.push(Atom::new("O".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
+        topology.atoms.push(Atom::new("O"));
 
         // Add a bond
         assert!(topology.add_bond(0, 2, BondOrder::Single).is_ok());
@@ -284,8 +284,8 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
 
         // Adding a valid bond should succeed
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
@@ -300,8 +300,8 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
 
         // Add a bond
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
@@ -325,12 +325,12 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
-        topology.atoms.push(Atom::new("O".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
+        topology.atoms.push(Atom::new("O"));
 
         // Create a residue
-        let mut residue = Residue::new("ALA".to_string(), 1);
+        let mut residue = Residue::new("ALA", 1);
         residue.add_atom(0);
         residue.add_atom(1);
 
@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(topology.residues.len(), 1);
 
         // Create another residue with an atom already assigned to the first residue
-        let mut residue2 = Residue::new("GLY".to_string(), 2);
+        let mut residue2 = Residue::new("GLY", 2);
         residue2.add_atom(1); // Already in first residue
         residue2.add_atom(2);
 
@@ -354,11 +354,11 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
 
         // Create and add a residue
-        let mut residue = Residue::new("ALA".to_string(), 1);
+        let mut residue = Residue::new("ALA", 1);
         residue.add_atom(0);
         assert!(topology.add_residue(residue).is_ok());
 
@@ -376,18 +376,18 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C".to_string()));
-        topology.atoms.push(Atom::new("H".to_string()));
-        topology.atoms.push(Atom::new("O".to_string()));
-        topology.atoms.push(Atom::new("N".to_string()));
+        topology.atoms.push(Atom::new("C"));
+        topology.atoms.push(Atom::new("H"));
+        topology.atoms.push(Atom::new("O"));
+        topology.atoms.push(Atom::new("N"));
 
         // Create and add two residues
-        let mut residue1 = Residue::new("ALA".to_string(), 1);
+        let mut residue1 = Residue::new("ALA", 1);
         residue1.add_atom(0);
         residue1.add_atom(1);
         assert!(topology.add_residue(residue1.clone()).is_ok());
 
-        let mut residue2 = Residue::new("GLY".to_string(), 2);
+        let mut residue2 = Residue::new("GLY", 2);
         residue2.add_atom(2);
         residue2.add_atom(3);
         assert!(topology.add_residue(residue2.clone()).is_ok());

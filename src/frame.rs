@@ -273,8 +273,8 @@ mod tests {
         let mut frame = Frame::new();
         assert!(frame.is_empty());
 
-        frame.add_atom(Atom::new("H".to_string()), [1.0, 2.0, 3.0]);
-        frame.add_atom(Atom::new("O".to_string()), [4.0, 5.0, 6.0]);
+        frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("O"), [4.0, 5.0, 6.0]);
 
         assert_eq!(frame.len(), 2);
         assert!(!frame.is_empty());

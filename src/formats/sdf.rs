@@ -64,7 +64,7 @@ impl Codec for SDFFormat {
             let y = line[10..20].trim().parse::<f64>()?;
             let z = line[20..30].trim().parse::<f64>()?;
             let name = line[31..34].trim();
-            let mut atom = Atom::new(name.to_string());
+            let mut atom = Atom::new(name);
 
             if line.len() >= 40 {
                 let charge_code = line[36..39].trim().parse::<i64>().unwrap_or_else(|e| {
@@ -400,7 +400,7 @@ mod tests {
         // Check topology
         let topology = frame.topology();
         assert_eq!(topology.len(), 47);
-        assert_eq!(topology[0], Atom::new("O".to_string()));
+        assert_eq!(topology[0], Atom::new("O"));
     }
 
     #[test]
@@ -420,7 +420,7 @@ mod tests {
 
         let topology = frame.topology();
         assert_eq!(topology.len(), 68);
-        assert_eq!(topology[0], Atom::new("O".to_string()));
+        assert_eq!(topology[0], Atom::new("O"));
 
         frame = trajectory.read_at(0).unwrap().unwrap();
         positions = frame.positions();
@@ -640,16 +640,10 @@ $$$$
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
-        frame.add_atom(
-            Atom::with_symbol("A".to_string(), "O".to_string()),
-            [1.0, 2.0, 3.0],
-        );
-        frame.add_atom(
-            Atom::with_symbol("B".to_string(), "N".to_string()),
-            [1.0, 2.0, 3.0],
-        );
-        frame.add_atom(Atom::new("C".to_string()), [1.0, 2.0, 3.0]);
-        frame.add_atom(Atom::new("F".to_string()), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::with_symbol("A", "O"), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::with_symbol("B", "N"), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("C"), [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("F"), [1.0, 2.0, 3.0]);
         frame.add_bond(0, 2, BondOrder::Single).unwrap();
         frame.add_bond(1, 2, BondOrder::Double).unwrap();
         frame.add_bond(2, 3, BondOrder::Triple).unwrap();
@@ -659,12 +653,12 @@ $$$$
         );
         trajectory.write(&frame).unwrap();
 
-        frame.add_atom(Atom::new("E".to_string()), [4.0, 5.0, 6.0]);
-        frame.add_atom(Atom::new("D".to_string()), [4.0, 5.0, 6.0]);
-        frame.add_atom(Atom::new("G".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("H".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("I".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("J".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("E"), [4.0, 5.0, 6.0]);
+        frame.add_atom(Atom::new("D"), [4.0, 5.0, 6.0]);
+        frame.add_atom(Atom::new("G"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("H"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("I"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("J"), [0.0, 0.0, 0.0]);
         frame.add_atom(Atom::new(String::new()), [0.0, 0.0, 0.0]);
         frame[0].charge = 0.05;
         frame[1].charge = 1.0;

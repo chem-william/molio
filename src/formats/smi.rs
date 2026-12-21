@@ -80,7 +80,7 @@ impl SMIFormat {
     }
 
     fn add_atom<'a>(&'a mut self, topology: &'a mut Topology, atom_name: &'a str) -> &'a mut Atom {
-        topology.add_atom(Atom::new(atom_name.to_string()));
+        topology.add_atom(Atom::new(atom_name));
 
         if !self.first_atom {
             self.current_atom += 1;
@@ -1113,7 +1113,7 @@ O.O.O
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
         let mut frame = Frame::new();
         for _ in 0..5 {
-            frame.add_atom(Atom::new("C".to_string()), [0.0, 0.0, 0.0]);
+            frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
         }
 
         frame.add_bond(0, 1, BondOrder::Single).unwrap();
@@ -1124,21 +1124,21 @@ O.O.O
         trajectory.write(&frame).unwrap();
 
         let mut frame = Frame::new();
-        frame.add_atom(Atom::new("C".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
         trajectory.write(&frame).unwrap();
 
-        frame.add_atom(Atom::new("N".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("N"), [0.0, 0.0, 0.0]);
         frame.add_bond(0, 1, BondOrder::Unknown).unwrap();
         trajectory.write(&frame).unwrap();
 
-        frame.add_atom(Atom::new("P".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("O".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("P"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("O"), [0.0, 0.0, 0.0]);
         frame.add_bond(1, 2, BondOrder::Single).unwrap();
         frame.add_bond(1, 3, BondOrder::Double).unwrap();
         trajectory.write(&frame).unwrap();
 
-        frame.add_atom(Atom::new("F".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("B".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("F"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("B"), [0.0, 0.0, 0.0]);
         frame.add_bond(2, 4, BondOrder::Triple).unwrap();
         frame.add_bond(2, 5, BondOrder::Quadruple).unwrap();
         trajectory.write(&frame).unwrap();
@@ -1152,17 +1152,17 @@ O.O.O
             .insert("name".to_string(), Property::String("test".to_string()));
         trajectory.write(&frame).unwrap();
 
-        frame.add_atom(Atom::new("I".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("I"), [0.0, 0.0, 0.0]);
         frame.add_bond(0, 6, BondOrder::Unknown).unwrap();
         trajectory.write(&frame).unwrap();
 
-        frame.add_atom(Atom::new("S".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("S"), [0.0, 0.0, 0.0]);
         frame.add_bond(1, 7, BondOrder::Unknown).unwrap();
         trajectory.write(&frame).unwrap();
 
         // Reinitialize
         let mut frame = Frame::new();
-        frame.add_atom(Atom::new("W".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("W"), [0.0, 0.0, 0.0]);
         frame[0].charge = 3.0;
         frame[0]
             .properties
@@ -1172,7 +1172,7 @@ O.O.O
             Property::String("CCW TX99".to_string()),
         );
 
-        frame.add_atom(Atom::new("Cl".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("Cl"), [0.0, 0.0, 0.0]);
         frame[1].charge = -1.0;
         frame[1].mass = 35.0;
         frame[1]
@@ -1186,7 +1186,7 @@ O.O.O
             .properties
             .insert("chirality".to_string(), Property::String("CXX".to_string())); // warning
 
-        frame.add_atom(Atom::new("C".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
         frame[2]
             .properties
             .insert("is_aromatic".to_string(), Property::Bool(true));
@@ -1200,7 +1200,7 @@ O.O.O
             .properties
             .insert("chirality".to_string(), Property::String("CCW".to_string()));
 
-        frame.add_atom(Atom::new("Te".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("Te"), [0.0, 0.0, 0.0]);
         frame[3]
             .properties
             .insert("is_aromatic".to_string(), Property::Bool(true));
@@ -1209,7 +1209,7 @@ O.O.O
             Property::String("CCW SP3".to_string()),
         );
 
-        frame.add_atom(Atom::new("C".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
         frame[4]
             .properties
             .insert("chirality".to_string(), Property::String("CW".to_string()));
@@ -1222,9 +1222,9 @@ O.O.O
 
         // Reinitialize and test for discrete molecules
         let mut frame = Frame::new();
-        frame.add_atom(Atom::new("O".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("O".to_string()), [0.0, 0.0, 0.0]);
-        frame.add_atom(Atom::new("O".to_string()), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("O"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("O"), [0.0, 0.0, 0.0]);
+        frame.add_atom(Atom::new("O"), [0.0, 0.0, 0.0]);
         trajectory.write(&frame).unwrap();
 
         trajectory.finish().unwrap();
