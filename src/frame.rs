@@ -156,17 +156,18 @@ impl Frame {
         Ok(())
     }
 
-    /// Reserves capacity for at least `size` more elements in this frames
-    /// [`Topology`] and [`Self::positions`].
+    /// Reserves capacity for at least `size` more atoms in this frame's
+    /// [`Topology`], [positions](Self::positions) and
+    /// [velocities](Self::velocities), if any.
     ///
     /// # Panics
     /// Panics if the new capacity of the underlying `Vec`s exceed `isize::MAX` bytes
     pub fn reserve(&mut self, size: usize) {
         self.topology.reserve(size);
         self.positions.reserve(size);
-        // if self.velocities.is_some() {
-        //     self.velocities.reserve();
-        // }
+        if let Some(velocities) = &mut self.velocities {
+            velocities.reserve(size);
+        }
     }
 
     /// Add a bond in the system, between the atoms at index `i` and
@@ -297,6 +298,14 @@ mod tests {
         assert_eq!(clone.atoms(), frame.atoms());
         assert_eq!(clone.cell(), frame.cell());
         assert_eq!(clone.properties, frame.properties);
+    }
+
+    #[test]
+    fn test_reserve_velocities() {
+        let mut frame = Frame::new();
+        frame.add_velocities();
+        frame.reserve(10);
+        assert!(frame.velocities.as_ref().unwrap().capacity() >= 10);
     }
 
     #[test]
