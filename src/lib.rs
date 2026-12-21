@@ -35,16 +35,3 @@ pub use crate::residue::Residue;
 pub use crate::topology::Topology;
 pub use crate::trajectory::{FrameIndex, Trajectory, TrajectoryReader, TrajectoryWriter};
 pub use crate::unit_cell::{CellShape, UnitCell};
-
-use std::path::Path;
-
-/// Read a trajectory file and return the total number of atoms processed
-#[must_use]
-pub fn read_trajectory(path: &Path) -> usize {
-    let mut trajectory = Trajectory::open(path).unwrap();
-    let mut total_atoms = 0;
-    while let Some(next_frame) = trajectory.read().unwrap() {
-        total_atoms += next_frame.len();
-    }
-    total_atoms
-}
