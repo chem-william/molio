@@ -8,7 +8,6 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 
-use crate::property::PropertyKind;
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
     error::{Error, Result},
@@ -27,6 +26,13 @@ const COORDINATE_WIDTH: usize = 10;
 /// Properties are indiscriminately encoded as strings. This means that you should always
 /// [`Property::expect_string()`] when reading properties from Properties
 pub struct SDFFormat;
+
+/// Write the numbers of a property value on a single line, separated by spaces.
+fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
+    let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
+    writeln!(writer, "{}\n", values.join(" "))?;
+    Ok(())
+}
 
 impl Codec for SDFFormat {
     fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
@@ -280,15 +286,13 @@ impl Codec for SDFFormat {
 
             writeln!(writer, "> <{}>", prop.0)?;
 
-            match prop.1.kind() {
-                PropertyKind::String => writeln!(writer, "{}\n", prop.1.expect_string())?,
-                PropertyKind::Double => writeln!(writer, "{:?}\n", prop.1.expect_double())?,
-                PropertyKind::Bool => writeln!(writer, "{}\n", prop.1.expect_bool())?,
-                PropertyKind::Vector3D => {
-                    let v = prop.1.expect_vector3d();
-                    writeln!(writer, "{:?} {:?} {:?}\n", v[0], v[1], v[2])?;
-                }
-                _ => unreachable!("unexpected property"),
+            match prop.1 {
+                Property::String(value) => writeln!(writer, "{value}\n")?,
+                Property::Double(value) => writeln!(writer, "{value:?}\n")?,
+                Property::Bool(value) => writeln!(writer, "{value}\n")?,
+                Property::Vector3D(values) => write_values(writer, values)?,
+                Property::Matrix3x3(matrix) => write_values(writer, matrix.as_slice())?,
+                Property::VectorXD(values) => write_values(writer, values)?,
             }
         }
 
@@ -380,6 +384,7 @@ mod tests {
     use std::path::Path;
 
     use assert_approx_eq::assert_approx_eq;
+    use nalgebra::Matrix3;
     use tempfile::Builder;
 
     use crate::{
@@ -762,6 +767,34 @@ $$$$
         assert_eq!(v, "1.0 2.0 3.0");
 
         trajectory.finish().unwrap();
+    }
+
+    #[test]
+    fn write_matrix_and_vector_properties() {
+        let matrix = Property::Matrix3x3(Matrix3::new(1., 2., 3., 4., 5., 6., 7., 8., 9.5));
+        let vector = Property::VectorXD(vec![1.0, 2.5, 3.0, 4.0]);
+        let mut frame = Frame::new();
+        frame
+            .properties
+            .insert("matrix".to_string(), matrix.clone());
+        frame
+            .properties
+            .insert("vector".to_string(), vector.clone());
+
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        for (name, property) in [("matrix", matrix), ("vector", vector)] {
+            let value = read.properties[name].expect_string();
+            assert_eq!(
+                Property::parse_value(value, property.kind()).unwrap(),
+                property
+            );
+        }
     }
 
     #[test]
