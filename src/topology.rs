@@ -70,7 +70,7 @@ impl Topology {
     pub fn resize(&mut self, size: usize) -> Result<(), CError> {
         for bond in self.connect.bonds.keys() {
             if bond[0] >= size || bond[1] >= size {
-                return Err(CError::GenericError(format!(
+                return Err(CError::Generic(format!(
                     "can not resize the topology to contain {size} as there is a bond between atoms {} - {}",
                     bond[0], bond[1]
                 )));
@@ -140,7 +140,7 @@ impl Topology {
     pub fn add_residue(&mut self, residue: Residue) -> Result<(), CError> {
         for &atom_id in &residue {
             if self.residue_mapping.contains_key(&atom_id) {
-                return Err(CError::GenericError(format!(
+                return Err(CError::Generic(format!(
                     "cannot add this residue: atom {atom_id} is already in another residue"
                 )));
             }
@@ -163,12 +163,12 @@ impl Topology {
     fn check_bond_indices(&self, i: usize, j: usize) -> Result<(), CError> {
         let amount_atoms = self.len();
         if i >= amount_atoms || j >= amount_atoms {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "out of bounds atomic index. We have {amount_atoms}, but the bond indices are {i} and {j}"
             )));
         }
         if i == j {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "can not have a bond between atom {i} and itself"
             )));
         }

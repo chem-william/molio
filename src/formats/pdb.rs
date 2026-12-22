@@ -170,7 +170,7 @@ fn pow_int(base: usize, power: usize) -> i64 {
 
 pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> {
     if line.len() > width {
-        return Err(CError::GenericError(format!(
+        return Err(CError::Generic(format!(
             "length of '{}' is greater than the width '{width}'. this is a bug",
             as_str(line)
         )));
@@ -188,7 +188,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
     } else if f == b'-' || f.is_ascii_digit() {
         // Try to parse as a number
         return as_str(trimmed_line).parse().map_err(|_e| {
-            CError::GenericError(format!("expected negative number. got '{}'", f as char))
+            CError::Generic(format!("expected negative number. got '{}'", f as char))
         });
     }
 
@@ -198,7 +198,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
             .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase());
 
         if !is_valid {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "the value '{}' is not a valid hybrid 36 number",
                 as_str(trimmed_line)
             )));
@@ -213,7 +213,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
             .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase());
 
         if !is_valid {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "the value '{}' is not a valid hybrid 36 number",
                 as_str(trimmed_line)
             )));
@@ -222,7 +222,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
         return Ok(decode_pure(trimmed_line) + 16 * pow_int(36, width - 1) + pow_int(10, width));
     }
 
-    Err(CError::GenericError(format!(
+    Err(CError::Generic(format!(
         "the value '{}' is not a valid hybrid 36 number",
         as_str(line)
     )))
@@ -344,13 +344,13 @@ impl PDBFormat {
 
         let x = as_str(line[30..38].trim_ascii())
             .parse::<f64>()
-            .map_err(|e| CError::GenericError(format!("expected double, found {e}")))?;
+            .map_err(|e| CError::Generic(format!("expected double, found {e}")))?;
         let y = as_str(line[38..46].trim_ascii())
             .parse::<f64>()
-            .map_err(|e| CError::GenericError(format!("expected double, found {e}")))?;
+            .map_err(|e| CError::Generic(format!("expected double, found {e}")))?;
         let z = as_str(line[46..54].trim_ascii())
             .parse::<f64>()
-            .map_err(|e| CError::GenericError(format!("expected double, found {e}")))?;
+            .map_err(|e| CError::Generic(format!("expected double, found {e}")))?;
         frame.add_atom(atom, [x, y, z]);
 
         let atom_id = frame.len() - 1;
@@ -496,7 +496,7 @@ impl PDBFormat {
             std::str::from_utf8(input.trim_ascii())
                 .unwrap()
                 .parse::<f64>()
-                .map_err(|e| CError::GenericError(format!("could not parse float: {e}")))
+                .map_err(|e| CError::Generic(format!("could not parse float: {e}")))
         };
         let a = parse_val(&line[6..15])?;
         let b = parse_val(&line[15..24])?;
@@ -847,7 +847,7 @@ impl PDBFormat {
             || values[1] < max_neg
             || values[2] < max_neg
         {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "value in {context} is too big for representation in PDB format"
             )));
         }

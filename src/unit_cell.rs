@@ -130,15 +130,13 @@ mod validation {
     /// - Any length is negative
     pub fn check_lengths(lengths: Vec3D) -> Result<(), CError> {
         if let Some(&length) = lengths.as_ref().iter().find(|x| !x.is_finite()) {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "non-finite length found: {length}"
             )));
         }
 
         if let Some(&length) = lengths.as_ref().iter().find(|&&x| x < 0.0) {
-            return Err(CError::GenericError(format!(
-                "negative length found: {length}"
-            )));
+            return Err(CError::Generic(format!("negative length found: {length}")));
         }
 
         Ok(())
@@ -154,17 +152,15 @@ mod validation {
     /// - Any angle is 180 degrees or greater
     pub fn check_angles(angles: Vec3D) -> Result<(), CError> {
         if let Some(&angle) = angles.as_ref().iter().find(|&&x| x < 0.0) {
-            return Err(CError::GenericError(format!(
-                "negative angle found: {angle}"
-            )));
+            return Err(CError::Generic(format!("negative angle found: {angle}")));
         }
 
         if let Some(&angle) = angles.as_ref().iter().find(|&&x| utils::is_roughly_zero(x)) {
-            return Err(CError::GenericError(format!("zero angle found: {angle}")));
+            return Err(CError::Generic(format!("zero angle found: {angle}")));
         }
 
         if let Some(&angle) = angles.as_ref().iter().find(|&&x| x >= 180.0) {
-            return Err(CError::GenericError(format!("angle too large: {angle}")));
+            return Err(CError::Generic(format!("angle too large: {angle}")));
         }
 
         Ok(())
@@ -209,7 +205,7 @@ mod matrix {
         cell_matrix[(2, 1)] = (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
         let cz_squared = 1.0 - cell_matrix[(2, 0)].powi(2) - cell_matrix[(2, 1)].powi(2);
         if cz_squared <= 0.0 || !cz_squared.is_finite() {
-            return Err(CError::GenericError(
+            return Err(CError::Generic(
                 "unit cell angles do not define a valid triclinic cell".to_string(),
             ));
         }
@@ -284,14 +280,14 @@ impl UnitCell {
     /// not diagonal
     pub fn new_from_matrix(matrix: Matrix3<f64>) -> Result<Self, CError> {
         if matrix.iter().any(|x| !x.is_finite()) {
-            return Err(CError::GenericError(
+            return Err(CError::Generic(
                 "a unit cell matrix can not contain non-finite values".to_string(),
             ));
         }
 
         let mut matrix = matrix;
         if matrix.determinant() < 0.0 {
-            return Err(CError::GenericError(
+            return Err(CError::Generic(
                 "invalid unit cell matrix with negative determinant".to_string(),
             ));
         }
@@ -301,7 +297,7 @@ impl UnitCell {
 
         let is_diagonal_matrix = utils::is_diagonal(matrix);
         if !is_diagonal_matrix && utils::is_orthorhombic(lengths, angles) {
-            return Err(CError::GenericError("orthorhombic cell must have their a vector along x axis, b vector along y axis and c vector along z axis".to_string()));
+            return Err(CError::Generic("orthorhombic cell must have their a vector along x axis, b vector along y axis and c vector along z axis".to_string()));
         }
 
         let shape = if is_diagonal_matrix {

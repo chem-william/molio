@@ -36,14 +36,14 @@ impl Codec for SDFFormat {
         line.clear();
         reader.read_line(&mut line)?;
         let natoms = line[..3].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            CError::Generic(format!(
                 "could not parse atom count in SDF file: '{}'",
                 &line[..3]
             ))
         })?;
 
         let nbonds = line[3..6].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            CError::Generic(format!(
                 "could not parse bond count in SDF file: '{}'",
                 &line[3..6]
             ))
@@ -55,7 +55,7 @@ impl Codec for SDFFormat {
             let _ = reader.read_line(&mut line)?;
 
             if line.len() < 34 {
-                return Err(CError::GenericError(format!(
+                return Err(CError::Generic(format!(
                     "atom line is too small for SDF: '{line}'"
                 )));
             }
@@ -293,7 +293,7 @@ impl Codec for SDFFormat {
             return Ok(None);
         }
         if bytes_read < 10 {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "counts line must have at least 10 characters in SDF file. It has {bytes_read} bytes: '{}'",
                 String::from_utf8_lossy(&buf)
             )));
@@ -301,16 +301,16 @@ impl Codec for SDFFormat {
 
         // Parse atom and bond counts
         let counts_line = std::str::from_utf8(&buf)
-            .map_err(|_| CError::GenericError("invalid UTF-8 in counts line".to_string()))?;
+            .map_err(|_| CError::Generic("invalid UTF-8 in counts line".to_string()))?;
 
         let natoms = counts_line[..3].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            CError::Generic(format!(
                 "could not parse atom count in SDF file: '{}'",
                 &counts_line[..3]
             ))
         })?;
         let nbonds = counts_line[3..6].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            CError::Generic(format!(
                 "could not parse bond count in SDF file: '{}'",
                 &counts_line[3..6]
             ))
@@ -319,9 +319,7 @@ impl Codec for SDFFormat {
         for _ in 0..(natoms + nbonds) {
             buf.clear();
             if reader.read_until(b'\n', &mut buf)? == 0 {
-                return Err(CError::GenericError(
-                    "unexpected EOF in SDF format".to_string(),
-                ));
+                return Err(CError::Generic("unexpected EOF in SDF format".to_string()));
             }
         }
 

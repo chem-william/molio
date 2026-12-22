@@ -39,11 +39,11 @@ impl XYZFormat {
         let mut values = lattice.split_whitespace();
         for entry in &mut matrix {
             let value = values.next().ok_or_else(|| {
-                CError::GenericError(format!("expected 9 values in Lattice, got '{lattice}'"))
+                CError::Generic(format!("expected 9 values in Lattice, got '{lattice}'"))
             })?;
-            *entry = value.parse::<f64>().map_err(|e| {
-                CError::GenericError(format!("invalid value '{value}' in Lattice: {e}"))
-            })?;
+            *entry = value
+                .parse::<f64>()
+                .map_err(|e| CError::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
         }
 
         UnitCell::new_from_matrix(matrix)
@@ -77,9 +77,7 @@ impl XYZFormat {
         const PREFIX: &str = "species:S:1:pos:R:3";
 
         let rest = line.strip_prefix(PREFIX).ok_or_else(|| {
-            CError::GenericError(
-                "Invalid property list format: missing expected prefix".to_string(),
-            )
+            CError::Generic("Invalid property list format: missing expected prefix".to_string())
         })?;
         let rest = if rest.is_empty() {
             // there was just a default definition of which properties to expect.
@@ -87,7 +85,7 @@ impl XYZFormat {
             return Ok(PropertiesList::new());
         } else {
             rest.strip_prefix(':').ok_or_else(|| {
-                CError::GenericError(
+                CError::Generic(
                     "Invalid property list format: expected ':' before property definitions"
                         .to_string(),
                 )
@@ -97,7 +95,7 @@ impl XYZFormat {
         let fields: Vec<&str> = rest.split(':').collect();
 
         if !fields.len().is_multiple_of(3) {
-            return Err(CError::GenericError(
+            return Err(CError::Generic(
                 "Invalid property list format: property definitions must be in groups of 3 (name:type:count)".to_string(),
             ));
         }
@@ -111,18 +109,16 @@ impl XYZFormat {
                 "S" => PropertyKind::String,
                 "L" => PropertyKind::Bool,
                 unknown => {
-                    return Err(CError::GenericError(format!(
-                        "Unknown property type: {unknown}"
-                    )));
+                    return Err(CError::Generic(format!("Unknown property type: {unknown}")));
                 }
             };
 
             let count = chunk[2].parse::<usize>().map_err(|e| {
-                CError::GenericError(format!("Invalid property count '{}': {e}", chunk[2]))
+                CError::Generic(format!("Invalid property count '{}': {e}", chunk[2]))
             })?;
 
             if count == 0 {
-                return Err(CError::GenericError(format!(
+                return Err(CError::Generic(format!(
                     "Invalid count of 0 for property '{name}'"
                 )));
             }

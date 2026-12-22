@@ -74,7 +74,7 @@ impl Frame {
 
     pub fn set_topology(&mut self, topology: Topology) -> Result<(), CError> {
         if topology.len() != self.len() {
-            return Err(CError::GenericError(format!(
+            return Err(CError::Generic(format!(
                 "the topology contains {} atoms, but the frame contains {} atoms",
                 topology.len(),
                 self.len(),

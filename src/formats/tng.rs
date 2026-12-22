@@ -21,14 +21,14 @@ impl TNGFile {
 
         let mut traj = tng_rs::trajectory::Trajectory::new();
         traj.util_trajectory_open(path, mode)
-            .map_err(|e| CError::GenericError(e.to_string()))?;
+            .map_err(|e| CError::Generic(e.to_string()))?;
 
         match mode {
             'r' => {
                 if traj.file_headers_read(true).is_err() {
                     traj.util_trajectory_close()
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
-                    return Err(CError::GenericError(format!(
+                        .map_err(|e| CError::Generic(e.to_string()))?;
+                    return Err(CError::Generic(format!(
                         "could not open file at '{}'",
                         path.to_string_lossy()
                     )));
@@ -48,12 +48,10 @@ impl TNGFile {
                 }
 
                 traj.file_headers_write(true)
-                    .map_err(|e| CError::GenericError(e.to_string()))?;
+                    .map_err(|e| CError::Generic(e.to_string()))?;
             }
             _ => {
-                return Err(CError::GenericError(format!(
-                    "unsupported mode. Got '{mode}"
-                )));
+                return Err(CError::Generic(format!("unsupported mode. Got '{mode}")));
             }
         }
 
@@ -111,7 +109,7 @@ impl TNGFormat {
                     simulation_steps.push(current_step);
                 }
                 Err(TngError::Critical(_)) => {
-                    return Err(CError::GenericError(
+                    return Err(CError::Generic(
                         "a critical error happened while reading TNG file".to_string(),
                     ));
                 }
@@ -211,7 +209,7 @@ impl TNGFormat {
                 .tng
                 .traj
                 .molecule_of_index_get(moltype as i64)
-                .map_err(|e| CError::GenericError(e.to_string()))?;
+                .map_err(|e| CError::Generic(e.to_string()))?;
 
             // Loop over all the molecules of a given type
             for _ in 0..molecules_count_moltype {
@@ -222,12 +220,12 @@ impl TNGFormat {
                         .tng
                         .traj
                         .molecule_residue_of_index_get(molecule, resid)
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
+                        .map_err(|e| CError::Generic(e.to_string()))?;
                     let resname = self
                         .tng
                         .traj
                         .residue_name_get(tng_residue, 32)
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
+                        .map_err(|e| CError::Generic(e.to_string()))?;
 
                     let mut residue = crate::residue::Residue::new_from_name(resname);
 
@@ -238,17 +236,17 @@ impl TNGFormat {
                             .tng
                             .traj
                             .residue_atom_of_index_get(tng_residue, id)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| CError::Generic(e.to_string()))?;
                         let name = self
                             .tng
                             .traj
                             .atom_name_get(tng_atom, 32)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| CError::Generic(e.to_string()))?;
                         let atom_type = self
                             .tng
                             .traj
                             .atom_type_get(tng_atom, 32)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| CError::Generic(e.to_string()))?;
 
                         residue.add_atom(topology.len());
                         topology.add_atom(crate::atom::Atom::with_symbol(name, atom_type));
@@ -284,7 +282,7 @@ impl TNGFormat {
                 // Continue
             }
             Err(TngError::Critical(_)) => {
-                return Err(CError::GenericError(
+                return Err(CError::Generic(
                     "a critical error happened while reading the cell shape".to_string(),
                 ));
             }
@@ -313,7 +311,7 @@ impl TNGFormat {
                 // Continue
             }
             Err(TngError::Critical(_)) => {
-                return Err(CError::GenericError(
+                return Err(CError::Generic(
                     "a critical error happened while reading velocities".to_string(),
                 ));
             }
@@ -347,7 +345,7 @@ impl TNGFormat {
                 self.simulation_steps[self.index],
                 self.simulation_steps[self.index],
             )
-            .map_err(|e| CError::GenericError(e.to_string()))?;
+            .map_err(|e| CError::Generic(e.to_string()))?;
 
         for (i, pos) in frame.positions_mut().iter_mut().enumerate() {
             pos[0] = positions[3 * i] * self.distance_scale_factor;

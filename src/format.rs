@@ -140,7 +140,7 @@ impl<C: Codec> TextReader<C> {
         let position = *self
             .frame_positions
             .get(index)
-            .ok_or_else(|| CError::GenericError("frame index out of bounds".to_string()))?;
+            .ok_or_else(|| CError::Generic("frame index out of bounds".to_string()))?;
         self.reader.seek(SeekFrom::Start(position))?;
         self.codec.read_next(&mut self.reader)
     }

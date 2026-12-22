@@ -114,7 +114,7 @@ impl Connectivity {
     pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder, CError> {
         let bond = Bond::new(i, j);
         self.bonds.get(&bond).copied().ok_or_else(|| {
-            CError::GenericError(format!(
+            CError::Generic(format!(
                 "out of bounds atomic index. No bond between {i} and {j} exists"
             ))
         })

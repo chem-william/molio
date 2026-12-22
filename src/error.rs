@@ -11,9 +11,9 @@ pub enum CError {
     #[error("Unsupported file format: `{0}`")]
     UnsupportedFileFormat(String),
     #[error("{0}")]
-    IoError(#[from] std::io::Error),
+    Io(#[from] std::io::Error),
     #[error("generic error: {0}")]
-    GenericError(String),
+    Generic(String),
     #[error("{format} format: not enough lines (expected {expected}, got {got})")]
     UnexpectedEof {
         format: String,
@@ -25,9 +25,9 @@ pub enum CError {
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
     #[error("Failed to parse float: {0}")]
-    ParseFloatError(#[from] std::num::ParseFloatError),
+    ParseFloat(#[from] std::num::ParseFloatError),
     #[error("Failed to parse integer: {0}")]
-    ParseIntegerError(#[from] std::num::ParseIntError),
+    ParseInt(#[from] std::num::ParseIntError),
     #[error("Missing token")]
     MissingToken,
     #[error("{expected_record_type} record '{actual_record_type}': {reason}")]
