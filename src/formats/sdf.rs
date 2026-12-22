@@ -23,6 +23,11 @@ const MAX_ATOMS_OR_BONDS: usize = 999;
 /// Width of each atom coordinate, in characters.
 const COORDINATE_WIDTH: usize = 10;
 
+/// Reader and writer for SDF files with V2000 records.
+///
+/// V2000 records have at most 999 atoms and 999 bonds, and writing a bigger
+/// frame is an error. V3000 records are not supported.
+///
 /// Properties are indiscriminately encoded as strings. This means that you should always
 /// [`Property::expect_string()`] when reading properties from Properties
 pub struct SDFFormat;
