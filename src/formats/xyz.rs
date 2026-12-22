@@ -5,7 +5,7 @@
 // See LICENSE at the project root for full text.
 
 use crate::atom::Atom;
-use crate::error::CError;
+use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::Codec;
 use crate::frame::Frame;
@@ -34,16 +34,16 @@ impl XYZFormat {
         Self::try_parse_unitcell(lattice).expect("failed to convert lattice to unit cell")
     }
 
-    fn try_parse_unitcell(lattice: &str) -> Result<UnitCell, CError> {
+    fn try_parse_unitcell(lattice: &str) -> Result<UnitCell> {
         let mut matrix = Matrix3::zeros();
         let mut values = lattice.split_whitespace();
         for entry in &mut matrix {
             let value = values.next().ok_or_else(|| {
-                CError::GenericError(format!("expected 9 values in Lattice, got '{lattice}'"))
+                Error::Generic(format!("expected 9 values in Lattice, got '{lattice}'"))
             })?;
-            *entry = value.parse::<f64>().map_err(|e| {
-                CError::GenericError(format!("invalid value '{value}' in Lattice: {e}"))
-            })?;
+            *entry = value
+                .parse::<f64>()
+                .map_err(|e| Error::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
         }
 
         UnitCell::new_from_matrix(matrix)
@@ -53,18 +53,18 @@ impl XYZFormat {
         properties: &PropertiesList,
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
-    ) -> Result<(), CError> {
+    ) -> Result<()> {
         for (name, &kind) in properties {
             if kind == PropertyKind::Vector3D {
                 // For Vector3D, collect all three components first
-                let x = tokens.next().ok_or(CError::MissingToken)?;
-                let y = tokens.next().ok_or(CError::MissingToken)?;
-                let z = tokens.next().ok_or(CError::MissingToken)?;
+                let x = tokens.next().ok_or(Error::MissingToken)?;
+                let y = tokens.next().ok_or(Error::MissingToken)?;
+                let z = tokens.next().ok_or(Error::MissingToken)?;
                 let value = format!("{x} {y} {z}");
                 let property = Property::parse_value(&value, kind)?;
                 atom.properties.insert(name.clone(), property);
             } else {
-                let value = tokens.next().ok_or(CError::MissingToken)?;
+                let value = tokens.next().ok_or(Error::MissingToken)?;
                 let property = Property::parse_value(value, kind)?;
                 atom.properties.insert(name.clone(), property);
             }
@@ -73,13 +73,11 @@ impl XYZFormat {
         Ok(())
     }
 
-    fn parse_property_list(line: &str) -> Result<PropertiesList, CError> {
+    fn parse_property_list(line: &str) -> Result<PropertiesList> {
         const PREFIX: &str = "species:S:1:pos:R:3";
 
         let rest = line.strip_prefix(PREFIX).ok_or_else(|| {
-            CError::GenericError(
-                "Invalid property list format: missing expected prefix".to_string(),
-            )
+            Error::Generic("invalid property list format: missing expected prefix".to_string())
         })?;
         let rest = if rest.is_empty() {
             // there was just a default definition of which properties to expect.
@@ -87,8 +85,8 @@ impl XYZFormat {
             return Ok(PropertiesList::new());
         } else {
             rest.strip_prefix(':').ok_or_else(|| {
-                CError::GenericError(
-                    "Invalid property list format: expected ':' before property definitions"
+                Error::Generic(
+                    "invalid property list format: expected ':' before property definitions"
                         .to_string(),
                 )
             })?
@@ -97,8 +95,8 @@ impl XYZFormat {
         let fields: Vec<&str> = rest.split(':').collect();
 
         if !fields.len().is_multiple_of(3) {
-            return Err(CError::GenericError(
-                "Invalid property list format: property definitions must be in groups of 3 (name:type:count)".to_string(),
+            return Err(Error::Generic(
+                "invalid property list format: property definitions must be in groups of 3 (name:type:count)".to_string(),
             ));
         }
 
@@ -111,19 +109,17 @@ impl XYZFormat {
                 "S" => PropertyKind::String,
                 "L" => PropertyKind::Bool,
                 unknown => {
-                    return Err(CError::GenericError(format!(
-                        "Unknown property type: {unknown}"
-                    )));
+                    return Err(Error::Generic(format!("unknown property type: {unknown}")));
                 }
             };
 
             let count = chunk[2].parse::<usize>().map_err(|e| {
-                CError::GenericError(format!("Invalid property count '{}': {e}", chunk[2]))
+                Error::Generic(format!("invalid property count '{}': {e}", chunk[2]))
             })?;
 
             if count == 0 {
-                return Err(CError::GenericError(format!(
-                    "Invalid count of 0 for property '{name}'"
+                return Err(Error::Generic(format!(
+                    "invalid count of 0 for property '{name}'"
                 )));
             }
 
@@ -167,7 +163,7 @@ impl XYZFormat {
         }
     }
 
-    fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<PropertiesList, CError> {
+    fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<PropertiesList> {
         if !line.contains('=') && !line.contains("Lattice") {
             return Ok(PropertiesList::new());
         }
@@ -380,7 +376,7 @@ impl XYZFormat {
 }
 
 impl Codec for XYZFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame, CError> {
+    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
         let mut line = String::new();
         let _ = reader.read_line(&mut line)?;
 
@@ -400,11 +396,11 @@ impl Codec for XYZFormat {
             let _ = reader.read_line(&mut line)?;
             let mut tokens = line.split_ascii_whitespace();
 
-            let symbol = tokens.next().ok_or(CError::UnexpectedSymbol)?.to_string();
+            let symbol = tokens.next().ok_or(Error::UnexpectedSymbol)?.to_string();
 
-            let x: f64 = tokens.next().ok_or(CError::MissingToken)?.parse()?;
-            let y: f64 = tokens.next().ok_or(CError::MissingToken)?.parse()?;
-            let z: f64 = tokens.next().ok_or(CError::MissingToken)?.parse()?;
+            let x: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
+            let y: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
+            let z: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
 
             let mut atom = Atom {
                 symbol,
@@ -421,7 +417,7 @@ impl Codec for XYZFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>, CError> {
+    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
         let mut line = String::new();
 
         let bytes = reader.read_line(&mut line)?;
@@ -434,7 +430,7 @@ impl Codec for XYZFormat {
             line.clear();
             let bytes = reader.read_line(&mut line)?;
             if bytes == 0 {
-                return Err(CError::UnexpectedEof {
+                return Err(Error::UnexpectedEof {
                     format: "XYZ".to_string(),
                     expected: n_atoms + 2, // first count line + n_atoms atom lines + blank/comment?
                     got: i + 1,            // how many we actually read
@@ -445,7 +441,7 @@ impl Codec for XYZFormat {
         Ok(Some(position))
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         let positions = frame.positions();
         let properties = XYZFormat::get_atom_properties(frame);
 
@@ -488,7 +484,7 @@ impl Codec for XYZFormat {
         Ok(())
     }
 
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<(), CError> {
+    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
         // XYZ format doesn't need any special finalization
         Ok(())
     }
@@ -665,7 +661,7 @@ mod tests {
         assert_read_at_fails!(0);
     }
     #[test]
-    #[should_panic(expected = "Failed to parse number")]
+    #[should_panic(expected = "failed to parse number")]
     fn read_bad_files1() {
         assert_read_at_fails!(1);
     }
@@ -675,7 +671,7 @@ mod tests {
         assert_read_at_fails!(2);
     }
     #[test]
-    #[should_panic(expected = "Failed to parse number")]
+    #[should_panic(expected = "failed to parse number")]
     fn read_bad_files3() {
         assert_read_at_fails!(3);
     }
@@ -685,7 +681,7 @@ mod tests {
         assert_read_at_fails!(4);
     }
     #[test]
-    #[should_panic(expected = "Failed to parse z component")]
+    #[should_panic(expected = "failed to parse z component")]
     fn read_bad_files5() {
         assert_read_at_fails!(5);
     }
@@ -695,7 +691,7 @@ mod tests {
         assert_read_at_fails!(6);
     }
     #[test]
-    #[should_panic(expected = "Invalid boolean value: ok")]
+    #[should_panic(expected = "invalid boolean value: ok")]
     fn read_bad_files7() {
         assert_read_at_fails!(7);
     }

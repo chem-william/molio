@@ -9,7 +9,7 @@ use std::ops::{Deref, DerefMut};
 
 use nalgebra::Matrix3;
 
-use crate::error::CError;
+use crate::error::{Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PropertyKind {
@@ -297,7 +297,7 @@ impl Property {
     /// # Errors
     ///
     /// Returns an error if `value` cannot be parsed into the requested kind.
-    pub fn parse_value(value: &str, kind: PropertyKind) -> Result<Property, CError> {
+    pub fn parse_value(value: &str, kind: PropertyKind) -> Result<Property> {
         match kind {
             PropertyKind::String => StringParser::parse(value),
             PropertyKind::Bool => BoolParser::parse(value),
@@ -310,7 +310,7 @@ impl Property {
 }
 /// Helper trait for parsing values into Property
 pub trait ValueParser {
-    fn parse(value: &str) -> Result<Property, CError>;
+    fn parse(value: &str) -> Result<Property>;
 }
 
 pub struct StringParser;
@@ -321,75 +321,73 @@ pub struct Matrix3x3Parser;
 pub struct VectorXDParser;
 
 impl ValueParser for StringParser {
-    fn parse(value: &str) -> Result<Property, CError> {
+    fn parse(value: &str) -> Result<Property> {
         Ok(Property::String(value.to_string()))
     }
 }
 
 impl ValueParser for BoolParser {
-    fn parse(value: &str) -> Result<Property, CError> {
+    fn parse(value: &str) -> Result<Property> {
         match value.to_lowercase().as_str() {
             "t" | "true" => Ok(Property::Bool(true)),
             "f" | "false" => Ok(Property::Bool(false)),
-            _ => Err(CError::GenericError(format!(
-                "Invalid boolean value: {value}"
-            ))),
+            _ => Err(Error::Generic(format!("invalid boolean value: {value}"))),
         }
     }
 }
 
 impl ValueParser for DoubleParser {
-    fn parse(value: &str) -> Result<Property, CError> {
+    fn parse(value: &str) -> Result<Property> {
         value
             .parse::<f64>()
             .map(Property::Double)
-            .map_err(|e| CError::GenericError(format!("Failed to parse number: {e}")))
+            .map_err(|e| Error::Generic(format!("failed to parse number: {e}")))
     }
 }
 
 impl ValueParser for Vector3DParser {
-    fn parse(value: &str) -> Result<Property, CError> {
+    fn parse(value: &str) -> Result<Property> {
         let parts: Vec<&str> = value.split_whitespace().collect();
         if parts.len() != 3 {
-            return Err(CError::GenericError(format!(
+            return Err(Error::Generic(format!(
                 "Vector3D requires exactly 3 components, got {}: {parts:?}",
                 parts.len()
             )));
         }
         let x = parts[0]
             .parse::<f64>()
-            .map_err(|e| CError::GenericError(format!("Failed to parse x component: {e}")))?;
+            .map_err(|e| Error::Generic(format!("failed to parse x component: {e}")))?;
         let y = parts[1]
             .parse::<f64>()
-            .map_err(|e| CError::GenericError(format!("Failed to parse y component: {e}")))?;
+            .map_err(|e| Error::Generic(format!("failed to parse y component: {e}")))?;
         let z = parts[2]
             .parse::<f64>()
-            .map_err(|e| CError::GenericError(format!("Failed to parse z component: {e}")))?;
+            .map_err(|e| Error::Generic(format!("failed to parse z component: {e}")))?;
         Ok(Property::Vector3D([x, y, z]))
     }
 }
 
 impl ValueParser for Matrix3x3Parser {
-    fn parse(value: &str) -> Result<Property, CError> {
+    fn parse(value: &str) -> Result<Property> {
         let parts: Vec<&str> = value.split_whitespace().collect();
         if parts.len() != 9 {
-            return Err(CError::GenericError(format!(
+            return Err(Error::Generic(format!(
                 "Matrix3x3 requires exactly 9 components, got {}: {parts:?}",
                 parts.len()
             )));
         }
         let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
         nums.map(|n| Property::Matrix3x3(Matrix3::from_iterator(n)))
-            .map_err(|e| CError::GenericError(format!("Failed to parse matrix components: {e}")))
+            .map_err(|e| Error::Generic(format!("failed to parse matrix components: {e}")))
     }
 }
 
 impl ValueParser for VectorXDParser {
-    fn parse(value: &str) -> Result<Property, CError> {
+    fn parse(value: &str) -> Result<Property> {
         let parts: Vec<&str> = value.split_whitespace().collect();
         let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
         nums.map(Property::VectorXD)
-            .map_err(|e| CError::GenericError(format!("Failed to parse vector components: {e}")))
+            .map_err(|e| Error::Generic(format!("failed to parse vector components: {e}")))
     }
 }
 

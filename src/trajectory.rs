@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::CError;
+use crate::error::Result;
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
@@ -77,7 +77,7 @@ impl Trajectory {
     /// # Errors
     ///
     /// Returns an error if the file cannot be opened or the format is unknown.
-    pub fn open(path: impl AsRef<Path>) -> Result<TrajectoryReader, CError> {
+    pub fn open(path: impl AsRef<Path>) -> Result<TrajectoryReader> {
         Self::open_with_format(path, FormatKind::Guess)
     }
 
@@ -90,7 +90,7 @@ impl Trajectory {
     pub fn open_with_format(
         path: impl AsRef<Path>,
         format: FormatKind,
-    ) -> Result<TrajectoryReader, CError> {
+    ) -> Result<TrajectoryReader> {
         let kind = format.resolve(path.as_ref())?;
 
         let strategy = FormatReader::open(path.as_ref(), kind)?;
@@ -114,7 +114,7 @@ impl Trajectory {
     /// Returns an error if the format is unknown or does not support
     /// appending, or if the file is a `NetCDF` file that is not a valid AMBER
     /// trajectory.
-    pub fn append(path: impl AsRef<Path>) -> Result<TrajectoryWriter, CError> {
+    pub fn append(path: impl AsRef<Path>) -> Result<TrajectoryWriter> {
         Self::append_with_format(path, FormatKind::Guess)
     }
 
@@ -130,7 +130,7 @@ impl Trajectory {
     pub fn append_with_format(
         path: impl AsRef<Path>,
         format: FormatKind,
-    ) -> Result<TrajectoryWriter, CError> {
+    ) -> Result<TrajectoryWriter> {
         let kind = format.resolve(path.as_ref())?;
 
         let strategy = FormatWriter::open(path.as_ref(), kind)?;
@@ -148,7 +148,7 @@ impl Trajectory {
     ///
     /// Returns an error if the output file cannot be created or the format is
     /// unknown.
-    pub fn create(path: impl AsRef<Path>) -> Result<TrajectoryWriter, CError> {
+    pub fn create(path: impl AsRef<Path>) -> Result<TrajectoryWriter> {
         Self::create_with_format(path, FormatKind::Guess)
     }
 
@@ -161,7 +161,7 @@ impl Trajectory {
     pub fn create_with_format(
         path: impl AsRef<Path>,
         format: FormatKind,
-    ) -> Result<TrajectoryWriter, CError> {
+    ) -> Result<TrajectoryWriter> {
         let kind = format.resolve(path.as_ref())?;
 
         let strategy = FormatWriter::create(path.as_ref(), kind)?;
@@ -180,7 +180,7 @@ impl TrajectoryReader {
     /// # Errors
     ///
     /// Returns an error if the format fails while reading.
-    pub fn read(&mut self) -> Result<Option<Frame>, CError> {
+    pub fn read(&mut self) -> Result<Option<Frame>> {
         if self.index >= self.size {
             return Ok(None);
         }
@@ -196,7 +196,7 @@ impl TrajectoryReader {
     /// # Errors
     ///
     /// Returns an error if the frame cannot be read.
-    pub fn read_frame(&mut self, index: FrameIndex) -> Result<Frame, CError> {
+    pub fn read_frame(&mut self, index: FrameIndex) -> Result<Frame> {
         let index = index.value();
         let mut frame = self.strategy.read_at(index)?;
         frame.set_frame_index(index);
@@ -211,7 +211,7 @@ impl TrajectoryReader {
     /// # Errors
     ///
     /// Returns an error if the frame cannot be read.
-    pub fn read_at(&mut self, index: usize) -> Result<Option<Frame>, CError> {
+    pub fn read_at(&mut self, index: usize) -> Result<Option<Frame>> {
         match self.frame_index(index) {
             Some(index) => self.read_frame(index).map(Some),
             None => Ok(None),
@@ -225,7 +225,7 @@ impl TrajectoryReader {
     }
 
     /// Returns an iterator over all frames in the trajectory.
-    pub fn frames(&mut self) -> impl Iterator<Item = Result<Frame, CError>> + '_ {
+    pub fn frames(&mut self) -> impl Iterator<Item = Result<Frame>> + '_ {
         let indices = 0..self.size;
         indices.filter_map(move |i| self.frame_index(i).map(|index| self.read_frame(index)))
     }
@@ -244,7 +244,7 @@ impl TrajectoryReader {
 }
 
 impl Iterator for TrajectoryReader {
-    type Item = Result<Frame, CError>;
+    type Item = Result<Frame>;
 
     fn next(&mut self) -> Option<Self::Item> {
         self.read().transpose()
@@ -257,7 +257,7 @@ impl TrajectoryWriter {
     /// # Errors
     ///
     /// Returns an error if writing fails.
-    pub fn write(&mut self, frame: &Frame) -> Result<(), CError> {
+    pub fn write(&mut self, frame: &Frame) -> Result<()> {
         self.strategy.write(frame)?;
         self.frame_count += 1;
         Ok(())
@@ -271,7 +271,7 @@ impl TrajectoryWriter {
     /// # Errors
     ///
     /// Returns an error if finalization fails.
-    pub fn finish(mut self) -> Result<(), CError> {
+    pub fn finish(mut self) -> Result<()> {
         // Set first so `Drop` does not retry a failed finalization.
         self.finished = true;
         self.strategy.finish()

@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::CError;
+use crate::error::{Error, Result};
 use crate::formats::amber::{AMBERTrajFormat, Convention, FileMode};
 use crate::formats::pdb::PDBFormat;
 use crate::formats::sdf::SDFFormat;
@@ -46,11 +46,11 @@ impl FormatKind {
     /// # Errors
     ///
     /// Returns an error if the extension is unknown.
-    pub fn from_path(path: &Path) -> Result<Self, CError> {
+    pub fn from_path(path: &Path) -> Result<Self> {
         let ext = path
             .extension()
             .and_then(|value| value.to_str())
-            .ok_or_else(|| CError::UnknownFormat(path.display().to_string()))?;
+            .ok_or_else(|| Error::UnknownFormat(path.display().to_string()))?;
 
         match ext.to_ascii_lowercase().as_str() {
             "xyz" => Ok(Self::XYZ),
@@ -60,11 +60,11 @@ impl FormatKind {
             "ncrst" => Ok(Self::AMBERRestart),
             "nc" => Ok(Self::AMBER),
             "tng" => Ok(Self::TNG),
-            _ => Err(CError::UnknownFormat(ext.to_string())),
+            _ => Err(Error::UnknownFormat(ext.to_string())),
         }
     }
 
-    pub(crate) fn resolve(self, path: &Path) -> Result<Self, CError> {
+    pub(crate) fn resolve(self, path: &Path) -> Result<Self> {
         match self {
             Self::Guess => Self::from_path(path),
             kind => Ok(kind),
@@ -82,7 +82,7 @@ pub trait Codec {
     ///
     /// # Errors
     /// Returns an error if reading or parsing the frame fails.
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame, CError>;
+    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame>;
 
     /// Advances past the current frame, returning the byte offset of the next
     /// frame start. Returns `None` at end-of-file.
@@ -90,21 +90,21 @@ pub trait Codec {
     /// # Errors
     ///
     /// Returns an error if an I/O or parsing error occurs.
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>, CError>;
+    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>>;
 
     /// Writes the next [`Frame`] to `writer`.
     ///
     /// # Errors
     ///
     /// Returns an error if writing fails.
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError>;
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()>;
 
     /// Finalizes the file output, performing any necessary cleanup.
     ///
     /// # Errors
     ///
     /// Returns an error if finalization fails.
-    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<(), CError>;
+    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<()>;
 }
 
 /// Text-format reader with frame indexing via byte offset scanning.
@@ -116,7 +116,7 @@ pub(crate) struct TextReader<C: Codec> {
 }
 
 impl<C: Codec> TextReader<C> {
-    pub(crate) fn open(path: &Path, codec: C) -> Result<Self, CError> {
+    pub(crate) fn open(path: &Path, codec: C) -> Result<Self> {
         let mut reader = BufReader::with_capacity(64 * 1024, File::open(path)?);
 
         let mut frame_positions = vec![0];
@@ -132,20 +132,20 @@ impl<C: Codec> TextReader<C> {
         })
     }
 
-    pub(crate) fn read(&mut self) -> Result<Frame, CError> {
+    pub(crate) fn read(&mut self) -> Result<Frame> {
         self.codec.read_next(&mut self.reader)
     }
 
-    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame, CError> {
+    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame> {
         let position = *self
             .frame_positions
             .get(index)
-            .ok_or_else(|| CError::GenericError("frame index out of bounds".to_string()))?;
+            .ok_or_else(|| Error::Generic("frame index out of bounds".to_string()))?;
         self.reader.seek(SeekFrom::Start(position))?;
         self.codec.read_next(&mut self.reader)
     }
 
-    pub(crate) fn len(&self) -> Result<usize, CError> {
+    pub(crate) fn len(&self) -> Result<usize> {
         Ok(self.frame_positions.len().saturating_sub(1))
     }
 }
@@ -157,20 +157,20 @@ pub(crate) struct TextWriter<C: Codec> {
 }
 
 impl<C: Codec> TextWriter<C> {
-    pub(crate) fn create(path: &Path, codec: C) -> Result<Self, CError> {
+    pub(crate) fn create(path: &Path, codec: C) -> Result<Self> {
         Ok(Self {
             codec,
             writer: BufWriter::new(File::create(path)?),
         })
     }
 
-    pub(crate) fn write(&mut self, frame: &Frame) -> Result<(), CError> {
+    pub(crate) fn write(&mut self, frame: &Frame) -> Result<()> {
         self.codec.write_next(&mut self.writer, frame)?;
         self.writer.flush()?;
         Ok(())
     }
 
-    pub(crate) fn finish(&mut self) -> Result<(), CError> {
+    pub(crate) fn finish(&mut self) -> Result<()> {
         self.codec.finalize(&mut self.writer)?;
         self.writer.flush()?;
         Ok(())
@@ -203,7 +203,7 @@ pub(crate) enum FormatReader {
 }
 
 impl FormatReader {
-    pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self, CError> {
+    pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             FormatKind::XYZ => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
             FormatKind::PDB => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
@@ -226,15 +226,15 @@ impl FormatReader {
         }
     }
 
-    pub(crate) fn read(&mut self) -> Result<Frame, CError> {
+    pub(crate) fn read(&mut self) -> Result<Frame> {
         format_dispatch!(self, read)
     }
 
-    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame, CError> {
+    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame> {
         format_dispatch!(self, read_at, index)
     }
 
-    pub(crate) fn len(&self) -> Result<usize, CError> {
+    pub(crate) fn len(&self) -> Result<usize> {
         format_dispatch!(self, len)
     }
 }
@@ -250,12 +250,12 @@ pub(crate) enum FormatWriter {
     Tng(TNGFormat),
 }
 
-fn unsupported(kind: FormatKind, operation: &str) -> CError {
-    CError::UnsupportedFileFormat(format!("{kind:?} ({operation} not supported)"))
+fn unsupported(kind: FormatKind, operation: &str) -> Error {
+    Error::UnsupportedFileFormat(format!("{kind:?} ({operation} not supported)"))
 }
 
 impl FormatWriter {
-    pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self, CError> {
+    pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             FormatKind::XYZ
             | FormatKind::PDB
@@ -273,7 +273,7 @@ impl FormatWriter {
             }
         }
     }
-    pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self, CError> {
+    pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             FormatKind::XYZ => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
             FormatKind::PDB => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
@@ -288,11 +288,11 @@ impl FormatWriter {
         }
     }
 
-    pub(crate) fn write(&mut self, frame: &Frame) -> Result<(), CError> {
+    pub(crate) fn write(&mut self, frame: &Frame) -> Result<()> {
         format_dispatch!(self, write, frame)
     }
 
-    pub(crate) fn finish(&mut self) -> Result<(), CError> {
+    pub(crate) fn finish(&mut self) -> Result<()> {
         format_dispatch!(self, finish)
     }
 }

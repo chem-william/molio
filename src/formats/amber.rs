@@ -5,8 +5,14 @@
 // See LICENSE at the project root for full text.
 
 use crate::{
-    atom::Atom, bond::BondOrder, error::CError, frame::Frame, property::Property, residue::Residue,
-    topology::Topology, unit_cell::UnitCell,
+    atom::Atom,
+    bond::BondOrder,
+    error::{Error, Result},
+    frame::Frame,
+    property::Property,
+    residue::Residue,
+    topology::Topology,
+    unit_cell::UnitCell,
 };
 use core::f64;
 use log::{debug, warn};
@@ -102,11 +108,11 @@ fn read_values(
     convention: Convention,
     variable: &Variable,
     invalid_type_message: &str,
-) -> Result<NumericData, CError> {
+) -> Result<NumericData> {
     let name = variable.name();
     match variable.data_type() {
         DataType::I8 | DataType::U8 | DataType::I16 | DataType::I32 => {
-            Err(CError::GenericError(invalid_type_message.to_string()))
+            Err(Error::Generic(invalid_type_message.to_string()))
         }
         DataType::F32 => {
             let values = match convention {
@@ -130,7 +136,7 @@ fn read_triplet(
     index: usize,
     convention: Convention,
     variable: &VariableWithScale,
-) -> Result<[f64; 3], CError> {
+) -> Result<[f64; 3]> {
     match read_values(
         file_reader,
         index,
@@ -157,7 +163,7 @@ fn read_scalar(
     convention: Convention,
     variable: &VariableWithScale,
     invalid_type_message: &str,
-) -> Result<f64, CError> {
+) -> Result<f64> {
     match read_values(
         file_reader,
         index,
@@ -176,7 +182,7 @@ fn read_array(
     convention: Convention,
     variable: &VariableWithScale,
     array: &mut [[f64; 3]],
-) -> Result<(), CError> {
+) -> Result<()> {
     match read_values(
         file_reader,
         index,
@@ -203,11 +209,11 @@ fn read_array(
     Ok(())
 }
 
-fn validate_common(file_reader: &FileReader, convention: &str) -> Result<(), CError> {
+fn validate_common(file_reader: &FileReader, convention: &str) -> Result<()> {
     let data_set = file_reader.data_set();
 
-    fn check_attr(data_set: &DataSet, attr: &str, expected_attr: &str) -> Result<(), CError> {
-        let read_attr = data_set.get_global_attr(attr).ok_or(CError::GenericError(
+    fn check_attr(data_set: &DataSet, attr: &str, expected_attr: &str) -> Result<()> {
+        let read_attr = data_set.get_global_attr(attr).ok_or(Error::Generic(
             "expected a 'Conventions' attribute to be defined".to_string(),
         ))?;
 
@@ -215,14 +221,12 @@ fn validate_common(file_reader: &FileReader, convention: &str) -> Result<(), CEr
 
         if let Some(read_attr) = read_attr {
             if read_attr != expected_attr {
-                return Err(CError::GenericError(format!(
+                return Err(Error::Generic(format!(
                     "expected '{expected_attr}', got {read_attr}"
                 )));
             }
         } else {
-            return Err(CError::GenericError(
-                "could not read attr as string".to_string(),
-            ));
+            return Err(Error::Generic("could not read attr as string".to_string()));
         }
 
         Ok(())
@@ -232,26 +236,24 @@ fn validate_common(file_reader: &FileReader, convention: &str) -> Result<(), CEr
 
     if let Some(spatial) = file_reader.data_set().get_dim("spatial") {
         if spatial.size() != 3 {
-            return Err(CError::GenericError(format!(
+            return Err(Error::Generic(format!(
                 "'spatial' dimension must have a size of 3, got {}",
                 spatial.size()
             )));
         }
     } else {
-        return Err(CError::GenericError(
-            "missing 'spatial' dimension".to_string(),
-        ));
+        return Err(Error::Generic("missing 'spatial' dimension".to_string()));
     }
 
     file_reader
         .data_set()
         .get_dim("atom")
-        .ok_or(CError::GenericError("missing 'atom' dimension".to_string()))?;
+        .ok_or(Error::Generic("missing 'atom' dimension".to_string()))?;
 
     if let Some(cell_spatial) = file_reader.data_set().get_dim("cell_spatial")
         && cell_spatial.size() != 3
     {
-        return Err(CError::GenericError(format!(
+        return Err(Error::Generic(format!(
             "'cell_spatial' dimension must have a size of 3, got {}",
             cell_spatial.size()
         )));
@@ -259,7 +261,7 @@ fn validate_common(file_reader: &FileReader, convention: &str) -> Result<(), CEr
     if let Some(cell_angular) = file_reader.data_set().get_dim("cell_angular")
         && cell_angular.size() != 3
     {
-        return Err(CError::GenericError(format!(
+        return Err(Error::Generic(format!(
             "'cell_angular' dimension must have a size of 3, got {}",
             cell_angular.size()
         )));
@@ -313,7 +315,7 @@ fn scale_for_time(units: &str) -> f64 {
     }
 }
 
-fn scale_factor(variable: &Variable) -> Result<f64, CError> {
+fn scale_factor(variable: &Variable) -> Result<f64> {
     if let Some(scale) = variable
         .get_attr_f32("scale_factor")
         .and_then(|scale| scale.first().copied())
@@ -329,7 +331,7 @@ fn scale_factor(variable: &Variable) -> Result<f64, CError> {
     }
 
     if variable.get_attr("scale_factor").is_some() {
-        return Err(CError::GenericError(format!(
+        return Err(Error::Generic(format!(
             "scale_factor attribute for '{}' must be a floating point value",
             variable.name()
         )));
@@ -425,7 +427,7 @@ enum Section {
 }
 
 impl TryFrom<&str> for Section {
-    type Error = CError;
+    type Error = Error;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
@@ -476,7 +478,7 @@ impl TryFrom<&str> for Section {
             "IPOL" => Ok(Section::Ipol),
             "SCREEN" => Ok(Section::Screen),
             "POLARIZABILITY" => Ok(Section::Polarizability),
-            unknown_section => Err(CError::GenericError(format!(
+            unknown_section => Err(Error::Generic(format!(
                 "this section has not yet been implemented: {unknown_section}"
             ))),
         }
@@ -750,7 +752,7 @@ fn symbol_from_mass(mass: f64) -> &'static str {
 }
 
 impl AMBERTrajFormat {
-    fn read_cell(&mut self) -> Result<Option<UnitCell>, CError> {
+    fn read_cell(&mut self) -> Result<Option<UnitCell>> {
         if self.variables.cell_lengths.is_none() || self.variables.cell_angles.is_none() {
             return Ok(None);
         }
@@ -781,11 +783,7 @@ impl AMBERTrajFormat {
         )?))
     }
 
-    pub(crate) fn open(
-        path: &Path,
-        mode: FileMode,
-        convention: Convention,
-    ) -> Result<Self, CError> {
+    pub(crate) fn open(path: &Path, mode: FileMode, convention: Convention) -> Result<Self> {
         // For append mode, if the file is missing or not yet a valid NetCDF-3 file,
         // treat it the same as creating a new file.
         let file_reader = match FileReader::open(path) {
@@ -885,13 +883,13 @@ impl AMBERTrajFormat {
             }
         } else if read_cell_lengths.is_some() {
             if read_cell_angles.is_none() {
-                return Err(CError::GenericError(
+                return Err(Error::Generic(
                     "cell_lengths requires cell_angles to be defined".to_string(),
                 ));
             }
             if coordinates.is_none() {
-                return Err(CError::GenericError(
-                    "cell_lengths requires coordinates to be defined.".to_string(),
+                return Err(Error::Generic(
+                    "cell_lengths requires coordinates to be defined".to_string(),
                 ));
             }
         }
@@ -951,21 +949,21 @@ impl AMBERTrajFormat {
         Ok(format)
     }
 
-    pub fn create(path: &Path) -> Result<Self, CError> {
+    pub fn create(path: &Path) -> Result<Self> {
         Ok(Self {
             write_path: Some(path.to_path_buf()),
             ..Default::default()
         })
     }
 
-    pub fn read(&mut self) -> Result<Frame, CError> {
+    pub fn read(&mut self) -> Result<Frame> {
         let frame = self.read_at(self.index);
         self.index += 1;
 
         frame
     }
 
-    fn topology(&mut self) -> Result<Option<&Topology>, CError> {
+    fn topology(&mut self) -> Result<Option<&Topology>> {
         if !self.topology_checked {
             self.topology = self.read_topology_file()?;
             self.topology_checked = true;
@@ -974,7 +972,7 @@ impl AMBERTrajFormat {
         Ok(self.topology.as_ref())
     }
 
-    pub fn read_at(&mut self, index: usize) -> Result<Frame, CError> {
+    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
         self.index = index;
 
         let mut frame = Frame::new();
@@ -1084,12 +1082,12 @@ impl AMBERTrajFormat {
         reader: &mut BufReader<File>,
         vec_size: usize,
         width: usize,
-    ) -> Result<(bool, bool, Vec<T>), CError> {
+    ) -> Result<(bool, bool, Vec<T>)> {
         let mut data_vec: Vec<T> = Vec::with_capacity(vec_size);
 
         while reader
             .read_line(line_buffer)
-            .map_err(|e| CError::GenericError(e.to_string()))?
+            .map_err(|e| Error::Generic(e.to_string()))?
             > 0
         {
             if line_buffer.contains("%FLAG") {
@@ -1105,7 +1103,7 @@ impl AMBERTrajFormat {
                     trimmed[i..i + width]
                         .trim_ascii()
                         .parse::<T>()
-                        .map_err(|_| CError::GenericError("failed to parse field".to_string()))?,
+                        .map_err(|_| Error::Generic("failed to parse field".to_string()))?,
                 );
             }
             line_buffer.clear();
@@ -1118,7 +1116,7 @@ impl AMBERTrajFormat {
         }
     }
 
-    fn read_topology_file(&self) -> Result<Option<Topology>, CError> {
+    fn read_topology_file(&self) -> Result<Option<Topology>> {
         // This implementation is based on the documentation at https://ambermd.org/prmtop.pdf
         let mut topology = Topology::default();
         topology.reserve(self.n_atoms);
@@ -1133,9 +1131,9 @@ impl AMBERTrajFormat {
         // The first line is the version string
         reader
             .read_line(&mut line)
-            .map_err(|e| CError::GenericError(e.to_string()))?;
+            .map_err(|e| Error::Generic(e.to_string()))?;
         if !line.starts_with("%VERSION") {
-            return Err(CError::GenericError(
+            return Err(Error::Generic(
                 "expected '%VERSION' header in parm7 file".to_string(),
             ));
         }
@@ -1158,13 +1156,13 @@ impl AMBERTrajFormat {
             if !already_read_flag_header {
                 let bytes = reader
                     .read_line(&mut line)
-                    .map_err(|e| CError::GenericError(e.to_string()))?;
+                    .map_err(|e| Error::Generic(e.to_string()))?;
                 if bytes == 0 {
                     break;
                 }
             }
             if !line.starts_with("%FLAG ") {
-                return Err(CError::GenericError(format!(
+                return Err(Error::Generic(format!(
                     "expected '%FLAG' line, got: {line}"
                 )));
             }
@@ -1179,7 +1177,7 @@ impl AMBERTrajFormat {
             // Second line is the format of the section.
             reader
                 .read_line(&mut line)
-                .map_err(|e| CError::GenericError(e.to_string()))?;
+                .map_err(|e| Error::Generic(e.to_string()))?;
             let fortran_format = if let Some(fmt_str) = line.strip_prefix("%FORMAT(") {
                 let fmt_str = &fmt_str[..fmt_str.trim_ascii_end().len() - 1];
                 if let Some(f) = Self::read_format(fmt_str) {
@@ -1190,7 +1188,7 @@ impl AMBERTrajFormat {
                     continue;
                 }
             } else {
-                return Err(CError::GenericError(format!(
+                return Err(Error::Generic(format!(
                     "expected '%FORMAT(...)' line, got: {line}"
                 )));
             };
@@ -1202,7 +1200,7 @@ impl AMBERTrajFormat {
                 Section::Title => {
                     reader
                         .read_line(&mut line)
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
+                        .map_err(|e| Error::Generic(e.to_string()))?;
                     line.clear();
                 }
                 Section::Pointers => {
@@ -1215,7 +1213,7 @@ impl AMBERTrajFormat {
                         for _ in 0..3 {
                             reader
                                 .read_line(&mut line)
-                                .map_err(|e| CError::GenericError(e.to_string()))?;
+                                .map_err(|e| Error::Generic(e.to_string()))?;
                             let trimmed_line = line.trim_end();
                             for i in 0..repeat {
                                 values.push(
@@ -1223,7 +1221,7 @@ impl AMBERTrajFormat {
                                         .trim_ascii()
                                         .parse::<u64>()
                                         .map_err(|_| {
-                                            CError::GenericError(
+                                            Error::Generic(
                                                 "failed to parse POINTERS value".to_string(),
                                             )
                                         })?,
@@ -1234,7 +1232,7 @@ impl AMBERTrajFormat {
                         // special-case the last line of pointers: it might hold one or two numbers
                         reader
                             .read_line(&mut line)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| Error::Generic(e.to_string()))?;
                         let trimmed_line = line.trim_end();
                         for i in 0..2 {
                             if let Some(value) = trimmed_line
@@ -1509,7 +1507,7 @@ impl AMBERTrajFormat {
         true
     }
 
-    pub fn len(&self) -> Result<usize, CError> {
+    pub fn len(&self) -> Result<usize> {
         match self.convention {
             Convention::Restart => Ok(1),
             Convention::Amber => self
@@ -1518,17 +1516,17 @@ impl AMBERTrajFormat {
                 .expect("we should have init reader")
                 .data_set()
                 .num_records()
-                .ok_or(CError::GenericError(
+                .ok_or(Error::Generic(
                     "expected unlimited 'frame' dimension to be defined".to_string(),
                 )),
         }
     }
 
-    pub fn is_empty(&self) -> Result<bool, CError> {
+    pub fn is_empty(&self) -> Result<bool> {
         self.len().map(|n| n == 0)
     }
 
-    pub fn write(&mut self, frame: &Frame) -> Result<(), CError> {
+    pub fn write(&mut self, frame: &Frame) -> Result<()> {
         if !self.initialized {
             self.n_atoms = frame.len();
             self.has_velocities = frame.velocities().is_some();
@@ -1539,7 +1537,7 @@ impl AMBERTrajFormat {
         }
 
         if frame.len() != self.n_atoms {
-            return Err(CError::GenericError(format!(
+            return Err(Error::Generic(format!(
                 "this file can only write frames with {} atoms, but the frame contains {} atoms",
                 self.n_atoms,
                 frame.len()
@@ -1589,7 +1587,7 @@ impl AMBERTrajFormat {
         Ok(())
     }
 
-    pub fn finish(&mut self) -> Result<(), CError> {
+    pub fn finish(&mut self) -> Result<()> {
         let path = match self.write_path.as_ref() {
             Some(p) => p.clone(),
             None => return Ok(()),
@@ -1607,7 +1605,7 @@ impl AMBERTrajFormat {
         }
     }
 
-    fn finish_create(&mut self, path: &Path) -> Result<(), CError> {
+    fn finish_create(&mut self, path: &Path) -> Result<()> {
         let has_time = self.buffered_frames.iter().any(|f| f.time.is_some());
         let total_frames = self.buffered_frames.len();
 
@@ -1637,7 +1635,7 @@ impl AMBERTrajFormat {
         Ok(())
     }
 
-    fn finish_append(&mut self, path: &Path) -> Result<(), CError> {
+    fn finish_append(&mut self, path: &Path) -> Result<()> {
         let new_count = self.buffered_frames.len();
         let existing_count = self.index - new_count;
         let total_count = self.index;
@@ -1683,7 +1681,7 @@ impl AMBERTrajFormat {
         total_frames: usize,
         has_time: bool,
         has_velocities: bool,
-    ) -> Result<DataSet, CError> {
+    ) -> Result<DataSet> {
         let mut data_set = DataSet::new();
         data_set.add_global_attr_string("Conventions", "AMBER")?;
         data_set.add_global_attr_string("ConventionVersion", "1.0")?;

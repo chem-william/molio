@@ -7,7 +7,12 @@
 use std::path::Path;
 use tng_rs::TngError;
 
-use crate::{error::CError, frame::Frame, topology::Topology, unit_cell::UnitCell};
+use crate::{
+    error::{Error, Result},
+    frame::Frame,
+    topology::Topology,
+    unit_cell::UnitCell,
+};
 
 #[derive(Debug, Default)]
 struct TNGFile {
@@ -15,20 +20,20 @@ struct TNGFile {
 }
 
 impl TNGFile {
-    fn open(path: &Path) -> Result<TNGFile, CError> {
+    fn open(path: &Path) -> Result<TNGFile> {
         // TODO: make this inputtable
         let mode = 'r';
 
         let mut traj = tng_rs::trajectory::Trajectory::new();
         traj.util_trajectory_open(path, mode)
-            .map_err(|e| CError::GenericError(e.to_string()))?;
+            .map_err(|e| Error::Generic(e.to_string()))?;
 
         match mode {
             'r' => {
                 if traj.file_headers_read(true).is_err() {
                     traj.util_trajectory_close()
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
-                    return Err(CError::GenericError(format!(
+                        .map_err(|e| Error::Generic(e.to_string()))?;
+                    return Err(Error::Generic(format!(
                         "could not open file at '{}'",
                         path.to_string_lossy()
                     )));
@@ -48,12 +53,10 @@ impl TNGFile {
                 }
 
                 traj.file_headers_write(true)
-                    .map_err(|e| CError::GenericError(e.to_string()))?;
+                    .map_err(|e| Error::Generic(e.to_string()))?;
             }
             _ => {
-                return Err(CError::GenericError(format!(
-                    "unsupported mode. Got '{mode}"
-                )));
+                return Err(Error::Generic(format!("unsupported mode. Got '{mode}")));
             }
         }
 
@@ -85,7 +88,7 @@ pub struct TNGFormat {
     natoms: Option<usize>,
 }
 impl TNGFormat {
-    pub(crate) fn open(path: &Path) -> Result<Self, CError> {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
         let mut tng = TNGFile::open(path)?;
 
         let exp = tng.traj.distance_unit_exponential_get();
@@ -111,7 +114,7 @@ impl TNGFormat {
                     simulation_steps.push(current_step);
                 }
                 Err(TngError::Critical(_)) => {
-                    return Err(CError::GenericError(
+                    return Err(Error::Generic(
                         "a critical error happened while reading TNG file".to_string(),
                     ));
                 }
@@ -131,13 +134,13 @@ impl TNGFormat {
         })
     }
 
-    pub fn create(_path: &Path) -> Result<Self, CError> {
-        Err(CError::UnsupportedFileFormat(
+    pub fn create(_path: &Path) -> Result<Self> {
+        Err(Error::UnsupportedFileFormat(
             "TNG (writing not supported)".to_string(),
         ))
     }
 
-    pub fn read(&mut self) -> Result<Frame, CError> {
+    pub fn read(&mut self) -> Result<Frame> {
         let mut frame = Frame::new();
 
         frame.properties.insert(
@@ -176,20 +179,20 @@ impl TNGFormat {
         Ok(frame)
     }
 
-    pub fn read_at(&mut self, index: usize) -> Result<Frame, CError> {
+    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
         self.index = index;
         self.read()
     }
 
-    pub fn write(&mut self, _frame: &Frame) -> Result<(), CError> {
+    pub fn write(&mut self, _frame: &Frame) -> Result<()> {
         unimplemented!("write is not yet implemented for TNG files")
     }
 
-    pub fn finish(&mut self) -> Result<(), CError> {
+    pub fn finish(&mut self) -> Result<()> {
         unimplemented!("write is not yet implemented for TNG files")
     }
 
-    pub fn len(&self) -> Result<usize, CError> {
+    pub fn len(&self) -> Result<usize> {
         Ok(self.simulation_steps.len())
     }
 
@@ -197,7 +200,7 @@ impl TNGFormat {
         self.len().expect("should always be available") == 0
     }
 
-    fn read_topology(&self, frame: &mut Frame) -> Result<(), CError> {
+    fn read_topology(&self, frame: &mut Frame) -> Result<()> {
         let mut topology = Topology::default();
         topology.reserve(self.natoms.expect("Some atoms to be present"));
 
@@ -211,7 +214,7 @@ impl TNGFormat {
                 .tng
                 .traj
                 .molecule_of_index_get(moltype as i64)
-                .map_err(|e| CError::GenericError(e.to_string()))?;
+                .map_err(|e| Error::Generic(e.to_string()))?;
 
             // Loop over all the molecules of a given type
             for _ in 0..molecules_count_moltype {
@@ -222,12 +225,12 @@ impl TNGFormat {
                         .tng
                         .traj
                         .molecule_residue_of_index_get(molecule, resid)
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
+                        .map_err(|e| Error::Generic(e.to_string()))?;
                     let resname = self
                         .tng
                         .traj
                         .residue_name_get(tng_residue, 32)
-                        .map_err(|e| CError::GenericError(e.to_string()))?;
+                        .map_err(|e| Error::Generic(e.to_string()))?;
 
                     let mut residue = crate::residue::Residue::new_from_name(resname);
 
@@ -238,17 +241,17 @@ impl TNGFormat {
                             .tng
                             .traj
                             .residue_atom_of_index_get(tng_residue, id)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| Error::Generic(e.to_string()))?;
                         let name = self
                             .tng
                             .traj
                             .atom_name_get(tng_atom, 32)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| Error::Generic(e.to_string()))?;
                         let atom_type = self
                             .tng
                             .traj
                             .atom_type_get(tng_atom, 32)
-                            .map_err(|e| CError::GenericError(e.to_string()))?;
+                            .map_err(|e| Error::Generic(e.to_string()))?;
 
                         residue.add_atom(topology.len());
                         topology.add_atom(crate::atom::Atom::with_symbol(name, atom_type));
@@ -273,7 +276,7 @@ impl TNGFormat {
         Ok(())
     }
 
-    fn read_cell(&mut self, frame: &mut Frame) -> Result<(), CError> {
+    fn read_cell(&mut self, frame: &mut Frame) -> Result<()> {
         let result = self.tng.traj.util_box_shape_read_range(
             self.simulation_steps[self.index],
             self.simulation_steps[self.index],
@@ -284,7 +287,7 @@ impl TNGFormat {
                 // Continue
             }
             Err(TngError::Critical(_)) => {
-                return Err(CError::GenericError(
+                return Err(Error::Generic(
                     "a critical error happened while reading the cell shape".to_string(),
                 ));
             }
@@ -303,7 +306,7 @@ impl TNGFormat {
         Ok(())
     }
 
-    fn read_velocities(&mut self, frame: &mut Frame) -> Result<(), CError> {
+    fn read_velocities(&mut self, frame: &mut Frame) -> Result<()> {
         let result = self.tng.traj.util_vel_read_range(
             self.simulation_steps[self.index],
             self.simulation_steps[self.index],
@@ -313,7 +316,7 @@ impl TNGFormat {
                 // Continue
             }
             Err(TngError::Critical(_)) => {
-                return Err(CError::GenericError(
+                return Err(Error::Generic(
                     "a critical error happened while reading velocities".to_string(),
                 ));
             }
@@ -339,7 +342,7 @@ impl TNGFormat {
         Ok(())
     }
 
-    fn read_positions(&mut self, frame: &mut Frame) -> Result<(), CError> {
+    fn read_positions(&mut self, frame: &mut Frame) -> Result<()> {
         let (positions, _stride) = self
             .tng
             .traj
@@ -347,7 +350,7 @@ impl TNGFormat {
                 self.simulation_steps[self.index],
                 self.simulation_steps[self.index],
             )
-            .map_err(|e| CError::GenericError(e.to_string()))?;
+            .map_err(|e| Error::Generic(e.to_string()))?;
 
         for (i, pos) in frame.positions_mut().iter_mut().enumerate() {
             pos[0] = positions[3 * i] * self.distance_scale_factor;

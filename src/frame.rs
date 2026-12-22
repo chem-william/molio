@@ -5,7 +5,7 @@
 // See LICENSE at the project root for full text.
 
 use crate::bond::BondOrder;
-use crate::error::CError;
+use crate::error::{Error, Result};
 use crate::property::Properties;
 use crate::residue::Residue;
 use crate::unit_cell::UnitCell;
@@ -72,9 +72,9 @@ impl Frame {
         &self.topology
     }
 
-    pub fn set_topology(&mut self, topology: Topology) -> Result<(), CError> {
+    pub fn set_topology(&mut self, topology: Topology) -> Result<()> {
         if topology.len() != self.len() {
-            return Err(CError::GenericError(format!(
+            return Err(Error::Generic(format!(
                 "the topology contains {} atoms, but the frame contains {} atoms",
                 topology.len(),
                 self.len(),
@@ -143,11 +143,11 @@ impl Frame {
         self.topology.clear_bonds();
     }
 
-    pub fn add_residue(&mut self, residue: Residue) -> Result<(), CError> {
+    pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         self.topology.add_residue(residue)
     }
 
-    pub fn resize(&mut self, size: usize) -> Result<(), CError> {
+    pub fn resize(&mut self, size: usize) -> Result<()> {
         self.topology.resize(size)?;
         self.positions.resize(size, [0.0; 3]);
         if let Some(velocities) = self.velocities.as_mut() {
@@ -176,7 +176,7 @@ impl Frame {
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<(), CError> {
+    pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<()> {
         self.topology.add_bond(i, j, bond_order)
     }
 
@@ -185,7 +185,7 @@ impl Frame {
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<(), CError> {
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<()> {
         self.topology.remove_bond(i, j)
     }
 

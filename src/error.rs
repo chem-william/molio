@@ -3,17 +3,16 @@
 //
 // See LICENSE at the project root for full text.
 
-use thiserror::Error;
-
-#[derive(Error, Debug)]
+/// The error type for reading and writing files with molio.
+#[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
-pub enum CError {
-    #[error("Unsupported file format: `{0}`")]
+pub enum Error {
+    #[error("unsupported file format: `{0}`")]
     UnsupportedFileFormat(String),
     #[error("{0}")]
-    IoError(#[from] std::io::Error),
+    Io(#[from] std::io::Error),
     #[error("generic error: {0}")]
-    GenericError(String),
+    Generic(String),
     #[error("{format} format: not enough lines (expected {expected}, got {got})")]
     UnexpectedEof {
         format: String,
@@ -24,11 +23,11 @@ pub enum CError {
     UnknownFormat(String),
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
-    #[error("Failed to parse float: {0}")]
-    ParseFloatError(#[from] std::num::ParseFloatError),
-    #[error("Failed to parse integer: {0}")]
-    ParseIntegerError(#[from] std::num::ParseIntError),
-    #[error("Missing token")]
+    #[error("failed to parse float: {0}")]
+    ParseFloat(#[from] std::num::ParseFloatError),
+    #[error("failed to parse integer: {0}")]
+    ParseInt(#[from] std::num::ParseIntError),
+    #[error("missing token")]
     MissingToken,
     #[error("{expected_record_type} record '{actual_record_type}': {reason}")]
     InvalidRecord {
@@ -44,8 +43,11 @@ pub enum CError {
     NetcdfWrite(netcdf3::WriteError),
 }
 
-impl From<netcdf3::WriteError> for CError {
+impl From<netcdf3::WriteError> for Error {
     fn from(err: netcdf3::WriteError) -> Self {
         Self::NetcdfWrite(err)
     }
 }
+
+/// A [`Result`](std::result::Result) whose error type defaults to [`Error`].
+pub type Result<T, E = Error> = std::result::Result<T, E>;

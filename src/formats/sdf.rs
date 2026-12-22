@@ -11,7 +11,11 @@ use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 
 use crate::property::PropertyKind;
 use crate::{atom::Atom, bond::BondOrder, property::Property};
-use crate::{error::CError, format::Codec, frame::Frame};
+use crate::{
+    error::{Error, Result},
+    format::Codec,
+    frame::Frame,
+};
 use log::warn;
 
 /// Properties are indiscriminately encoded as strings. This means that you should always
@@ -19,7 +23,7 @@ use log::warn;
 pub struct SDFFormat;
 
 impl Codec for SDFFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame, CError> {
+    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
         let mut line = String::new();
         let mut frame = Frame::new();
         let _ = reader.read_line(&mut line)?;
@@ -36,14 +40,14 @@ impl Codec for SDFFormat {
         line.clear();
         reader.read_line(&mut line)?;
         let natoms = line[..3].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            Error::Generic(format!(
                 "could not parse atom count in SDF file: '{}'",
                 &line[..3]
             ))
         })?;
 
         let nbonds = line[3..6].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            Error::Generic(format!(
                 "could not parse bond count in SDF file: '{}'",
                 &line[3..6]
             ))
@@ -55,7 +59,7 @@ impl Codec for SDFFormat {
             let _ = reader.read_line(&mut line)?;
 
             if line.len() < 34 {
-                return Err(CError::GenericError(format!(
+                return Err(Error::Generic(format!(
                     "atom line is too small for SDF: '{line}'"
                 )));
             }
@@ -166,7 +170,7 @@ impl Codec for SDFFormat {
         Ok(frame)
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         let topology = frame.topology();
         debug_assert!(frame.len() == topology.len());
 
@@ -273,7 +277,7 @@ impl Codec for SDFFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>, CError> {
+    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
         let mut buf = Vec::with_capacity(256); // Pre-allocate a reasonable size
 
         // Ignore header lines: molecule name, metadata, and general comment line
@@ -293,7 +297,7 @@ impl Codec for SDFFormat {
             return Ok(None);
         }
         if bytes_read < 10 {
-            return Err(CError::GenericError(format!(
+            return Err(Error::Generic(format!(
                 "counts line must have at least 10 characters in SDF file. It has {bytes_read} bytes: '{}'",
                 String::from_utf8_lossy(&buf)
             )));
@@ -301,16 +305,16 @@ impl Codec for SDFFormat {
 
         // Parse atom and bond counts
         let counts_line = std::str::from_utf8(&buf)
-            .map_err(|_| CError::GenericError("invalid UTF-8 in counts line".to_string()))?;
+            .map_err(|_| Error::Generic("invalid UTF-8 in counts line".to_string()))?;
 
         let natoms = counts_line[..3].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            Error::Generic(format!(
                 "could not parse atom count in SDF file: '{}'",
                 &counts_line[..3]
             ))
         })?;
         let nbonds = counts_line[3..6].trim().parse::<usize>().map_err(|_| {
-            CError::GenericError(format!(
+            Error::Generic(format!(
                 "could not parse bond count in SDF file: '{}'",
                 &counts_line[3..6]
             ))
@@ -319,9 +323,7 @@ impl Codec for SDFFormat {
         for _ in 0..(natoms + nbonds) {
             buf.clear();
             if reader.read_until(b'\n', &mut buf)? == 0 {
-                return Err(CError::GenericError(
-                    "unexpected EOF in SDF format".to_string(),
-                ));
+                return Err(Error::Generic("unexpected EOF in SDF format".to_string()));
             }
         }
 
@@ -347,7 +349,7 @@ impl Codec for SDFFormat {
         Ok(Some(position))
     }
 
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<(), CError> {
+    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
         // SDF format doesn't need any special finalization
         Ok(())
     }

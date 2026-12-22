@@ -9,7 +9,7 @@ use crate::bond::BondOrder;
 use crate::property::{Property, PropertyKind};
 use crate::residue::Residue;
 use crate::topology::Topology;
-use crate::{error::CError, format::Codec, frame::Frame};
+use crate::{error::Result, format::Codec, frame::Frame};
 use log::warn;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -198,7 +198,7 @@ impl SMIFormat {
         }
     }
 
-    fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> Result<(), CError> {
+    fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> Result<()> {
         let mut needs_brackets = false;
         let mut symbol = atom.symbol.clone();
 
@@ -377,7 +377,7 @@ impl SMIFormat {
 // N->Co(<-N)(<-N)(<-N)
 // CCl.[O-]>C(Cl)Cl>CO.[Cl-]
 impl Codec for SMIFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame, CError> {
+    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
         self.residues.clear();
 
         let mut frame = Frame::new();
@@ -533,7 +533,7 @@ impl Codec for SMIFormat {
         Ok(frame)
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         if frame.is_empty() {
             writeln!(writer)?;
         }
@@ -700,7 +700,7 @@ impl Codec for SMIFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>, CError> {
+    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
         let pos: u64;
 
         let mut line = String::new();
@@ -718,7 +718,7 @@ impl Codec for SMIFormat {
         Ok(Some(pos))
     }
 
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<(), CError> {
+    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
         Ok(())
     }
 }
