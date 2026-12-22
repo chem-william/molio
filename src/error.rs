@@ -8,7 +8,7 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 #[non_exhaustive]
 pub enum CError {
-    #[error("Unsupported file format: `{0}`")]
+    #[error("unsupported file format: `{0}`")]
     UnsupportedFileFormat(String),
     #[error("{0}")]
     Io(#[from] std::io::Error),
@@ -24,11 +24,11 @@ pub enum CError {
     UnknownFormat(String),
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
-    #[error("Failed to parse float: {0}")]
+    #[error("failed to parse float: {0}")]
     ParseFloat(#[from] std::num::ParseFloatError),
-    #[error("Failed to parse integer: {0}")]
+    #[error("failed to parse integer: {0}")]
     ParseInt(#[from] std::num::ParseIntError),
-    #[error("Missing token")]
+    #[error("missing token")]
     MissingToken,
     #[error("{expected_record_type} record '{actual_record_type}': {reason}")]
     InvalidRecord {

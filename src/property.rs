@@ -331,7 +331,7 @@ impl ValueParser for BoolParser {
         match value.to_lowercase().as_str() {
             "t" | "true" => Ok(Property::Bool(true)),
             "f" | "false" => Ok(Property::Bool(false)),
-            _ => Err(CError::Generic(format!("Invalid boolean value: {value}"))),
+            _ => Err(CError::Generic(format!("invalid boolean value: {value}"))),
         }
     }
 }
@@ -341,7 +341,7 @@ impl ValueParser for DoubleParser {
         value
             .parse::<f64>()
             .map(Property::Double)
-            .map_err(|e| CError::Generic(format!("Failed to parse number: {e}")))
+            .map_err(|e| CError::Generic(format!("failed to parse number: {e}")))
     }
 }
 
@@ -356,13 +356,13 @@ impl ValueParser for Vector3DParser {
         }
         let x = parts[0]
             .parse::<f64>()
-            .map_err(|e| CError::Generic(format!("Failed to parse x component: {e}")))?;
+            .map_err(|e| CError::Generic(format!("failed to parse x component: {e}")))?;
         let y = parts[1]
             .parse::<f64>()
-            .map_err(|e| CError::Generic(format!("Failed to parse y component: {e}")))?;
+            .map_err(|e| CError::Generic(format!("failed to parse y component: {e}")))?;
         let z = parts[2]
             .parse::<f64>()
-            .map_err(|e| CError::Generic(format!("Failed to parse z component: {e}")))?;
+            .map_err(|e| CError::Generic(format!("failed to parse z component: {e}")))?;
         Ok(Property::Vector3D([x, y, z]))
     }
 }
@@ -378,7 +378,7 @@ impl ValueParser for Matrix3x3Parser {
         }
         let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
         nums.map(|n| Property::Matrix3x3(Matrix3::from_iterator(n)))
-            .map_err(|e| CError::Generic(format!("Failed to parse matrix components: {e}")))
+            .map_err(|e| CError::Generic(format!("failed to parse matrix components: {e}")))
     }
 }
 
@@ -387,7 +387,7 @@ impl ValueParser for VectorXDParser {
         let parts: Vec<&str> = value.split_whitespace().collect();
         let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
         nums.map(Property::VectorXD)
-            .map_err(|e| CError::Generic(format!("Failed to parse vector components: {e}")))
+            .map_err(|e| CError::Generic(format!("failed to parse vector components: {e}")))
     }
 }
 

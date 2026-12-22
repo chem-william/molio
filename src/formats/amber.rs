@@ -887,7 +887,7 @@ impl AMBERTrajFormat {
             }
             if coordinates.is_none() {
                 return Err(CError::Generic(
-                    "cell_lengths requires coordinates to be defined.".to_string(),
+                    "cell_lengths requires coordinates to be defined".to_string(),
                 ));
             }
         }

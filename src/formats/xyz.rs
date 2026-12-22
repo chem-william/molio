@@ -77,7 +77,7 @@ impl XYZFormat {
         const PREFIX: &str = "species:S:1:pos:R:3";
 
         let rest = line.strip_prefix(PREFIX).ok_or_else(|| {
-            CError::Generic("Invalid property list format: missing expected prefix".to_string())
+            CError::Generic("invalid property list format: missing expected prefix".to_string())
         })?;
         let rest = if rest.is_empty() {
             // there was just a default definition of which properties to expect.
@@ -86,7 +86,7 @@ impl XYZFormat {
         } else {
             rest.strip_prefix(':').ok_or_else(|| {
                 CError::Generic(
-                    "Invalid property list format: expected ':' before property definitions"
+                    "invalid property list format: expected ':' before property definitions"
                         .to_string(),
                 )
             })?
@@ -96,7 +96,7 @@ impl XYZFormat {
 
         if !fields.len().is_multiple_of(3) {
             return Err(CError::Generic(
-                "Invalid property list format: property definitions must be in groups of 3 (name:type:count)".to_string(),
+                "invalid property list format: property definitions must be in groups of 3 (name:type:count)".to_string(),
             ));
         }
 
@@ -109,17 +109,17 @@ impl XYZFormat {
                 "S" => PropertyKind::String,
                 "L" => PropertyKind::Bool,
                 unknown => {
-                    return Err(CError::Generic(format!("Unknown property type: {unknown}")));
+                    return Err(CError::Generic(format!("unknown property type: {unknown}")));
                 }
             };
 
             let count = chunk[2].parse::<usize>().map_err(|e| {
-                CError::Generic(format!("Invalid property count '{}': {e}", chunk[2]))
+                CError::Generic(format!("invalid property count '{}': {e}", chunk[2]))
             })?;
 
             if count == 0 {
                 return Err(CError::Generic(format!(
-                    "Invalid count of 0 for property '{name}'"
+                    "invalid count of 0 for property '{name}'"
                 )));
             }
 
@@ -661,7 +661,7 @@ mod tests {
         assert_read_at_fails!(0);
     }
     #[test]
-    #[should_panic(expected = "Failed to parse number")]
+    #[should_panic(expected = "failed to parse number")]
     fn read_bad_files1() {
         assert_read_at_fails!(1);
     }
@@ -671,7 +671,7 @@ mod tests {
         assert_read_at_fails!(2);
     }
     #[test]
-    #[should_panic(expected = "Failed to parse number")]
+    #[should_panic(expected = "failed to parse number")]
     fn read_bad_files3() {
         assert_read_at_fails!(3);
     }
@@ -681,7 +681,7 @@ mod tests {
         assert_read_at_fails!(4);
     }
     #[test]
-    #[should_panic(expected = "Failed to parse z component")]
+    #[should_panic(expected = "failed to parse z component")]
     fn read_bad_files5() {
         assert_read_at_fails!(5);
     }
@@ -691,7 +691,7 @@ mod tests {
         assert_read_at_fails!(6);
     }
     #[test]
-    #[should_panic(expected = "Invalid boolean value: ok")]
+    #[should_panic(expected = "invalid boolean value: ok")]
     fn read_bad_files7() {
         assert_read_at_fails!(7);
     }
