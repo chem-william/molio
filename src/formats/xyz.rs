@@ -333,6 +333,18 @@ impl XYZFormat {
 
         // support for generic frame properties
         for item in sorted_properties {
+            // the comment is a single line, so not even quotes allow a line break
+            let line_breaks = ['\n', '\r'];
+            if item.0.contains(line_breaks)
+                || item.1.as_string().is_some_and(|s| s.contains(line_breaks))
+            {
+                warn!(
+                    "frame property '{}' contains a line break. it will not be saved",
+                    item.0.escape_debug()
+                );
+                continue;
+            }
+
             if XYZFormat::should_be_quoted(item.0) {
                 // quote the string
                 if !item.0.contains('\"') {
@@ -933,6 +945,31 @@ X 0.0 0.0 0.0
 "#;
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, expected);
+    }
+
+    #[test]
+    fn skip_frame_properties_with_line_breaks() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        for (key, value) in [("value", "a\nb"), ("k\ney", "x"), ("kept", "a b")] {
+            frame
+                .properties
+                .insert(key.to_string(), Property::String(value.to_string()));
+        }
+
+        let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read.properties.len(), 1);
+        assert_eq!(
+            read.properties.get("kept"),
+            Some(&Property::String("a b".to_string()))
+        );
     }
 
     #[test]
