@@ -5,7 +5,6 @@
 // See LICENSE at the project root for full text.
 //
 
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 
@@ -167,8 +166,8 @@ impl Codec for SDFFormat {
                 }
             } else {
                 // Continuation of a property value
-                writeln!(property_value).expect("write to string we control(?)");
-                write!(property_value, "{line}").expect("write to string we control(?)");
+                property_value.push('\n');
+                property_value.push_str(line.trim_end_matches(['\r', '\n']));
             }
 
             line.clear();
@@ -487,6 +486,13 @@ mod tests {
 
         let prop2 = frame.properties.get("PUBCHEM_MOLECULAR_FORMULA").unwrap();
         assert_eq!(prop2.expect_string(), "C9H8O4");
+
+        // a value with several lines
+        let prop3 = frame.properties.get("PUBCHEM_BONDANNOTATIONS").unwrap();
+        assert_eq!(
+            prop3.expect_string(),
+            "5  6  8\n5  7  8\n6  8  8\n7  9  8\n8  10  8\n9  10  8"
+        );
     }
 
     #[test]
@@ -517,6 +523,7 @@ mod tests {
             reread.properties.get("name").unwrap().expect_string(),
             "2244"
         );
+        assert_eq!(reread.properties, frame.properties);
     }
 
     #[test]
