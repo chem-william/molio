@@ -25,6 +25,8 @@ type PropertiesList = BTreeMap<String, PropertyKind>;
 impl XYZFormat {
     /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
     ///
+    /// The nine numbers are the cell vectors a, b and c, one after the other.
+    ///
     /// # Panics
     ///
     /// Panics if the lattice has fewer than nine numbers, or if they do not
@@ -35,7 +37,7 @@ impl XYZFormat {
     }
 
     fn try_parse_unitcell(lattice: &str) -> Result<UnitCell> {
-        let mut matrix = Matrix3::zeros();
+        let mut matrix = [0.0; 9];
         let mut values = lattice.split_whitespace();
         for entry in &mut matrix {
             let value = values.next().ok_or_else(|| {
@@ -46,7 +48,7 @@ impl XYZFormat {
                 .map_err(|e| Error::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
         }
 
-        UnitCell::new_from_matrix(matrix)
+        UnitCell::new_from_matrix(Matrix3::from_row_slice(&matrix))
     }
 
     fn read_atomic_properties(
@@ -544,10 +546,10 @@ mod tests {
         // Reading the unit cell
         let mut matrix = Matrix3::zeros();
         matrix[(0, 0)] = 8.431_160_35;
-        matrix[(0, 1)] = 0.158_219_155_128;
+        matrix[(1, 0)] = 0.158_219_155_128;
         matrix[(1, 1)] = 14.504_243_186_3;
-        matrix[(0, 2)] = 1.169_806_636_24;
-        matrix[(1, 2)] = 4.468_514_985_5;
+        matrix[(2, 0)] = 1.169_806_636_24;
+        matrix[(2, 1)] = 4.468_514_985_5;
         matrix[(2, 2)] = 14.910_009_640_5;
         assert_eq!(
             *frame.unit_cell(),
@@ -945,6 +947,10 @@ X 0.0 0.0 0.0
 "#;
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, expected);
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        assert_eq!(read.unit_cell(), frame.unit_cell());
     }
 
     #[test]
