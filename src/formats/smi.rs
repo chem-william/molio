@@ -12,7 +12,6 @@ use crate::topology::Topology;
 use crate::{error::Result, format::Codec, frame::Frame};
 use log::warn;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fmt;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 use yowl::feature::BondKind;
@@ -20,26 +19,6 @@ use yowl::feature::{AtomKind, Symbol};
 use yowl::graph::Builder;
 use yowl::read::Trace;
 use yowl::read::read;
-
-impl fmt::Display for BondOrder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = match self {
-            BondOrder::Unknown => "~",
-            BondOrder::Double => "=",
-            BondOrder::Triple => "#",
-            BondOrder::Quadruple => "$",
-            BondOrder::Down => "\\",
-            BondOrder::Up => "/",
-            BondOrder::Single
-            | BondOrder::DativeR
-            | BondOrder::DativeL
-            | BondOrder::Amide
-            | BondOrder::Quintuplet => "",
-            BondOrder::Aromatic => ":",
-        };
-        write!(f, "{s}")
-    }
-}
 
 /// Currently, we're not handling '`CurlySMILES`'
 #[derive(Default)]

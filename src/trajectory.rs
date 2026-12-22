@@ -294,16 +294,16 @@ impl Drop for TrajectoryWriter {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "xyz"))]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     const TEST_XYZ_PATH: &str = "./src/tests-data/xyz/extended.xyz";
 
-    fn count_end_records(path: &Path) -> usize {
-        fs::read_to_string(path)
+    #[cfg(feature = "pdb")]
+    fn count_end_records(path: &std::path::Path) -> usize {
+        std::fs::read_to_string(path)
             .unwrap()
             .lines()
             .filter(|line| line.trim_end() == "END")
@@ -411,6 +411,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdb")]
     fn test_finish_finalizes_once() {
         let tmpfile = tempfile::Builder::new().suffix(".pdb").tempfile().unwrap();
         let mut writer = Trajectory::create(tmpfile.path()).unwrap();
@@ -424,6 +425,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdb")]
     fn test_drop_finalizes() {
         let tmpfile = tempfile::Builder::new().suffix(".pdb").tempfile().unwrap();
         let mut writer = Trajectory::create(tmpfile.path()).unwrap();

@@ -8,15 +8,21 @@
 
 Currently supports
 
-| Format              | Extension |
-| ------              | --------- |
-| (Extended) XYZ      | .xyz      |
-| PDB                 | .pdb      |
-| SDF                 | .sdf      |
-| SMILES              | .smi      |
-| AMBER Trajectories  | .nc       |
-| AMBER Traj          | .ncrst    |
-| TNG (read-only)     | .tng      |
+| Format              | Extension | Feature         |
+| ------              | --------- | -------         |
+| (Extended) XYZ      | .xyz      | `xyz` (default) |
+| PDB                 | .pdb      | `pdb`           |
+| SDF                 | .sdf      | `sdf`           |
+| SMILES              | .smi      | `smi`           |
+| AMBER Trajectories  | .nc       | `amber`         |
+| AMBER Traj          | .ncrst    | `amber`         |
+| TNG (read-only)     | .tng      | `tng`           |
+
+Each format is behind a cargo feature, so you only compile the formats you need. Only `xyz` is enabled by default. For example, to add support for PDB and SDF files:
+
+```sh
+cargo add molio --features pdb,sdf
+```
 
 This project is heavily inspired by [`chemfiles`](https://github.com/chemfiles/chemfiles/), a modern C++ library with the same purpose.
 
@@ -55,7 +61,7 @@ use molio::{Atom, Frame, Trajectory};
 
 fn main() -> molio::Result<()> {
     // Create a trajectory file for writing
-    let path = Path::new("output.pdb");
+    let path = Path::new("output.xyz");
     let mut writer = Trajectory::create(path)?;
 
     // Populate Frame with a single C atom with position [1.0, 2.0, 3.0]

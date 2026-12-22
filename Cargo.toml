@@ -19,11 +19,11 @@ rust-version = "1.91.1"
 [dependencies]
 thiserror = "2.0.21"
 nalgebra = "0.35.0"
-phf = { version = "0.14.0", features = ["macros"]}
+phf = { version = "0.14.0", features = ["macros"], optional = true }
 log = "0.4.35"
-yowl = "0.4.0"
-netcdf3 = "0.6.1"
-tng-rs = "0.4.0"
+yowl = { version = "0.4.0", optional = true }
+netcdf3 = { version = "0.6.1", optional = true }
+tng-rs = { version = "0.4.0", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8.2", features = ["html_reports"]}
@@ -31,25 +31,42 @@ assert_approx_eq = "1.1.0"
 tempfile = "3.27.0"
 
 
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["xyz"]
+xyz = []
+pdb = ["dep:phf"]
+sdf = []
+smi = ["dep:yowl"]
+amber = ["dep:netcdf3"]
+tng = ["dep:tng-rs"]
+
 [[bench]]
 name = "tng"
 harness = false
+required-features = ["tng"]
 
 [[bench]]
 name = "sdf"
 harness = false
+required-features = ["sdf"]
 
 [[bench]]
 name = "xyz"
 harness = false
+required-features = ["xyz"]
 
 [[bench]]
 name = "pdb"
 harness = false
+required-features = ["pdb"]
 
 [[bench]]
 name = "amber"
 harness = false
+required-features = ["amber"]
 
 [profile.release]
 opt-level = 3

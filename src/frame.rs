@@ -189,6 +189,7 @@ impl Frame {
         self.topology.remove_bond(i, j)
     }
 
+    #[cfg(any(test, feature = "amber", feature = "tng"))]
     pub(crate) fn add_velocities(&mut self) {
         if self.velocities.is_none() {
             self.velocities = Some(vec![[0.0; 3]; self.len()]);

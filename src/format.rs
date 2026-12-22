@@ -4,12 +4,32 @@
 //
 // See LICENSE at the project root for full text.
 
+// Some of the shared code is only used by some of the formats, and the enum sizes
+// depend on which formats are enabled. Builds with all features still get these lints.
+#![cfg_attr(
+    not(all(
+        feature = "xyz",
+        feature = "pdb",
+        feature = "sdf",
+        feature = "smi",
+        feature = "amber",
+        feature = "tng"
+    )),
+    allow(dead_code, unused_variables, clippy::large_enum_variant)
+)]
+
 use crate::error::{Error, Result};
+#[cfg(feature = "amber")]
 use crate::formats::amber::{AMBERTrajFormat, Convention, FileMode};
+#[cfg(feature = "pdb")]
 use crate::formats::pdb::PDBFormat;
+#[cfg(feature = "sdf")]
 use crate::formats::sdf::SDFFormat;
+#[cfg(feature = "smi")]
 use crate::formats::smi::SMIFormat;
+#[cfg(feature = "tng")]
 use crate::formats::tng::TNGFormat;
+#[cfg(feature = "xyz")]
 use crate::formats::xyz::XYZFormat;
 use crate::frame::Frame;
 use std::fs::File;
@@ -23,18 +43,25 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum FormatKind {
     /// XYZ file format.
+    #[cfg(feature = "xyz")]
     XYZ,
     /// PDB file format.
+    #[cfg(feature = "pdb")]
     PDB,
     /// SMILES file format.
+    #[cfg(feature = "smi")]
     SMI,
     /// SDF file format.
+    #[cfg(feature = "sdf")]
     SDF,
     /// AMBER `NetCDF` binary format.
+    #[cfg(feature = "amber")]
     AMBER,
     /// AMBER `NetCDF` restart format.
+    #[cfg(feature = "amber")]
     AMBERRestart,
     /// Trajectory Next Generation binary format.
+    #[cfg(feature = "tng")]
     TNG,
     /// Automatically detect format from file extension.
     Guess,
@@ -53,21 +80,29 @@ impl FormatKind {
             .ok_or_else(|| Error::UnknownFormat(path.display().to_string()))?;
 
         match ext.to_ascii_lowercase().as_str() {
+            #[cfg(feature = "xyz")]
             "xyz" => Ok(Self::XYZ),
+            #[cfg(feature = "pdb")]
             "pdb" => Ok(Self::PDB),
+            #[cfg(feature = "smi")]
             "smi" => Ok(Self::SMI),
+            #[cfg(feature = "sdf")]
             "sdf" => Ok(Self::SDF),
+            #[cfg(feature = "amber")]
             "ncrst" => Ok(Self::AMBERRestart),
+            #[cfg(feature = "amber")]
             "nc" => Ok(Self::AMBER),
+            #[cfg(feature = "tng")]
             "tng" => Ok(Self::TNG),
             _ => Err(Error::UnknownFormat(ext.to_string())),
         }
     }
 
     pub(crate) fn resolve(self, path: &Path) -> Result<Self> {
-        match self {
-            Self::Guess => Self::from_path(path),
-            kind => Ok(kind),
+        if self == Self::Guess {
+            Self::from_path(path)
+        } else {
+            Ok(self)
         }
     }
 }
@@ -181,12 +216,28 @@ impl<C: Codec> TextWriter<C> {
 macro_rules! format_dispatch {
     ($self:expr, $method:ident $(, $arg:expr)*) => {
         match $self {
+            #[cfg(feature = "xyz")]
             Self::Xyz(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "pdb")]
             Self::Pdb(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "smi")]
             Self::Smi(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "sdf")]
             Self::Sdf(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "amber")]
             Self::Amber(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "tng")]
             Self::Tng(inner) => inner.$method($($arg),*),
+            // References to empty enums still need an arm.
+            #[cfg(not(any(
+                feature = "xyz",
+                feature = "pdb",
+                feature = "sdf",
+                feature = "smi",
+                feature = "amber",
+                feature = "tng"
+            )))]
+            _ => unreachable!("no formats are enabled"),
         }
     };
 }
@@ -194,31 +245,44 @@ macro_rules! format_dispatch {
 /// Format reader — one variant per supported format.
 /// Text formats are wrapped in [`TextReader`], binary formats appear directly.
 pub(crate) enum FormatReader {
+    #[cfg(feature = "xyz")]
     Xyz(TextReader<XYZFormat>),
+    #[cfg(feature = "pdb")]
     Pdb(TextReader<PDBFormat>),
+    #[cfg(feature = "smi")]
     Smi(TextReader<SMIFormat>),
+    #[cfg(feature = "sdf")]
     Sdf(TextReader<SDFFormat>),
+    #[cfg(feature = "amber")]
     Amber(AMBERTrajFormat),
+    #[cfg(feature = "tng")]
     Tng(TNGFormat),
 }
 
 impl FormatReader {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
+            #[cfg(feature = "xyz")]
             FormatKind::XYZ => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
+            #[cfg(feature = "pdb")]
             FormatKind::PDB => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
+            #[cfg(feature = "smi")]
             FormatKind::SMI => Ok(Self::Smi(TextReader::open(path, SMIFormat::default())?)),
+            #[cfg(feature = "sdf")]
             FormatKind::SDF => Ok(Self::Sdf(TextReader::open(path, SDFFormat)?)),
+            #[cfg(feature = "amber")]
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Read,
                 Convention::Amber,
             )?)),
+            #[cfg(feature = "amber")]
             FormatKind::AMBERRestart => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Read,
                 Convention::Restart,
             )?)),
+            #[cfg(feature = "tng")]
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::open(path)?)),
             FormatKind::Guess => {
                 unreachable!("Guess should be resolved before reaching FormatReader")
@@ -242,11 +306,17 @@ impl FormatReader {
 /// Format writer — one variant per supported format.
 /// Text formats are wrapped in [`TextWriter`], binary formats appear directly.
 pub(crate) enum FormatWriter {
+    #[cfg(feature = "xyz")]
     Xyz(TextWriter<XYZFormat>),
+    #[cfg(feature = "pdb")]
     Pdb(TextWriter<PDBFormat>),
+    #[cfg(feature = "smi")]
     Smi(TextWriter<SMIFormat>),
+    #[cfg(feature = "sdf")]
     Sdf(TextWriter<SDFFormat>),
+    #[cfg(feature = "amber")]
     Amber(AMBERTrajFormat),
+    #[cfg(feature = "tng")]
     Tng(TNGFormat),
 }
 
@@ -257,12 +327,19 @@ fn unsupported(kind: FormatKind, operation: &str) -> Error {
 impl FormatWriter {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
-            FormatKind::XYZ
-            | FormatKind::PDB
-            | FormatKind::SMI
-            | FormatKind::SDF
-            | FormatKind::AMBERRestart
-            | FormatKind::TNG => Err(unsupported(kind, "append")),
+            #[cfg(feature = "xyz")]
+            FormatKind::XYZ => Err(unsupported(kind, "append")),
+            #[cfg(feature = "pdb")]
+            FormatKind::PDB => Err(unsupported(kind, "append")),
+            #[cfg(feature = "smi")]
+            FormatKind::SMI => Err(unsupported(kind, "append")),
+            #[cfg(feature = "sdf")]
+            FormatKind::SDF => Err(unsupported(kind, "append")),
+            #[cfg(feature = "amber")]
+            FormatKind::AMBERRestart => Err(unsupported(kind, "append")),
+            #[cfg(feature = "tng")]
+            FormatKind::TNG => Err(unsupported(kind, "append")),
+            #[cfg(feature = "amber")]
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Append,
@@ -275,12 +352,19 @@ impl FormatWriter {
     }
     pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
+            #[cfg(feature = "xyz")]
             FormatKind::XYZ => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
+            #[cfg(feature = "pdb")]
             FormatKind::PDB => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
+            #[cfg(feature = "smi")]
             FormatKind::SMI => Ok(Self::Smi(TextWriter::create(path, SMIFormat::default())?)),
+            #[cfg(feature = "sdf")]
             FormatKind::SDF => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),
+            #[cfg(feature = "amber")]
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::create(path)?)),
+            #[cfg(feature = "amber")]
             FormatKind::AMBERRestart => Err(unsupported(kind, "create")),
+            #[cfg(feature = "tng")]
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::create(path)?)),
             FormatKind::Guess => {
                 unreachable!("Guess should be resolved before reaching FormatWriter")
