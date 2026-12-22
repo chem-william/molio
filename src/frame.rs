@@ -121,11 +121,16 @@ impl Frame {
         self.velocities.as_deref_mut()
     }
 
+    /// Adds an atom at the given position.
+    ///
+    /// If this frame has velocities, the velocity of the new atom is set to zero.
     pub fn add_atom(&mut self, atom: Atom, position: [f64; 3]) {
-        self.topology.add_atom(atom);
-        self.positions.push(position);
+        self.add_atom_with_velocity(atom, position, [0.0; 3]);
     }
 
+    /// Adds an atom at the given position, with the given velocity.
+    ///
+    /// The velocity is ignored if this frame has no velocities.
     pub fn add_atom_with_velocity(&mut self, atom: Atom, position: [f64; 3], velocity: [f64; 3]) {
         self.topology.add_atom(atom);
         self.positions.push(position);
@@ -328,6 +333,22 @@ mod tests {
         assert_eq!(clone.atoms(), frame.atoms());
         assert_eq!(clone.unit_cell(), frame.unit_cell());
         assert_eq!(clone.properties, frame.properties);
+    }
+
+    #[test]
+    fn test_add_atom_velocities() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        assert!(frame.velocities().is_none());
+
+        frame.add_velocities();
+        frame.add_atom_with_velocity(Atom::new("H"), [0.0; 3], [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("O"), [0.0; 3]);
+        assert_eq!(frame.len(), 3);
+        assert_eq!(
+            frame.velocities().unwrap(),
+            [[0.0; 3], [1.0, 2.0, 3.0], [0.0; 3]]
+        );
     }
 
     #[test]
