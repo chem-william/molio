@@ -1,10 +1,14 @@
+#[cfg(feature = "amber")]
 pub mod amber;
 #[cfg(feature = "pdb")]
 pub mod pdb;
 #[cfg(feature = "pdb")]
 pub mod pdb_connectivity;
+#[cfg(feature = "sdf")]
 pub mod sdf;
+#[cfg(feature = "smi")]
 pub mod smi;
+#[cfg(feature = "tng")]
 pub mod tng;
 #[cfg(feature = "xyz")]
 pub mod xyz;

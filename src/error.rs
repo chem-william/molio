@@ -35,14 +35,18 @@ pub enum Error {
         actual_record_type: String,
         reason: String,
     },
+    #[cfg(feature = "amber")]
     #[error("netcdf read error: {0}")]
     NetcdfRead(#[from] netcdf3::ReadError),
+    #[cfg(feature = "amber")]
     #[error("invalid netcdf data set: {0}")]
     NetcdfDataSet(#[from] netcdf3::error::InvalidDataSet),
+    #[cfg(feature = "amber")]
     #[error("netcdf write error: {0:?}")]
     NetcdfWrite(netcdf3::WriteError),
 }
 
+#[cfg(feature = "amber")]
 impl From<netcdf3::WriteError> for Error {
     fn from(err: netcdf3::WriteError) -> Self {
         Self::NetcdfWrite(err)

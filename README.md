@@ -8,20 +8,20 @@
 
 Currently supports
 
-| Format              | Extension |
-| ------              | --------- |
-| (Extended) XYZ      | .xyz      |
-| PDB                 | .pdb      |
-| SDF                 | .sdf      |
-| SMILES              | .smi      |
-| AMBER Trajectories  | .nc       |
-| AMBER Traj          | .ncrst    |
-| TNG (read-only)     | .tng      |
+| Format              | Extension | Feature         |
+| ------              | --------- | -------         |
+| (Extended) XYZ      | .xyz      | `xyz` (default) |
+| PDB                 | .pdb      | `pdb`           |
+| SDF                 | .sdf      | `sdf`           |
+| SMILES              | .smi      | `smi`           |
+| AMBER Trajectories  | .nc       | `amber`         |
+| AMBER Traj          | .ncrst    | `amber`         |
+| TNG (read-only)     | .tng      | `tng`           |
 
-XYZ and PDB support are behind the `xyz` and `pdb` cargo features. Only `xyz` is enabled by default; to read and write PDB files, enable `pdb`:
+Each format is behind a cargo feature, so you only compile the formats you need. Only `xyz` is enabled by default. For example, to add support for PDB and SDF files:
 
 ```sh
-cargo add molio --features pdb
+cargo add molio --features pdb,sdf
 ```
 
 This project is heavily inspired by [`chemfiles`](https://github.com/chemfiles/chemfiles/), a modern C++ library with the same purpose.
