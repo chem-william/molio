@@ -306,11 +306,11 @@ impl XYZFormat {
         }
 
         // support for lattice
-        if frame.unit_cell.shape != unit_cell::CellShape::Infinite {
+        if frame.unit_cell.shape() != unit_cell::CellShape::Infinite {
             // set small elements to 0
             let m = frame
                 .unit_cell
-                .matrix
+                .matrix()
                 .map(|m| if m.abs() < 1e-12 { 0.0 } else { m });
             write!(
                 result,

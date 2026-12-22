@@ -213,11 +213,14 @@ mod matrix {
     }
 }
 
-#[derive(Clone, Debug)]
+/// The unit cell of a system.
+///
+/// [`shape`](Self::shape) is computed from [`matrix`](Self::matrix) when
+/// `UnitCell` is created, so the cell is immutable.
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnitCell {
-    pub matrix: Matrix3<f64>,
-    pub shape: CellShape,
-    pub matrix_inv_transposed: Option<Matrix3<f64>>,
+    matrix: Matrix3<f64>,
+    shape: CellShape,
 }
 
 /// The default unit cell is the infinite cell from [`UnitCell::new`].
@@ -227,12 +230,7 @@ impl Default for UnitCell {
     }
 }
 
-impl PartialEq for UnitCell {
-    fn eq(&self, other: &Self) -> bool {
-        self.shape == other.shape && self.matrix == other.matrix
-    }
-}
-
+// The constructors reject NaN, so every matrix is equal to itself.
 impl Eq for UnitCell {}
 
 impl UnitCell {
@@ -306,13 +304,22 @@ impl UnitCell {
             CellShape::Triclinic
         };
 
-        let matrix_inv_transposed = matrix.try_inverse().map(|m| m.transpose());
+        Ok(UnitCell { matrix, shape })
+    }
 
-        Ok(UnitCell {
-            matrix,
-            shape,
-            matrix_inv_transposed,
-        })
+    /// The cell matrix. Its rows are the cell vectors a, b and c.
+    ///
+    /// The matrix of an infinite cell is all zeros.
+    #[must_use]
+    pub fn matrix(&self) -> Matrix3<f64> {
+        self.matrix
+    }
+
+    /// The shape of the cell, computed from its [matrix](Self::matrix) on
+    /// construction.
+    #[must_use]
+    pub fn shape(&self) -> CellShape {
+        self.shape
     }
 
     #[must_use]
@@ -341,29 +348,28 @@ impl UnitCell {
 mod tests {
     use super::*;
     use assert_approx_eq::assert_approx_eq;
-    use nalgebra::Matrix3;
+    use nalgebra::{Matrix3, RowVector3};
 
     #[test]
     fn test_unit_cell_new() {
         let cell = UnitCell::new();
-        assert_eq!(cell.matrix, Matrix3::zeros());
-        assert_eq!(cell.shape, CellShape::Infinite);
-        assert!(cell.matrix_inv_transposed.is_none());
+        assert_eq!(cell.matrix(), Matrix3::zeros());
+        assert_eq!(cell.shape(), CellShape::Infinite);
     }
 
     #[test]
     fn test_unit_cell_default_is_new() {
-        assert_eq!(UnitCell::default().shape, CellShape::Infinite);
+        assert_eq!(UnitCell::default().shape(), CellShape::Infinite);
     }
 
     #[test]
     fn test_unit_cell_from_lengths() {
         let lengths = [10.0, 20.0, 30.0];
         let cell = UnitCell::new_from_lengths(lengths.into());
-        assert_approx_eq!(cell.matrix[(0, 0)], 10.0);
-        assert_approx_eq!(cell.matrix[(1, 1)], 20.0);
-        assert_approx_eq!(cell.matrix[(2, 2)], 30.0);
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_approx_eq!(cell.matrix()[(0, 0)], 10.0);
+        assert_approx_eq!(cell.matrix()[(1, 1)], 20.0);
+        assert_approx_eq!(cell.matrix()[(2, 2)], 30.0);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
     }
 
     #[test]
@@ -371,10 +377,10 @@ mod tests {
         let lengths = [10.0, 20.0, 30.0];
         let angles = [90.0, 90.0, 90.0];
         let cell = UnitCell::new_from_lengths_angles(lengths.into(), angles.into()).unwrap();
-        assert_approx_eq!(cell.matrix[(0, 0)], 10.0);
-        assert_approx_eq!(cell.matrix[(1, 1)], 20.0);
-        assert_approx_eq!(cell.matrix[(2, 2)], 30.0);
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_approx_eq!(cell.matrix()[(0, 0)], 10.0);
+        assert_approx_eq!(cell.matrix()[(1, 1)], 20.0);
+        assert_approx_eq!(cell.matrix()[(2, 2)], 30.0);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
     }
 
     #[test]
@@ -384,8 +390,8 @@ mod tests {
         matrix[(1, 1)] = 20.0;
         matrix[(2, 2)] = 30.0;
         let cell = UnitCell::new_from_matrix(matrix).unwrap();
-        assert_eq!(cell.matrix, matrix);
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_eq!(cell.matrix(), matrix);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
     }
 
     #[test]
@@ -420,10 +426,6 @@ mod tests {
             )
             .unwrap()
         );
-
-        let mut triclinic = UnitCell::new_from_lengths([10.0, 10.0, 10.0].into());
-        triclinic.shape = CellShape::Triclinic;
-        assert_ne!(cell, triclinic);
     }
 
     #[test]
@@ -582,14 +584,12 @@ mod tests {
             [73.316_992_12, 85.702_005_82, 89.375_015_29].into(),
         )
         .unwrap();
-        let mut true_cell = UnitCell::new();
-        true_cell.matrix[(0, 0)] = 8.431_160_35;
-        true_cell.matrix[(1, 0)] = 0.158_219_155_128;
-        true_cell.matrix[(1, 1)] = 14.504_243_186_3;
-        true_cell.matrix[(2, 0)] = 1.169_806_636_24;
-        true_cell.matrix[(2, 1)] = 4.468_514_985_5;
-        true_cell.matrix[(2, 2)] = 14.910_009_640_5;
-        let diff = expected.matrix - true_cell.matrix;
+        let true_matrix = Matrix3::from_rows(&[
+            RowVector3::new(8.431_160_35, 0.0, 0.0),
+            RowVector3::new(0.158_219_155_128, 14.504_243_186_3, 0.0),
+            RowVector3::new(1.169_806_636_24, 4.468_514_985_5, 14.910_009_640_5),
+        ]);
+        let diff = expected.matrix() - true_matrix;
         assert!((diff).iter().all(|&x| x.abs() < 1e-6), "diff: {diff}");
     }
 }

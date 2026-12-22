@@ -1356,7 +1356,7 @@ mod tests {
         assert_approx_eq!(positions[296][2], 12.961, 1e-3);
 
         let cell = frame.unit_cell;
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 15.0);
         assert_approx_eq!(cell.lengths()[1], 15.0);
         assert_approx_eq!(cell.lengths()[2], 15.0);

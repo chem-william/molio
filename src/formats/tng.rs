@@ -387,7 +387,7 @@ mod tests {
         assert_approx_eq!(positions[11][2], 340.0, 1e-5);
 
         let cell = frame.cell();
-        assert_eq!(cell.shape, CellShape::Infinite);
+        assert_eq!(cell.shape(), CellShape::Infinite);
 
         // Skip a frame
         let _ = trajectory.read().unwrap().unwrap();
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(frame.len(), 29700);
 
         let cell = frame.cell();
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 15.0);
         assert_approx_eq!(cell.lengths()[1], 15.0);
         assert_approx_eq!(cell.lengths()[2], 15.0);
@@ -425,7 +425,7 @@ mod tests {
         assert_eq!(frame.len(), 14520);
 
         let cell = frame.cell();
-        assert_eq!(cell.shape, CellShape::Triclinic);
+        assert_eq!(cell.shape(), CellShape::Triclinic);
 
         assert_approx_eq!(cell.lengths()[0], 78.8, 1e-5);
         assert_approx_eq!(cell.lengths()[1], 79.3, 1e-5);
@@ -460,7 +460,7 @@ mod tests {
         );
 
         let cell = frame.cell();
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 73.39250);
         assert_approx_eq!(cell.lengths()[1], 73.39250);
         assert_approx_eq!(cell.lengths()[2], 73.39250);
@@ -492,7 +492,7 @@ mod tests {
         );
 
         let cell = frame.cell();
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 73.39250);
         assert_approx_eq!(cell.lengths()[1], 73.39250);
         assert_approx_eq!(cell.lengths()[2], 73.39250);

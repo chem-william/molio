@@ -1934,7 +1934,7 @@ mod tests {
         assert_eq!(frame.properties.get("name"), None);
 
         let cell = frame.cell();
-        assert_eq!(cell.shape, CellShape::Orthorhombic);
+        assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 1.765 * 60.9682, 1e-4);
         assert_approx_eq!(cell.lengths()[1], 1.765 * 60.9682, 1e-4);
         assert_approx_eq!(cell.lengths()[2], 1.765 * 0.0, 1e-4);
