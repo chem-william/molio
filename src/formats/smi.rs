@@ -59,6 +59,7 @@ impl SMIFormat {
     }
 
     fn add_atom<'a>(&'a mut self, topology: &'a mut Topology, atom_name: &'a str) -> &'a mut Atom {
+        let new_atom_idx = topology.len();
         topology.add_atom(Atom::new(atom_name));
 
         if !self.first_atom {
@@ -71,12 +72,8 @@ impl SMIFormat {
         self.residues
             .last_mut()
             .expect("at least one residue")
-            .add_atom(topology.len() - 1);
-        let new_atom_idx = topology.len() - 1;
-        topology
-            .atoms
-            .get_mut(new_atom_idx)
-            .expect("we just added the atom")
+            .add_atom(new_atom_idx);
+        &mut topology[new_atom_idx]
     }
 
     // Helper to check if all atoms have been hit/processed.
@@ -367,10 +364,8 @@ impl Codec for SMIFormat {
         self.previous_atom = 0;
         self.first_atom = true;
         self.current_bond_order = BondOrder::Single;
-        self.residues.push(Residue {
-            name: format!("group {groupid}"),
-            ..Default::default()
-        });
+        self.residues
+            .push(Residue::new_from_name(format!("group {groupid}")));
 
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -404,7 +399,7 @@ impl Codec for SMIFormat {
             return Ok(Frame::new());
         };
 
-        topology.atoms.reserve(parsed_smiles.len());
+        topology.reserve(parsed_smiles.len());
         for (i, yowl_atom) in parsed_smiles.iter_mut().enumerate() {
             // we need to invert the configuration on each atom to match the SMILES
             // instead of how the graph was built.
@@ -420,10 +415,8 @@ impl Codec for SMIFormat {
                 if curr_range_start - prev_range_end > 1 {
                     let check_hole = &smiles[prev_range_end + 1..curr_range_start];
                     if check_hole == "." {
-                        self.residues.push(Residue {
-                            name: format!("group {groupid}"),
-                            ..Default::default()
-                        });
+                        self.residues
+                            .push(Residue::new_from_name(format!("group {groupid}")));
                     }
                 }
             }
@@ -873,8 +866,8 @@ mod tests {
         assert!((bonds[4][0] == 3 && bonds[4][1] == 5));
         assert!((bonds[5][0] == 4 && bonds[5][1] == 5));
         let topology = frame.topology();
-        assert_eq!(topology.residues.len(), 2);
-        assert!(topology.are_linked(&topology.residues[0], &topology.residues[1]));
+        assert_eq!(topology.residues().len(), 2);
+        assert!(topology.are_linked(&topology.residues()[0], &topology.residues()[1]));
 
         // C1CC11CC1
         let frame = trajectory.read().unwrap().unwrap();

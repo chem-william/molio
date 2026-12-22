@@ -378,11 +378,7 @@ impl PDBFormat {
             // Add atom to the first matching residue
             self.residues[val].1.add_atom(atom_id);
         } else {
-            let mut residue = Residue {
-                name: resname,
-                id: Some(resid),
-                ..Default::default()
-            };
+            let mut residue = Residue::new(resname, resid);
             residue.add_atom(atom_id);
 
             if insertion_code != ' ' {
@@ -502,7 +498,7 @@ impl PDBFormat {
 
         let unit_cell =
             UnitCell::new_from_lengths_angles([a, b, c].into(), [alpha, beta, gamma].into())?;
-        frame.unit_cell = unit_cell;
+        frame.set_unit_cell(unit_cell);
 
         if line.len() >= 55 {
             let space_group_slice = &line[55..line.len().min(65)];
@@ -707,7 +703,7 @@ impl PDBFormat {
         let mut previous_residue_id = 0;
         let mut previous_carboxylic_id = 0;
 
-        let residues = &frame.topology().residues;
+        let residues = frame.topology().residues();
 
         // Collect all the bonds we need to add first
         // We need at least `residues.len()` bonds to add + fudge factor
@@ -1106,8 +1102,8 @@ impl Codec for PDBFormat {
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         writeln!(writer, "MODEL {:>4}", self.models + 1)?;
 
-        let lengths = frame.unit_cell.lengths();
-        let angles = frame.unit_cell.angles();
+        let lengths = frame.unit_cell().lengths();
+        let angles = frame.unit_cell().angles();
 
         PDBFormat::check_values_size(lengths, 9, "cell lengths")?;
         PDBFormat::check_values_size(angles, 7, "cell angles")?;
@@ -1122,7 +1118,7 @@ impl Codec for PDBFormat {
         // Only use numbers bigger than the biggest residue id as "resSeq" for
         // atoms without associated residue.
         let mut max_resid = 0;
-        for residue in &frame.topology().residues {
+        for residue in frame.topology().residues() {
             if let Some(resid) = residue.id
                 && resid > max_resid
             {
@@ -1355,7 +1351,7 @@ mod tests {
         assert_approx_eq!(positions[296][1], 11.6148, 1e-3);
         assert_approx_eq!(positions[296][2], 12.961, 1e-3);
 
-        let cell = frame.unit_cell;
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 15.0);
         assert_approx_eq!(cell.lengths()[1], 15.0);
@@ -1565,7 +1561,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.topology().residues.len(), 99);
+        assert_eq!(frame.topology().residues().len(), 99);
         let opt_residue = frame.topology().residue_for_atom(1);
         assert!(opt_residue.is_some());
         let residue = opt_residue.unwrap();
@@ -1588,8 +1584,8 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
-        assert_eq!(frame.topology().residues.len(), 1);
-        let residue = frame.topology().residues[0].clone();
+        assert_eq!(frame.topology().residues().len(), 1);
+        let residue = &frame.topology().residues()[0];
         assert_eq!(residue.len(), frame.len());
         assert_eq!(residue.name, "LIG");
     }
@@ -1599,7 +1595,7 @@ mod tests {
         let path = Path::new("./src/tests-data/pdb/hemo.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
-        let residues = frame.topology().residues.clone();
+        let residues = frame.topology().residues();
 
         assert!(!residues[0].get("is_standard_pdb").unwrap().expect_bool());
 
@@ -1624,7 +1620,7 @@ mod tests {
 
         let topology = frame.topology();
         assert_eq!(
-            topology.residues[5]
+            topology.residues()[5]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
@@ -1669,35 +1665,35 @@ mod tests {
 
         // // Check secondary structure, no insertion code
         assert_eq!(
-            topology.residues[9]
+            topology.residues()[9]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed 3-10 helix"
         );
         assert_eq!(
-            topology.residues[10]
+            topology.residues()[10]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed 3-10 helix"
         );
         assert_eq!(
-            topology.residues[11]
+            topology.residues()[11]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed 3-10 helix"
         );
-        assert!(topology.residues[12].get("secondary_structure").is_none());
-        assert!(topology.residues[13].get("secondary_structure").is_none());
-        assert!(topology.residues[14].get("secondary_structure").is_none());
-        assert!(topology.residues[15].get("secondary_structure").is_none());
-        assert!(topology.residues[16].get("secondary_structure").is_none());
-        assert!(topology.residues[17].get("secondary_structure").is_none());
+        assert!(topology.residues()[12].get("secondary_structure").is_none());
+        assert!(topology.residues()[13].get("secondary_structure").is_none());
+        assert!(topology.residues()[14].get("secondary_structure").is_none());
+        assert!(topology.residues()[15].get("secondary_structure").is_none());
+        assert!(topology.residues()[16].get("secondary_structure").is_none());
+        assert!(topology.residues()[17].get("secondary_structure").is_none());
 
         // First residue in a long list of residues with the same secondary structure
-        let ins_check = topology.residues[18].clone();
+        let ins_check = &topology.residues()[18];
         assert_eq!(
             ins_check
                 .get("secondary_structure")
@@ -1713,73 +1709,73 @@ mod tests {
         assert_eq!(ins_check.get("chainid").unwrap().expect_string(), "L");
 
         assert_eq!(
-            topology.residues[19]
+            topology.residues()[19]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues[19]
+            topology.residues()[19]
                 .get("insertion_code")
                 .unwrap()
                 .expect_string(),
             "D"
         );
         assert_eq!(
-            topology.residues[20]
+            topology.residues()[20]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues[20]
+            topology.residues()[20]
                 .get("insertion_code")
                 .unwrap()
                 .expect_string(),
             "E"
         );
         assert_eq!(
-            topology.residues[21]
+            topology.residues()[21]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues[21]
+            topology.residues()[21]
                 .get("insertion_code")
                 .unwrap()
                 .expect_string(),
             "F"
         );
         assert_eq!(
-            topology.residues[22]
+            topology.residues()[22]
                 .get("secondary_structure")
                 .unwrap()
                 .expect_string(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues[22]
+            topology.residues()[22]
                 .get("insertion_code")
                 .unwrap()
                 .expect_string(),
             "G"
         );
 
-        assert!(topology.residues[23].get("secondary_structure").is_none());
+        assert!(topology.residues()[23].get("secondary_structure").is_none());
         assert_eq!(
-            topology.residues[23]
+            topology.residues()[23]
                 .get("insertion_code")
                 .unwrap()
                 .expect_string(),
             "H"
         );
-        assert_eq!(topology.residues[23].id.unwrap(), 14);
+        assert_eq!(topology.residues()[23].id.unwrap(), 14);
         assert_eq!(
-            topology.residues[23]
+            topology.residues()[23]
                 .get("chainid")
                 .unwrap()
                 .expect_string(),
@@ -1796,7 +1792,7 @@ mod tests {
 
         let residue_in_chain_h = |resid: i64| {
             topology
-                .residues
+                .residues()
                 .iter()
                 .find(|r| {
                     r.id == Some(resid)
@@ -1828,10 +1824,10 @@ mod tests {
 
         let topology = frame.topology();
 
-        assert!(!topology.are_linked(&topology.residues[2], &topology.residues[3]));
-        assert!(topology.are_linked(&topology.residues[3], &topology.residues[3]));
-        assert!(topology.are_linked(&topology.residues[3], &topology.residues[4]));
-        assert!(!topology.are_linked(&topology.residues[3], &topology.residues[5]));
+        assert!(!topology.are_linked(&topology.residues()[2], &topology.residues()[3]));
+        assert!(topology.are_linked(&topology.residues()[3], &topology.residues()[3]));
+        assert!(topology.are_linked(&topology.residues()[3], &topology.residues()[4]));
+        assert!(!topology.are_linked(&topology.residues()[3], &topology.residues()[5]));
         assert_eq!(topology.bonds().len(), 482);
     }
 
@@ -1843,8 +1839,8 @@ mod tests {
 
         let topology = frame.topology();
 
-        assert!(topology.are_linked(&topology.residues[3], &topology.residues[4]));
-        assert!(!topology.are_linked(&topology.residues[3], &topology.residues[5]));
+        assert!(topology.are_linked(&topology.residues()[3], &topology.residues()[4]));
+        assert!(!topology.are_linked(&topology.residues()[3], &topology.residues()[5]));
         assert_eq!(topology.bonds().len(), 815);
     }
 
@@ -1894,25 +1890,34 @@ mod tests {
 
         let topology = frame.topology();
 
-        assert_eq!(topology.residues.len(), 3);
-        assert_eq!(topology.residues[0].name, "ALA");
-        assert_eq!(topology.residues[0].id.unwrap(), 1);
+        assert_eq!(topology.residues().len(), 3);
+        assert_eq!(topology.residues()[0].name, "ALA");
+        assert_eq!(topology.residues()[0].id.unwrap(), 1);
         assert_eq!(
-            topology.residues[0].get("segname").unwrap().expect_string(),
+            topology.residues()[0]
+                .get("segname")
+                .unwrap()
+                .expect_string(),
             "PROT"
         );
 
-        assert_eq!(topology.residues[1].name, "GLY");
-        assert_eq!(topology.residues[1].id.unwrap(), 1);
+        assert_eq!(topology.residues()[1].name, "GLY");
+        assert_eq!(topology.residues()[1].id.unwrap(), 1);
         assert_eq!(
-            topology.residues[1].get("segname").unwrap().expect_string(),
+            topology.residues()[1]
+                .get("segname")
+                .unwrap()
+                .expect_string(),
             "PROT"
         );
 
-        assert_eq!(topology.residues[2].name, "GLY");
-        assert_eq!(topology.residues[2].id.unwrap(), 2);
+        assert_eq!(topology.residues()[2].name, "GLY");
+        assert_eq!(topology.residues()[2].id.unwrap(), 2);
         assert_eq!(
-            topology.residues[2].get("segname").unwrap().expect_string(),
+            topology.residues()[2]
+                .get("segname")
+                .unwrap()
+                .expect_string(),
             "PROT"
         );
     }
@@ -2002,10 +2007,10 @@ mod tests {
         assert_eq!(frame.len(), 4);
 
         let topology = frame.topology();
-        assert_eq!(topology.residues.len(), 2);
+        assert_eq!(topology.residues().len(), 2);
         assert!(
             topology
-                .residues
+                .residues()
                 .iter()
                 .all(|r| r.get("secondary_structure").is_none())
         );
@@ -2020,11 +2025,11 @@ mod tests {
 
         // malformed records covering residues 1-2 are skipped
         let topology = frame.topology();
-        assert!(topology.residues[0].get("secondary_structure").is_none());
-        assert!(topology.residues[1].get("secondary_structure").is_none());
+        assert!(topology.residues()[0].get("secondary_structure").is_none());
+        assert!(topology.residues()[1].get("secondary_structure").is_none());
 
         // the valid record after them is still used
-        for residue in &topology.residues[2..4] {
+        for residue in &topology.residues()[2..4] {
             assert_eq!(
                 residue.get("secondary_structure").unwrap().expect_string(),
                 "right-handed alpha helix"
@@ -2302,7 +2307,7 @@ END
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
-        frame.unit_cell = UnitCell::new_from_lengths([22.0, 22.0, 22.0].into());
+        frame.set_unit_cell(UnitCell::new_from_lengths([22.0, 22.0, 22.0].into()));
         let atom = Atom::new("A");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -2397,13 +2402,13 @@ END
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
-        frame.unit_cell = UnitCell::new_from_lengths([1_234_567_890.0; 3].into());
+        frame.set_unit_cell(UnitCell::new_from_lengths([1_234_567_890.0; 3].into()));
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in cell lengths is too big for representation in PDB format"
         );
 
-        frame.unit_cell = UnitCell::new_from_lengths([12.0; 3].into());
+        frame.set_unit_cell(UnitCell::new_from_lengths([12.0; 3].into()));
         frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),

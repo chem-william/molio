@@ -185,7 +185,7 @@ impl XYZFormat {
         }
 
         if let Some(lattice) = properties.get("Lattice") {
-            frame.unit_cell = XYZFormat::try_parse_unitcell(lattice)?;
+            frame.set_unit_cell(XYZFormat::try_parse_unitcell(lattice)?);
         }
 
         if let Some(prop_string) = properties.get("Properties") {
@@ -306,10 +306,10 @@ impl XYZFormat {
         }
 
         // support for lattice
-        if frame.unit_cell.shape() != unit_cell::CellShape::Infinite {
+        if frame.unit_cell().shape() != unit_cell::CellShape::Infinite {
             // set small elements to 0
             let m = frame
-                .unit_cell
+                .unit_cell()
                 .matrix()
                 .map(|m| if m.abs() < 1e-12 { 0.0 } else { m });
             write!(
@@ -537,7 +537,10 @@ mod tests {
         matrix[(0, 2)] = 1.169_806_636_24;
         matrix[(1, 2)] = 4.468_514_985_5;
         matrix[(2, 2)] = 14.910_009_640_5;
-        assert_eq!(frame.unit_cell, UnitCell::new_from_matrix(matrix).unwrap());
+        assert_eq!(
+            *frame.unit_cell(),
+            UnitCell::new_from_matrix(matrix).unwrap()
+        );
 
         // Frame level properties
         assert_approx_eq!(
@@ -861,7 +864,7 @@ F 4.0 5.0 6.0
 
         trajectory.write(&frame).unwrap();
 
-        frame.unit_cell = UnitCell::new_from_lengths([12.0, 13.0, 14.0].into());
+        frame.set_unit_cell(UnitCell::new_from_lengths([12.0, 13.0, 14.0].into()));
         frame
             .properties
             .insert("is_open".to_string(), Property::Bool(false));
@@ -911,7 +914,7 @@ F 4.0 5.0 6.0
         matrix[(1, 2)] = -3.320_57;
         matrix[(2, 2)] = 7.283_6;
         let mut frame = Frame::new();
-        frame.unit_cell = UnitCell::new_from_matrix(matrix).unwrap();
+        frame.set_unit_cell(UnitCell::new_from_matrix(matrix).unwrap());
         frame.resize(1).unwrap();
 
         let named_tmpfile = Builder::new()

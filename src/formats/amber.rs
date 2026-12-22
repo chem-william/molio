@@ -1565,7 +1565,7 @@ impl AMBERTrajFormat {
             None
         };
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         let lengths = cell.lengths();
         let angles = cell.angles();
 
@@ -1830,7 +1830,7 @@ mod tests {
             frame.properties.get("name").unwrap().as_string().unwrap(),
             "Cpptraj Generated trajectory"
         );
-        assert_eq!(*frame.cell(), UnitCell::new());
+        assert_eq!(*frame.unit_cell(), UnitCell::new());
     }
 
     #[test]
@@ -1851,32 +1851,32 @@ mod tests {
         assert_eq!(topology[2].symbol, "H");
         assert_eq!(topology[39].name, "CB");
         assert_eq!(topology[39].symbol, "C");
-        assert_eq!(topology.atoms.last().unwrap().name, "O");
-        assert_eq!(topology.atoms.last().unwrap().symbol, "O");
+        assert_eq!(topology.atoms().last().unwrap().name, "O");
+        assert_eq!(topology.atoms().last().unwrap().symbol, "O");
 
         // read the charges
         assert_approx_eq!(topology[0].charge, 0.1493, 1e-5);
         assert_approx_eq!(topology[10].charge, 0.0331, 1e-5);
         assert_approx_eq!(topology[49].charge, 0.4251, 1e-5);
-        assert_approx_eq!(topology.atoms.last().unwrap().charge, -0.5679, 1e-5);
+        assert_approx_eq!(topology.atoms().last().unwrap().charge, -0.5679, 1e-5);
 
-        assert_eq!(topology.residues.len(), 320);
+        assert_eq!(topology.residues().len(), 320);
 
-        let residue = &topology.residues[0];
+        let residue = &topology.residues()[0];
         assert_eq!(residue.len(), 19);
         assert!(residue.contains(0));
         assert!(residue.contains(10));
         assert!(residue.contains(12));
 
         assert_eq!(residue.name, "GLN");
-        assert_eq!(topology.residues[35].name, "TRP");
-        assert_eq!(topology.residues.last().unwrap().name, "SER");
+        assert_eq!(topology.residues()[35].name, "TRP");
+        assert_eq!(topology.residues().last().unwrap().name, "SER");
 
         assert_eq!(residue.id.unwrap(), 1);
-        assert_eq!(topology.residues.last().unwrap().id.unwrap(), 320);
+        assert_eq!(topology.residues().last().unwrap().id.unwrap(), 320);
 
         // the last residue ends at the last atom, there is no next residue pointer
-        let last = topology.residues.last().unwrap();
+        let last = topology.residues().last().unwrap();
         assert_eq!(last.len(), 11);
         assert!(last.contains(4920));
         assert!(last.contains(4930));
@@ -1919,8 +1919,8 @@ mod tests {
         assert_eq!(topology[39].symbol, "");
 
         // the last atom actually has the correct weight
-        assert_eq!(topology.atoms.last().unwrap().name, "O");
-        assert_eq!(topology.atoms.last().unwrap().symbol, "O");
+        assert_eq!(topology.atoms().last().unwrap().name, "O");
+        assert_eq!(topology.atoms().last().unwrap().symbol, "O");
     }
 
     #[test]
@@ -1933,7 +1933,7 @@ mod tests {
         assert_eq!(frame.len(), 1938);
         assert_eq!(frame.properties.get("name"), None);
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 1.765 * 60.9682, 1e-4);
         assert_approx_eq!(cell.lengths()[1], 1.765 * 60.9682, 1e-4);
@@ -1995,7 +1995,7 @@ mod tests {
         assert_approx_eq!(velocities[3][1], -2.0, 1e-6);
         assert_approx_eq!(velocities[3][2], -1.0, 1e-6);
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         let lengths = cell.lengths();
         let angles = cell.angles();
         assert_approx_eq!(lengths[0], 2.0, 1e-6);

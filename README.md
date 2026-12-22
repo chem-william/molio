@@ -47,7 +47,7 @@ fn main() -> molio::Result<()> {
 
     // Access atomic properties
     let atom = &frame[0];
-    let unit_cell = frame.unit_cell;
+    let unit_cell = frame.unit_cell();
 
     Ok(())
 }

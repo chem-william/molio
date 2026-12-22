@@ -35,10 +35,28 @@ pub struct Residue {
 
     /// Indexes of the atoms in this residue. These indexes refers to the
     /// associated topology.
-    pub atoms: BTreeSet<usize>,
+    atoms: BTreeSet<usize>,
 
     /// Additional properties of this residue
     pub properties: Properties,
+}
+
+/// Mutable access to a [`Residue`] that is part of a topology, returned by
+/// [`Frame::residue_mut`](crate::Frame::residue_mut) and
+/// [`Topology::residue_mut`](crate::Topology::residue_mut).
+///
+/// The atoms of the residue can not be changed, because the topology keeps
+/// track of which residue each atom belongs to.
+#[derive(Debug)]
+pub struct ResidueMut<'a> {
+    /// Name of the residue
+    pub name: &'a mut String,
+
+    /// Index of the residue in the initial topology file
+    pub id: &'a mut Option<i64>,
+
+    /// Additional properties of this residue
+    pub properties: &'a mut Properties,
 }
 
 impl Residue {

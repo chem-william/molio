@@ -17,19 +17,19 @@ use crate::{
     dihedral::Dihedral,
     error::{Error, Result},
     improper::Improper,
-    residue::Residue,
+    residue::{Residue, ResidueMut},
 };
 
 #[derive(Default, Debug, Clone)]
 pub struct Topology {
     /// Atoms in the system
-    pub atoms: Vec<Atom>,
+    atoms: Vec<Atom>,
 
     /// Connectivity of the system
     connect: Connectivity,
 
     /// List of residues in the system
-    pub residues: Vec<Residue>,
+    residues: Vec<Residue>,
 
     /// Association between atom indices and residues indices
     residue_mapping: HashMap<usize, usize>,
@@ -50,6 +50,29 @@ impl IndexMut<usize> for Topology {
 }
 
 impl Topology {
+    /// Returns the atoms in this topology.
+    #[must_use]
+    pub fn atoms(&self) -> &[Atom] {
+        &self.atoms
+    }
+
+    /// Returns the residues in this topology.
+    #[must_use]
+    pub fn residues(&self) -> &[Residue] {
+        &self.residues
+    }
+
+    /// Returns mutable access to the name, id and properties of the residue at
+    /// `index`, or `None` if `index` is out of bounds.
+    pub fn residue_mut(&mut self, index: usize) -> Option<ResidueMut<'_>> {
+        let residue = self.residues.get_mut(index)?;
+        Some(ResidueMut {
+            name: &mut residue.name,
+            id: &mut residue.id,
+            properties: &mut residue.properties,
+        })
+    }
+
     /// Returns the current number of atoms in the topology.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -249,15 +272,15 @@ mod tests {
         let mut topology = Topology::default();
         assert_eq!(topology.len(), 0);
 
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
         assert_eq!(topology.len(), 2);
     }
 
     #[test]
     fn resize_success() {
         let mut topology = Topology::default();
-        topology.atoms.push(Atom::new("C"));
+        topology.add_atom(Atom::new("C"));
 
         // Resize to a larger size should succeed
         assert!(topology.resize(3).is_ok());
@@ -277,9 +300,9 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add three atoms
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
-        topology.atoms.push(Atom::new("O"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
+        topology.add_atom(Atom::new("O"));
 
         // Add a bond
         assert!(topology.add_bond(0, 2, BondOrder::Single).is_ok());
@@ -297,8 +320,8 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
 
         // Adding a valid bond should succeed
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
@@ -313,8 +336,8 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
 
         // Add a bond
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
@@ -338,9 +361,9 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
-        topology.atoms.push(Atom::new("O"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
+        topology.add_atom(Atom::new("O"));
 
         // Create a residue
         let mut residue = Residue::new("ALA", 1);
@@ -349,7 +372,7 @@ mod tests {
 
         // Adding a valid residue should succeed
         assert!(topology.add_residue(residue).is_ok());
-        assert_eq!(topology.residues.len(), 1);
+        assert_eq!(topology.residues().len(), 1);
 
         // Create another residue with an atom already assigned to the first residue
         let mut residue2 = Residue::new("GLY", 2);
@@ -359,7 +382,7 @@ mod tests {
         // Adding a residue with overlapping atoms should fail
         let result = topology.add_residue(residue2);
         assert!(result.is_err());
-        assert_eq!(topology.residues.len(), 1);
+        assert_eq!(topology.residues().len(), 1);
     }
 
     #[test]
@@ -367,8 +390,8 @@ mod tests {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
 
         // Create and add a residue
         let mut residue = Residue::new("ALA", 1);
@@ -385,14 +408,35 @@ mod tests {
     }
 
     #[test]
+    fn residue_mut() {
+        let mut topology = Topology::default();
+        topology.add_atom(Atom::new("C"));
+        let mut residue = Residue::new("ALA", 1);
+        residue.add_atom(0);
+        topology.add_residue(residue).unwrap();
+
+        let residue = topology.residue_mut(0).unwrap();
+        *residue.name = "GLY".into();
+        *residue.id = Some(7);
+        residue.properties.insert("chainid".into(), "A".into());
+
+        let residue = topology.residue_for_atom(0).unwrap();
+        assert_eq!(residue.name, "GLY");
+        assert_eq!(residue.id, Some(7));
+        assert_eq!(residue.get("chainid").unwrap().expect_string(), "A");
+
+        assert!(topology.residue_mut(1).is_none());
+    }
+
+    #[test]
     fn are_linked() {
         let mut topology = Topology::default();
 
         // Add atoms
-        topology.atoms.push(Atom::new("C"));
-        topology.atoms.push(Atom::new("H"));
-        topology.atoms.push(Atom::new("O"));
-        topology.atoms.push(Atom::new("N"));
+        topology.add_atom(Atom::new("C"));
+        topology.add_atom(Atom::new("H"));
+        topology.add_atom(Atom::new("O"));
+        topology.add_atom(Atom::new("N"));
 
         // Create and add two residues
         let mut residue1 = Residue::new("ALA", 1);
