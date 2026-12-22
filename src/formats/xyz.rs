@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::Codec;
 use crate::frame::Frame;
-use crate::property::{Properties, Property, PropertyKind};
+use crate::property::{Property, PropertyKind};
 use crate::unit_cell::{self, UnitCell};
 use log::warn;
 use nalgebra::Matrix3;
@@ -410,19 +410,13 @@ impl Codec for XYZFormat {
             let _ = reader.read_line(&mut line)?;
             let mut tokens = line.split_ascii_whitespace();
 
-            let symbol = tokens.next().ok_or(Error::UnexpectedSymbol)?.to_string();
+            let name = tokens.next().ok_or(Error::UnexpectedSymbol)?;
 
             let x: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
             let y: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
             let z: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
 
-            let mut atom = Atom {
-                symbol,
-                charge: 0.0,
-                mass: 0.0,
-                name: String::new(),
-                properties: Properties::new(),
-            };
+            let mut atom = Atom::new(name);
             XYZFormat::read_atomic_properties(&properties, &mut tokens, &mut atom)?;
 
             frame.add_atom(atom, [x, y, z]);
@@ -596,6 +590,8 @@ mod tests {
         assert!(frame.properties["IsStrange"].expect_bool());
 
         // Atom level properties
+        assert_eq!(frame[0].name, "O");
+        assert_eq!(frame[0].symbol, "O");
         let positions = frame.positions()[0];
         assert_approx_eq!(positions[0], 2.338_272_717_99, 1e-9);
         assert_approx_eq!(positions[1], 4.553_155_404_25, 1e-9);
