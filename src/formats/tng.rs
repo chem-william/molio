@@ -386,7 +386,7 @@ mod tests {
         assert_approx_eq!(positions[11][1], 330.0, 1e-5);
         assert_approx_eq!(positions[11][2], 340.0, 1e-5);
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Infinite);
 
         // Skip a frame
@@ -410,7 +410,7 @@ mod tests {
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 29700);
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 15.0);
         assert_approx_eq!(cell.lengths()[1], 15.0);
@@ -424,7 +424,7 @@ mod tests {
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 14520);
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Triclinic);
 
         assert_approx_eq!(cell.lengths()[0], 78.8, 1e-5);
@@ -459,7 +459,7 @@ mod tests {
             1e-4
         );
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 73.39250);
         assert_approx_eq!(cell.lengths()[1], 73.39250);
@@ -491,7 +491,7 @@ mod tests {
             1e-4
         );
 
-        let cell = frame.cell();
+        let cell = frame.unit_cell();
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
         assert_approx_eq!(cell.lengths()[0], 73.39250);
         assert_approx_eq!(cell.lengths()[1], 73.39250);
@@ -521,8 +521,8 @@ mod tests {
         assert_eq!(topology[2].name, "HO2");
         assert_eq!(topology[2].symbol, "H");
 
-        assert_eq!(topology.residues.len(), 5);
-        let residue = &topology.residues[0];
+        assert_eq!(topology.residues().len(), 5);
+        let residue = &topology.residues()[0];
         assert_eq!(residue.len(), 3);
         assert!(residue.contains(0));
         assert!(residue.contains(1));

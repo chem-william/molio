@@ -7,7 +7,7 @@
 use crate::bond::BondOrder;
 use crate::error::{Error, Result};
 use crate::property::Properties;
-use crate::residue::Residue;
+use crate::residue::{Residue, ResidueMut};
 use crate::unit_cell::UnitCell;
 use crate::{atom::Atom, topology::Topology};
 use std::ops::{Index, IndexMut};
@@ -19,7 +19,7 @@ pub struct Frame {
     pub(crate) index: usize,
 
     /// Unit cell of the system
-    pub unit_cell: UnitCell,
+    unit_cell: UnitCell,
 
     /// Properties stored in this frame
     pub properties: Properties,
@@ -86,13 +86,9 @@ impl Frame {
         Ok(())
     }
 
-    pub fn topology_mut(&mut self) -> &mut Topology {
-        &mut self.topology
-    }
-
     /// Get a reference to the unit cell of this [`Frame`]
     #[must_use]
-    pub fn cell(&self) -> &UnitCell {
+    pub fn unit_cell(&self) -> &UnitCell {
         &self.unit_cell
     }
 
@@ -104,7 +100,7 @@ impl Frame {
     /// Returns the atoms in this frame.
     #[must_use]
     pub fn atoms(&self) -> &[Atom] {
-        &self.topology.atoms
+        self.topology.atoms()
     }
 
     #[must_use]
@@ -125,13 +121,18 @@ impl Frame {
         self.velocities.as_deref_mut()
     }
 
+    /// Adds an atom at the given position.
+    ///
+    /// If this frame has velocities, the velocity of the new atom is set to zero.
     pub fn add_atom(&mut self, atom: Atom, position: [f64; 3]) {
-        self.topology.atoms.push(atom);
-        self.positions.push(position);
+        self.add_atom_with_velocity(atom, position, [0.0; 3]);
     }
 
+    /// Adds an atom at the given position, with the given velocity.
+    ///
+    /// The velocity is ignored if this frame has no velocities.
     pub fn add_atom_with_velocity(&mut self, atom: Atom, position: [f64; 3], velocity: [f64; 3]) {
-        self.topology.atoms.push(atom);
+        self.topology.add_atom(atom);
         self.positions.push(position);
         if let Some(velocities) = self.velocities.as_mut() {
             velocities.push(velocity);
@@ -145,6 +146,29 @@ impl Frame {
 
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         self.topology.add_residue(residue)
+    }
+
+    /// Returns mutable access to the name, id and properties of the residue at
+    /// `index` in [`Topology::residues`], or `None` if `index` is out of bounds.
+    ///
+    /// ```
+    /// use molio::{Atom, Frame, Residue};
+    ///
+    /// let mut frame = Frame::new();
+    /// frame.add_atom(Atom::new("C"), [0.0; 3]);
+    /// let mut residue = Residue::new("ALA", 1);
+    /// residue.add_atom(0);
+    /// frame.add_residue(residue)?;
+    ///
+    /// if let Some(residue) = frame.residue_mut(0) {
+    ///     *residue.name = "GLY".into();
+    ///     residue.properties.insert("chainid".into(), "A".into());
+    /// }
+    /// assert_eq!(frame.topology().residues()[0].name, "GLY");
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    pub fn residue_mut(&mut self, index: usize) -> Option<ResidueMut<'_>> {
+        self.topology.residue_mut(index)
     }
 
     pub fn resize(&mut self, size: usize) -> Result<()> {
@@ -224,13 +248,13 @@ impl Index<usize> for Frame {
     type Output = Atom;
 
     fn index(&self, index: usize) -> &Self::Output {
-        &self.topology.atoms[index]
+        &self.topology[index]
     }
 }
 
 impl IndexMut<usize> for Frame {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        &mut self.topology.atoms[index]
+        &mut self.topology[index]
     }
 }
 
@@ -307,8 +331,24 @@ mod tests {
 
         assert_eq!(frame.positions(), [[1.0, 2.0, 3.0]]);
         assert_eq!(clone.atoms(), frame.atoms());
-        assert_eq!(clone.cell(), frame.cell());
+        assert_eq!(clone.unit_cell(), frame.unit_cell());
         assert_eq!(clone.properties, frame.properties);
+    }
+
+    #[test]
+    fn test_add_atom_velocities() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        assert!(frame.velocities().is_none());
+
+        frame.add_velocities();
+        frame.add_atom_with_velocity(Atom::new("H"), [0.0; 3], [1.0, 2.0, 3.0]);
+        frame.add_atom(Atom::new("O"), [0.0; 3]);
+        assert_eq!(frame.len(), 3);
+        assert_eq!(
+            frame.velocities().unwrap(),
+            [[0.0; 3], [1.0, 2.0, 3.0], [0.0; 3]]
+        );
     }
 
     #[test]

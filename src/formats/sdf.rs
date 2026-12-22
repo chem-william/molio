@@ -195,7 +195,7 @@ impl Codec for SDFFormat {
             topology.bonds().len()
         )?;
 
-        for (atom, pos) in topology.atoms.iter().zip(frame.positions().iter()) {
+        for (atom, pos) in topology.atoms().iter().zip(frame.positions()) {
             let mut symbol = atom.symbol.clone();
 
             if symbol.is_empty() || symbol.len() > 3 {
