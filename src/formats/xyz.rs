@@ -181,6 +181,10 @@ impl XYZFormat {
             .iter()
             .filter(|(k, _)| k.as_str() != "Lattice" && k.as_str() != "Properties")
         {
+            if k.is_empty() {
+                warn!("ignoring a frame property with an empty name in extended XYZ");
+                continue;
+            }
             frame
                 .properties
                 .insert(k.clone(), Self::parse_frame_property(v));
@@ -947,6 +951,21 @@ X 0.0 0.0 0.0
         let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
         let read = trajectory.read().unwrap().unwrap();
         assert_eq!(read.unit_cell(), frame.unit_cell());
+    }
+
+    #[test]
+    fn ignore_empty_property_name() {
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        std::fs::write(
+            file.path(),
+            "1\nProperties=species:S:1:pos:R:3 =invalid kept=T\nH 1.0 4.0 2.3\n",
+        )
+        .unwrap();
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.len(), 1);
+        assert_eq!(frame.properties.len(), 1);
+        assert_eq!(frame.properties.get("kept"), Some(&Property::Bool(true)));
     }
 
     #[test]
