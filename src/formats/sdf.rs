@@ -22,6 +22,9 @@ use log::warn;
 /// so 999 is the largest count that fits.
 const MAX_ATOMS_OR_BONDS: usize = 999;
 
+/// Width of each atom coordinate, in characters.
+const COORDINATE_WIDTH: usize = 10;
+
 /// Properties are indiscriminately encoded as strings. This means that you should always
 /// [`Property::expect_string()`] when reading properties from Properties
 pub struct SDFFormat;
@@ -183,6 +186,13 @@ impl Codec for SDFFormat {
             return Err(Error::Generic(format!(
                 "can not write SDF V2000 records with more than {MAX_ATOMS_OR_BONDS} atoms or bonds"
             )));
+        }
+        for value in frame.positions().iter().flatten() {
+            if format!("{value:.4}").len() > COORDINATE_WIDTH {
+                return Err(Error::Generic(format!(
+                    "the coordinate {value} is too big for representation in SDF format"
+                )));
+            }
         }
 
         let mut frame_name = frame
@@ -745,6 +755,32 @@ $$$$
         assert_eq!(v, "1.0 2.0 3.0");
 
         trajectory.finish().unwrap();
+    }
+
+    #[test]
+    fn reject_too_big_coordinates() {
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        // the last two only get too long when rounded to four decimals
+        for value in [100_000.0, -10_000.0, 99_999.999_96, -9_999.999_96] {
+            let mut frame = Frame::new();
+            frame.add_atom(Atom::new("C"), [0.0, value, 0.0]);
+            let error = trajectory.write(&frame).unwrap_err().to_string();
+            assert!(error.contains("too big"), "{value}: {error}");
+        }
+
+        let position = [99_999.999_9, -9_999.999_9, 99_999.999_9];
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("C"), position);
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        // nothing was written for the rejected frames
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.positions(), [position]);
     }
 
     #[test]
