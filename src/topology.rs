@@ -15,7 +15,7 @@ use crate::{
     bond::{Bond, BondOrder},
     connectivity::Connectivity,
     dihedral::Dihedral,
-    error::CError,
+    error::{Error, Result},
     improper::Improper,
     residue::Residue,
 };
@@ -67,10 +67,10 @@ impl Topology {
     /// If `size` is larger than the current number of atoms, new atoms with element name "X" will be appended.
     /// # Errors
     /// Returns an error if any existing bond references an atom index >= `size`.
-    pub fn resize(&mut self, size: usize) -> Result<(), CError> {
+    pub fn resize(&mut self, size: usize) -> Result<()> {
         for bond in self.connect.bonds.keys() {
             if bond[0] >= size || bond[1] >= size {
-                return Err(CError::Generic(format!(
+                return Err(Error::Generic(format!(
                     "can not resize the topology to contain {size} as there is a bond between atoms {} - {}",
                     bond[0], bond[1]
                 )));
@@ -137,10 +137,10 @@ impl Topology {
     /// # Errors
     ///
     /// Returns an error if any atom in the given [`Residue`] is already part of another residue.
-    pub fn add_residue(&mut self, residue: Residue) -> Result<(), CError> {
+    pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         for &atom_id in &residue {
             if self.residue_mapping.contains_key(&atom_id) {
-                return Err(CError::Generic(format!(
+                return Err(Error::Generic(format!(
                     "cannot add this residue: atom {atom_id} is already in another residue"
                 )));
             }
@@ -160,15 +160,15 @@ impl Topology {
     /// Checks that `i` and `j` can form a bond: both are in bounds, and they
     /// are different atoms ([`Bond::new`] panics otherwise).
     // TODO: should this check be moved to Connectivity?
-    fn check_bond_indices(&self, i: usize, j: usize) -> Result<(), CError> {
+    fn check_bond_indices(&self, i: usize, j: usize) -> Result<()> {
         let amount_atoms = self.len();
         if i >= amount_atoms || j >= amount_atoms {
-            return Err(CError::Generic(format!(
+            return Err(Error::Generic(format!(
                 "out of bounds atomic index. We have {amount_atoms}, but the bond indices are {i} and {j}"
             )));
         }
         if i == j {
-            return Err(CError::Generic(format!(
+            return Err(Error::Generic(format!(
                 "can not have a bond between atom {i} and itself"
             )));
         }
@@ -180,7 +180,7 @@ impl Topology {
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<(), CError> {
+    pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<()> {
         self.check_bond_indices(i, j)?;
         self.connect.add_bond(i, j, bond_order);
         Ok(())
@@ -191,7 +191,7 @@ impl Topology {
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<(), CError> {
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<()> {
         self.check_bond_indices(i, j)?;
         self.connect.remove_bond(i, j);
         Ok(())
@@ -203,7 +203,7 @@ impl Topology {
     ///
     /// Returns an error if no bond exists between the specified atom indices,
     /// if the indices are out of bounds, or if `i == j`.
-    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder, CError> {
+    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder> {
         self.check_bond_indices(i, j)?;
         self.connect.bond_order(i, j)
     }

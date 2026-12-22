@@ -3,11 +3,10 @@
 //
 // See LICENSE at the project root for full text.
 
-use thiserror::Error;
-
-#[derive(Error, Debug)]
+/// The error type for reading and writing files with molio.
+#[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
-pub enum CError {
+pub enum Error {
     #[error("unsupported file format: `{0}`")]
     UnsupportedFileFormat(String),
     #[error("{0}")]
@@ -44,8 +43,11 @@ pub enum CError {
     NetcdfWrite(netcdf3::WriteError),
 }
 
-impl From<netcdf3::WriteError> for CError {
+impl From<netcdf3::WriteError> for Error {
     fn from(err: netcdf3::WriteError) -> Self {
         Self::NetcdfWrite(err)
     }
 }
+
+/// A [`Result`](std::result::Result) whose error type defaults to [`Error`].
+pub type Result<T, E = Error> = std::result::Result<T, E>;

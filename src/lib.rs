@@ -26,7 +26,7 @@ pub use crate::atom::Atom;
 pub use crate::bond::{Bond, BondOrder};
 pub use crate::connectivity::Connectivity;
 pub use crate::dihedral::Dihedral;
-pub use crate::error::CError;
+pub use crate::error::{Error, Result};
 pub use crate::format::FormatKind;
 pub use crate::frame::Frame;
 pub use crate::improper::Improper;

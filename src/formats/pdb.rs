@@ -7,7 +7,7 @@
 use super::pdb_connectivity::{self, find};
 use crate::atom::Atom;
 use crate::bond::BondOrder;
-use crate::error::CError;
+use crate::error::{Error, Result};
 use crate::format::Codec;
 use crate::frame::Frame;
 use crate::property::Property;
@@ -168,9 +168,9 @@ fn pow_int(base: usize, power: usize) -> i64 {
     (base.pow(power as u32)) as i64
 }
 
-pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> {
+pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
     if line.len() > width {
-        return Err(CError::Generic(format!(
+        return Err(Error::Generic(format!(
             "length of '{}' is greater than the width '{width}'. this is a bug",
             as_str(line)
         )));
@@ -188,7 +188,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
     } else if f == b'-' || f.is_ascii_digit() {
         // Try to parse as a number
         return as_str(trimmed_line).parse().map_err(|_e| {
-            CError::Generic(format!("expected negative number. got '{}'", f as char))
+            Error::Generic(format!("expected negative number. got '{}'", f as char))
         });
     }
 
@@ -198,7 +198,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
             .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase());
 
         if !is_valid {
-            return Err(CError::Generic(format!(
+            return Err(Error::Generic(format!(
                 "the value '{}' is not a valid hybrid 36 number",
                 as_str(trimmed_line)
             )));
@@ -213,7 +213,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
             .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase());
 
         if !is_valid {
-            return Err(CError::Generic(format!(
+            return Err(Error::Generic(format!(
                 "the value '{}' is not a valid hybrid 36 number",
                 as_str(trimmed_line)
             )));
@@ -222,7 +222,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64, CError> 
         return Ok(decode_pure(trimmed_line) + 16 * pow_int(36, width - 1) + pow_int(10, width));
     }
 
-    Err(CError::Generic(format!(
+    Err(Error::Generic(format!(
         "the value '{}' is not a valid hybrid 36 number",
         as_str(line)
     )))
@@ -288,16 +288,11 @@ impl Default for PDBFormat {
 }
 
 impl PDBFormat {
-    fn parse_atom(
-        &mut self,
-        frame: &mut Frame,
-        line: &[u8],
-        is_hetatm: bool,
-    ) -> Result<(), CError> {
+    fn parse_atom(&mut self, frame: &mut Frame, line: &[u8], is_hetatm: bool) -> Result<()> {
         debug_assert!(&line[..6] == b"ATOM  " || &line[..6] == b"HETATM");
 
         if line.len() < 54 {
-            return Err(CError::InvalidRecord {
+            return Err(Error::InvalidRecord {
                 expected_record_type: "ATOM".to_string(),
                 actual_record_type: as_str(line).to_string(),
                 reason: "line too short".to_string(),
@@ -344,13 +339,13 @@ impl PDBFormat {
 
         let x = as_str(line[30..38].trim_ascii())
             .parse::<f64>()
-            .map_err(|e| CError::Generic(format!("expected double, found {e}")))?;
+            .map_err(|e| Error::Generic(format!("expected double, found {e}")))?;
         let y = as_str(line[38..46].trim_ascii())
             .parse::<f64>()
-            .map_err(|e| CError::Generic(format!("expected double, found {e}")))?;
+            .map_err(|e| Error::Generic(format!("expected double, found {e}")))?;
         let z = as_str(line[46..54].trim_ascii())
             .parse::<f64>()
-            .map_err(|e| CError::Generic(format!("expected double, found {e}")))?;
+            .map_err(|e| Error::Generic(format!("expected double, found {e}")))?;
         frame.add_atom(atom, [x, y, z]);
 
         let atom_id = frame.len() - 1;
@@ -482,10 +477,10 @@ impl PDBFormat {
         Ok(())
     }
 
-    fn parse_cryst1(frame: &mut Frame, line: &[u8]) -> Result<(), CError> {
+    fn parse_cryst1(frame: &mut Frame, line: &[u8]) -> Result<()> {
         assert_eq!(&line[..6], b"CRYST1");
         if line.len() < 54 {
-            return Err(CError::InvalidRecord {
+            return Err(Error::InvalidRecord {
                 expected_record_type: "CRYST1".to_string(),
                 actual_record_type: as_str(line).to_string(),
                 reason: "line too short".to_string(),
@@ -496,7 +491,7 @@ impl PDBFormat {
             std::str::from_utf8(input.trim_ascii())
                 .unwrap()
                 .parse::<f64>()
-                .map_err(|e| CError::Generic(format!("could not parse float: {e}")))
+                .map_err(|e| Error::Generic(format!("could not parse float: {e}")))
         };
         let a = parse_val(&line[6..15])?;
         let b = parse_val(&line[15..24])?;
@@ -523,7 +518,7 @@ impl PDBFormat {
 
         Ok(())
     }
-    fn read_index(&self, line: &[u8], initial: usize) -> Result<usize, CError> {
+    fn read_index(&self, line: &[u8], initial: usize) -> Result<usize> {
         debug_assert!(line.len() >= 5); // otherwise the indexing fails
         let mut pdb_atom_id = decode_hybrid36(5, &line[initial..initial + 5])?;
 
@@ -540,7 +535,7 @@ impl PDBFormat {
         Ok(usize::try_from(pdb_atom_id).unwrap() - self.atom_offsets.first().unwrap())
     }
 
-    fn add_bond(frame: &mut Frame, line: &[u8], i: usize, j: usize) -> Result<(), CError> {
+    fn add_bond(frame: &mut Frame, line: &[u8], i: usize, j: usize) -> Result<()> {
         if i >= frame.len() || j >= frame.len() {
             warn!(
                 "ignoring CONECT ('{}') with atomic indexes bigger than frame size ({})",
@@ -552,7 +547,7 @@ impl PDBFormat {
         frame.add_bond(i, j, BondOrder::Unknown)
     }
 
-    fn parse_conect(&self, frame: &mut Frame, line: &[u8]) -> Result<(), CError> {
+    fn parse_conect(&self, frame: &mut Frame, line: &[u8]) -> Result<()> {
         debug_assert_eq!(&line[..6], b"CONECT");
 
         let line_length = line.trim_ascii().len();
@@ -836,7 +831,7 @@ impl PDBFormat {
     // Check the number of digits before the decimal separator to be sure than we
     // can represent them. In case of error, use the given `context` in the error
     // message
-    fn check_values_size(values: Vec3D, width: i32, context: &str) -> Result<(), CError> {
+    fn check_values_size(values: Vec3D, width: i32, context: &str) -> Result<()> {
         let max_pos = f64::powi(10.0, width) - 1.0;
         let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
@@ -847,7 +842,7 @@ impl PDBFormat {
             || values[1] < max_neg
             || values[2] < max_neg
         {
-            return Err(CError::Generic(format!(
+            return Err(Error::Generic(format!(
                 "value in {context} is too big for representation in PDB format"
             )));
         }
@@ -968,7 +963,7 @@ impl PDBFormat {
 }
 
 impl Codec for PDBFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame, CError> {
+    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
         self.residues.clear();
         self.atom_offsets.clear();
 
@@ -1077,7 +1072,7 @@ impl Codec for PDBFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>, CError> {
+    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
         let mut buf = Vec::new();
         let start = reader.stream_position()?;
 
@@ -1108,7 +1103,7 @@ impl Codec for PDBFormat {
         }
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<(), CError> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         writeln!(writer, "MODEL {:>4}", self.models + 1)?;
 
         let lengths = frame.unit_cell.lengths();
@@ -1276,7 +1271,7 @@ impl Codec for PDBFormat {
     /// Finalize the PDB file by writing the END record if needed
     ///
     /// This should be called when done writing to a PDB file to ensure it's properly closed
-    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<(), CError> {
+    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<()> {
         if self.models > 0 {
             writeln!(writer, "END")?;
         }

@@ -10,7 +10,7 @@ use crate::{
     angle::Angle,
     bond::{Bond, BondOrder},
     dihedral::Dihedral,
-    error::CError,
+    error::{Error, Result},
     improper::Improper,
 };
 
@@ -111,10 +111,10 @@ impl Connectivity {
     }
 
     /// Get the bond order of the bond between `i` and `j`
-    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder, CError> {
+    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder> {
         let bond = Bond::new(i, j);
         self.bonds.get(&bond).copied().ok_or_else(|| {
-            CError::Generic(format!(
+            Error::Generic(format!(
                 "out of bounds atomic index. No bond between {i} and {j} exists"
             ))
         })
