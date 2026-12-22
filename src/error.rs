@@ -35,12 +35,31 @@ pub enum Error {
         actual_record_type: String,
         reason: String,
     },
+    /// Reading a `NetCDF` file failed. Holds the message of the
+    /// [`netcdf3::ReadError`].
     #[error("netcdf read error: {0}")]
-    NetcdfRead(#[from] netcdf3::ReadError),
+    NetcdfRead(String),
+    /// A `NetCDF` data set is invalid. Holds the message of the
+    /// [`netcdf3::error::InvalidDataSet`].
     #[error("invalid netcdf data set: {0}")]
-    NetcdfDataSet(#[from] netcdf3::error::InvalidDataSet),
+    NetcdfDataSet(String),
     #[error("netcdf write error: {0:?}")]
     NetcdfWrite(netcdf3::WriteError),
+}
+
+// `netcdf3::ReadError` and `InvalidDataSet` contain `Rc`s, so they are neither
+// `Send` nor `Sync`. Storing them would make `Error` lose both, so only their
+// message is kept.
+impl From<netcdf3::ReadError> for Error {
+    fn from(err: netcdf3::ReadError) -> Self {
+        Self::NetcdfRead(err.to_string())
+    }
+}
+
+impl From<netcdf3::error::InvalidDataSet> for Error {
+    fn from(err: netcdf3::error::InvalidDataSet) -> Self {
+        Self::NetcdfDataSet(err.to_string())
+    }
 }
 
 impl From<netcdf3::WriteError> for Error {
@@ -51,3 +70,44 @@ impl From<netcdf3::WriteError> for Error {
 
 /// A [`Result`](std::result::Result) whose error type defaults to [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error as _;
+
+    #[test]
+    fn error_is_send_and_sync() {
+        fn assert_send_sync<T: std::error::Error + Send + Sync + 'static>() {}
+        assert_send_sync::<Error>();
+    }
+
+    #[test]
+    fn netcdf_read_error_keeps_message() {
+        let file = tempfile::Builder::new().suffix(".nc").tempfile().unwrap();
+        std::fs::write(file.path(), "not a netcdf file").unwrap();
+        let Err(netcdf_error) = netcdf3::FileReader::open(file.path()) else {
+            panic!("a text file should not open as NetCDF");
+        };
+        let message = netcdf_error.to_string();
+
+        let error = Error::from(netcdf_error);
+        assert_eq!(error.to_string(), format!("netcdf read error: {message}"));
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn netcdf_data_set_error_keeps_message() {
+        let mut data_set = netcdf3::DataSet::new();
+        data_set.add_fixed_dim("atom", 1).unwrap();
+        let netcdf_error = data_set.add_fixed_dim("atom", 1).unwrap_err();
+        let message = netcdf_error.to_string();
+
+        let error = Error::from(netcdf_error);
+        assert_eq!(
+            error.to_string(),
+            format!("invalid netcdf data set: {message}")
+        );
+        assert!(error.source().is_none());
+    }
+}
