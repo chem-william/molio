@@ -1327,7 +1327,6 @@ mod tests {
         frame::Frame,
         property::Property,
         residue::Residue,
-        topology::Topology,
         trajectory::Trajectory,
         unit_cell::{CellShape, UnitCell},
     };
@@ -1386,9 +1385,9 @@ mod tests {
     fn read_bonds() {
         let path = Path::new("./src/tests-data/pdb/MOF-5.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let mut frame = trajectory.read().unwrap().unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
 
-        let topology: &mut Topology = frame.topology_mut();
+        let topology = frame.topology();
         assert_eq!(topology.len(), 65);
 
         assert_eq!(topology[0].symbol, "Zn");
@@ -1423,9 +1422,9 @@ mod tests {
     fn protein_angles_dihedrals_impropers() {
         let path = Path::new("./src/tests-data/pdb/4hhb.pdb");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let mut frame = trajectory.read().unwrap().unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
 
-        let topology = frame.topology_mut();
+        let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 4704);
         assert_eq!(topology.angles().len(), 6474);
         assert_eq!(topology.dihedrals().len(), 7862);

@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::{
     angle::Angle,
@@ -14,72 +14,100 @@ use crate::{
     improper::Improper,
 };
 
+/// The bonds of a system, and the angles, dihedrals and impropers they form.
+///
+/// Only the bonds are stored. Angles, dihedrals and impropers are computed
+/// from them each time they are requested.
 #[derive(Default, Debug, Clone)]
 pub struct Connectivity {
     /// Bonds and their orders in this connectivity (sorted by Bond for consistent iteration)
     pub(crate) bonds: BTreeMap<Bond, BondOrder>,
-
-    /// Angles in this connectivity
-    pub(crate) angles: BTreeSet<Angle>,
-
-    /// Dihedrals in this connectivity
-    pub(crate) dihedrals: BTreeSet<Dihedral>,
-
-    /// Impropers in this connectivity
-    pub(crate) impropers: BTreeSet<Improper>,
-
-    /// Is the cached content up to date?
-    up_to_date: bool,
-
-    /// Biggest index within the atoms we know about. Used to pre-allocate
-    /// memory when recomputing bonds.
-    biggest_atom: usize,
 }
 
 impl Connectivity {
-    pub fn angles(&mut self) -> &BTreeSet<Angle> {
-        if !self.up_to_date {
-            self.recalculate();
+    /// Returns the angles formed by the bonds, sorted.
+    ///
+    /// They are computed from the bonds on each call.
+    #[must_use]
+    pub fn angles(&self) -> Vec<Angle> {
+        let neighbors = self.neighbors();
+        let mut angles = Vec::new();
+        // an angle is a central atom `j` and two of its neighbors
+        for (j, around) in neighbors.iter().enumerate() {
+            for (n, &i) in around.iter().enumerate() {
+                for &k in &around[n + 1..] {
+                    angles.push(Angle::new(i, j, k));
+                }
+            }
         }
-        &self.angles
+        angles.sort_unstable();
+        angles
     }
 
-    pub fn dihedrals(&mut self) -> &BTreeSet<Dihedral> {
-        if !self.up_to_date {
-            self.recalculate();
+    /// Returns the dihedrals formed by the bonds, sorted.
+    ///
+    /// They are computed from the bonds on each call.
+    #[must_use]
+    pub fn dihedrals(&self) -> Vec<Dihedral> {
+        let neighbors = self.neighbors();
+        let mut dihedrals = Vec::new();
+        // a dihedral is a central bond `j-k`, a neighbor `i` of `j` and a
+        // neighbor `m` of `k`. `i == m` would be a 3-membered ring, not a
+        // dihedral.
+        for bond in self.bonds.keys() {
+            let (j, k) = (bond[0], bond[1]);
+            for &i in neighbors[j].iter().filter(|&&i| i != k) {
+                for &m in neighbors[k].iter().filter(|&&m| m != j && m != i) {
+                    dihedrals.push(Dihedral::new(i, j, k, m));
+                }
+            }
         }
-        &self.dihedrals
+        dihedrals.sort_unstable();
+        dihedrals
     }
 
-    pub fn impropers(&mut self) -> &BTreeSet<Improper> {
-        if !self.up_to_date {
-            self.recalculate();
+    /// Returns the impropers formed by the bonds, sorted.
+    ///
+    /// They are computed from the bonds on each call.
+    #[must_use]
+    pub fn impropers(&self) -> Vec<Improper> {
+        let neighbors = self.neighbors();
+        let mut impropers = Vec::new();
+        // an improper is a central atom `j` and three of its neighbors
+        for (j, around) in neighbors.iter().enumerate() {
+            for (a, &i) in around.iter().enumerate() {
+                for (b, &k) in around.iter().enumerate().skip(a + 1) {
+                    for &m in &around[b + 1..] {
+                        impropers.push(Improper::new(i, j, k, m));
+                    }
+                }
+            }
         }
-        &self.impropers
+        impropers.sort_unstable();
+        impropers
+    }
+
+    /// Returns, for each atom index, the atoms bonded to it.
+    fn neighbors(&self) -> Vec<Vec<usize>> {
+        // `bond[1]` is the larger index of a bond
+        let len = self.bonds.keys().map(|bond| bond[1] + 1).max().unwrap_or(0);
+        let mut neighbors = vec![Vec::new(); len];
+        for bond in self.bonds.keys() {
+            neighbors[bond[0]].push(bond[1]);
+            neighbors[bond[1]].push(bond[0]);
+        }
+        neighbors
     }
 
     /// Add a bond between the atoms `i` and `j`. If the bond already exists,
     /// its bond order is kept.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) {
-        self.up_to_date = false;
-
-        if i > self.biggest_atom {
-            self.biggest_atom = i;
-        }
-
-        if j > self.biggest_atom {
-            self.biggest_atom = j;
-        }
-
         self.bonds.entry(Bond::new(i, j)).or_insert(bond_order);
     }
 
     /// Remove a bond between the atoms `i` and `j`
     pub fn remove_bond(&mut self, i: usize, j: usize) {
-        let bond = Bond::new(i, j);
-        if self.bonds.remove(&bond).is_some() {
-            self.up_to_date = false;
-        }
+        self.bonds.remove(&Bond::new(i, j));
     }
 
     /// Get the bond order of the bond between `i` and `j`
@@ -90,69 +118,6 @@ impl Connectivity {
                 "out of bounds atomic index. No bond between {i} and {j} exists"
             ))
         })
-    }
-
-    /// Recalculate the angles and the dihedrals from the bond list
-    fn recalculate(&mut self) {
-        self.angles.clear();
-        self.dihedrals.clear();
-        self.impropers.clear();
-
-        // Pre-allocate space for bonded_to vectors
-        let mut bonded_to = vec![Vec::with_capacity(4); self.biggest_atom + 1];
-
-        // Generate the list of which atom is bonded to which one
-        for bond in self.bonds.keys() {
-            debug_assert!(bond[0] < bonded_to.len());
-            debug_assert!(bond[1] < bonded_to.len());
-            bonded_to[bond[0]].push(bond[1]);
-            bonded_to[bond[1]].push(bond[0]);
-        }
-
-        // Generate list of angles
-        for bond in self.bonds.keys() {
-            let i = bond[0];
-            let j = bond[1];
-
-            for &k in &bonded_to[i] {
-                if k != j {
-                    self.angles.insert(Angle::new(k, i, j));
-                }
-            }
-
-            for &k in &bonded_to[j] {
-                if k != i {
-                    self.angles.insert(Angle::new(i, j, k));
-                }
-            }
-        }
-
-        // Generate list of dihedrals and impropers
-        for angle in &self.angles {
-            let i = angle[0];
-            let j = angle[1];
-            let k = angle[2];
-
-            for &m in &bonded_to[i] {
-                if m != j && m != k {
-                    self.dihedrals.insert(Dihedral::new(m, i, j, k));
-                }
-            }
-
-            for &m in &bonded_to[k] {
-                if m != i && m != j {
-                    self.dihedrals.insert(Dihedral::new(i, j, k, m));
-                }
-            }
-
-            for &m in &bonded_to[j] {
-                if m != i && m != k {
-                    self.impropers.insert(Improper::new(i, j, k, m));
-                }
-            }
-        }
-
-        self.up_to_date = true;
     }
 }
 
@@ -245,7 +210,6 @@ mod tests {
         //                                         4
         connectivity.add_bond(2, 4, BondOrder::Single);
 
-        // Force recalculation by getting angles again
         let angles = connectivity.angles();
         assert_eq!(angles.len(), 3);
         assert!(angles.contains(&Angle::new(1, 2, 3)));
@@ -271,9 +235,8 @@ mod tests {
         //                                          5
         connectivity.add_bond(3, 5, BondOrder::Single);
 
-        // Force recalculation
-        let dihedrals = connectivity.dihedrals().clone();
-        let impropers = connectivity.impropers().clone();
+        let dihedrals = connectivity.dihedrals();
+        let impropers = connectivity.impropers();
         assert_eq!(dihedrals.len(), 2);
         assert_eq!(impropers.len(), 1);
         assert!(dihedrals.contains(&Dihedral::new(1, 2, 3, 4)));
@@ -282,27 +245,24 @@ mod tests {
     }
 
     #[test]
-    fn test_dihedrals_found_by_one_loop() {
-        // `recalculate` finds dihedrals from each angle i-j-k in two loops: one
-        // adds an atom bonded to i (m-i-j-k), the other an atom bonded to k
-        // (i-j-k-m). Angles are stored with i < k, so which loop finds a
-        // dihedral depends on the atom numbers. A chain like 1-2-3-4 is found
-        // by both loops, which hides a broken loop. Each chain below is found
-        // by only one of them.
+    fn test_dihedrals_in_both_directions() {
+        // `dihedrals` starts from the central bond, which is stored with the
+        // smaller atom first. That matches the order of the chain 3-0-1-2, but
+        // not of the chain 12-19-18-16. Both must be found.
         let mut connectivity = Connectivity::default();
 
-        // 3-0-1-2, from the angles 1-0-3 and 0-1-2: only the first loop finds it
         connectivity.add_bond(3, 0, BondOrder::Single);
         connectivity.add_bond(0, 1, BondOrder::Single);
         connectivity.add_bond(1, 2, BondOrder::Single);
 
-        // 12-19-18-16, from the angles 12-19-18 and 16-18-19: only the second loop finds it
         connectivity.add_bond(12, 19, BondOrder::Single);
         connectivity.add_bond(19, 18, BondOrder::Single);
         connectivity.add_bond(18, 16, BondOrder::Single);
 
-        let expected = BTreeSet::from([Dihedral::new(3, 0, 1, 2), Dihedral::new(12, 19, 18, 16)]);
-        assert_eq!(connectivity.dihedrals(), &expected);
+        assert_eq!(
+            connectivity.dihedrals(),
+            [Dihedral::new(3, 0, 1, 2), Dihedral::new(12, 19, 18, 16)]
+        );
     }
 
     #[test]
@@ -329,7 +289,6 @@ mod tests {
         //       5
         connectivity.add_bond(2, 5, BondOrder::Single);
 
-        // Force recalculation
         let impropers = connectivity.impropers();
         assert_eq!(impropers.len(), 4);
         // All possible combinations with 2 as the central atom

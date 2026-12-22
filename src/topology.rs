@@ -94,19 +94,32 @@ impl Topology {
         self.connect.bonds.keys().copied().collect()
     }
 
-    /// Returns a vector of all angles present in the topology.
-    pub fn angles(&mut self) -> Vec<Angle> {
-        self.connect.angles().iter().copied().collect()
+    /// Returns all angles formed by the bonds in the topology, sorted.
+    ///
+    /// They are computed from the bonds on each call, so keep the result if
+    /// you need it more than once.
+    #[must_use]
+    pub fn angles(&self) -> Vec<Angle> {
+        self.connect.angles()
     }
 
-    /// Returns a vector of all dihedrals present in the topology.
-    pub fn dihedrals(&mut self) -> Vec<Dihedral> {
-        self.connect.dihedrals().iter().copied().collect()
+    /// Returns all dihedrals formed by the bonds in the topology, sorted.
+    ///
+    /// They are computed from the bonds on each call, so keep the result if
+    /// you need it more than once.
+    #[must_use]
+    pub fn dihedrals(&self) -> Vec<Dihedral> {
+        self.connect.dihedrals()
     }
 
-    /// Returns a vector of all improper torsions present in the topology.
-    pub fn impropers(&mut self) -> Vec<Improper> {
-        self.connect.impropers().iter().copied().collect()
+    /// Returns all improper torsions formed by the bonds in the topology,
+    /// sorted.
+    ///
+    /// They are computed from the bonds on each call, so keep the result if
+    /// you need it more than once.
+    #[must_use]
+    pub fn impropers(&self) -> Vec<Improper> {
+        self.connect.impropers()
     }
 
     /// Adds an [`Atom`] to the end of this topology.
