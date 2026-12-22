@@ -38,7 +38,7 @@ impl From<BondKind> for BondOrder {
             BondKind::Elided | BondKind::Single => BondOrder::Single,
             BondKind::Double => BondOrder::Double,
             BondKind::Triple => BondOrder::Triple,
-            BondKind::Quadruple => BondOrder::Quintuplet,
+            BondKind::Quadruple => BondOrder::Quadruple,
             BondKind::Aromatic => BondOrder::Aromatic,
             BondKind::Up => BondOrder::Up,
             BondKind::Down => BondOrder::Down,
