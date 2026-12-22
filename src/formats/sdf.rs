@@ -5,11 +5,9 @@
 // See LICENSE at the project root for full text.
 //
 
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 
-use crate::property::PropertyKind;
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
     error::{Error, Result},
@@ -18,9 +16,28 @@ use crate::{
 };
 use log::warn;
 
+/// The atom and bond counts of a V2000 record are three characters wide each,
+/// so 999 is the largest count that fits.
+const MAX_ATOMS_OR_BONDS: usize = 999;
+
+/// Width of each atom coordinate, in characters.
+const COORDINATE_WIDTH: usize = 10;
+
+/// Reader and writer for SDF files with V2000 records.
+///
+/// V2000 records have at most 999 atoms and 999 bonds, and writing a bigger
+/// frame is an error. V3000 records are not supported.
+///
 /// Properties are indiscriminately encoded as strings. This means that you should always
 /// [`Property::expect_string()`] when reading properties from Properties
 pub struct SDFFormat;
+
+/// Write the numbers of a property value on a single line, separated by spaces.
+fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
+    let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
+    writeln!(writer, "{}\n", values.join(" "))?;
+    Ok(())
+}
 
 impl Codec for SDFFormat {
     fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
@@ -160,8 +177,8 @@ impl Codec for SDFFormat {
                 }
             } else {
                 // Continuation of a property value
-                writeln!(property_value).expect("write to string we control(?)");
-                write!(property_value, "{line}").expect("write to string we control(?)");
+                property_value.push('\n');
+                property_value.push_str(line.trim_end_matches(['\r', '\n']));
             }
 
             line.clear();
@@ -173,6 +190,20 @@ impl Codec for SDFFormat {
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         let topology = frame.topology();
         debug_assert!(frame.len() == topology.len());
+
+        // check the sizes before writing anything, to avoid a partial write
+        if frame.len() > MAX_ATOMS_OR_BONDS || topology.bonds().len() > MAX_ATOMS_OR_BONDS {
+            return Err(Error::Generic(format!(
+                "can not write SDF V2000 records with more than {MAX_ATOMS_OR_BONDS} atoms or bonds"
+            )));
+        }
+        for value in frame.positions().iter().flatten() {
+            if format!("{value:.4}").len() > COORDINATE_WIDTH {
+                return Err(Error::Generic(format!(
+                    "the coordinate {value} is too big for representation in SDF format"
+                )));
+            }
+        }
 
         let mut frame_name = frame
             .properties
@@ -260,15 +291,13 @@ impl Codec for SDFFormat {
 
             writeln!(writer, "> <{}>", prop.0)?;
 
-            match prop.1.kind() {
-                PropertyKind::String => writeln!(writer, "{}\n", prop.1.expect_string())?,
-                PropertyKind::Double => writeln!(writer, "{:?}\n", prop.1.expect_double())?,
-                PropertyKind::Bool => writeln!(writer, "{}\n", prop.1.expect_bool())?,
-                PropertyKind::Vector3D => {
-                    let v = prop.1.expect_vector3d();
-                    writeln!(writer, "{:?} {:?} {:?}\n", v[0], v[1], v[2])?;
-                }
-                _ => unreachable!("unexpected property"),
+            match prop.1 {
+                Property::String(value) => writeln!(writer, "{value}\n")?,
+                Property::Double(value) => writeln!(writer, "{value:?}\n")?,
+                Property::Bool(value) => writeln!(writer, "{value}\n")?,
+                Property::Vector3D(values) => write_values(writer, values)?,
+                Property::Matrix3x3(matrix) => write_values(writer, matrix.as_slice())?,
+                Property::VectorXD(values) => write_values(writer, values)?,
             }
         }
 
@@ -360,6 +389,7 @@ mod tests {
     use std::path::Path;
 
     use assert_approx_eq::assert_approx_eq;
+    use nalgebra::Matrix3;
     use tempfile::Builder;
 
     use crate::{
@@ -466,6 +496,13 @@ mod tests {
 
         let prop2 = frame.properties.get("PUBCHEM_MOLECULAR_FORMULA").unwrap();
         assert_eq!(prop2.expect_string(), "C9H8O4");
+
+        // a value with several lines
+        let prop3 = frame.properties.get("PUBCHEM_BONDANNOTATIONS").unwrap();
+        assert_eq!(
+            prop3.expect_string(),
+            "5  6  8\n5  7  8\n6  8  8\n7  9  8\n8  10  8\n9  10  8"
+        );
     }
 
     #[test]
@@ -496,6 +533,7 @@ mod tests {
             reread.properties.get("name").unwrap().expect_string(),
             "2244"
         );
+        assert_eq!(reread.properties, frame.properties);
     }
 
     #[test]
@@ -734,5 +772,88 @@ $$$$
         assert_eq!(v, "1.0 2.0 3.0");
 
         trajectory.finish().unwrap();
+    }
+
+    #[test]
+    fn write_matrix_and_vector_properties() {
+        let matrix = Property::Matrix3x3(Matrix3::new(1., 2., 3., 4., 5., 6., 7., 8., 9.5));
+        let vector = Property::VectorXD(vec![1.0, 2.5, 3.0, 4.0]);
+        let mut frame = Frame::new();
+        frame
+            .properties
+            .insert("matrix".to_string(), matrix.clone());
+        frame
+            .properties
+            .insert("vector".to_string(), vector.clone());
+
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        for (name, property) in [("matrix", matrix), ("vector", vector)] {
+            let value = read.properties[name].expect_string();
+            assert_eq!(
+                Property::parse_value(value, property.kind()).unwrap(),
+                property
+            );
+        }
+    }
+
+    #[test]
+    fn reject_too_big_coordinates() {
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        // the last two only get too long when rounded to four decimals
+        for value in [100_000.0, -10_000.0, 99_999.999_96, -9_999.999_96] {
+            let mut frame = Frame::new();
+            frame.add_atom(Atom::new("C"), [0.0, value, 0.0]);
+            let error = trajectory.write(&frame).unwrap_err().to_string();
+            assert!(error.contains("too big"), "{value}: {error}");
+        }
+
+        let position = [99_999.999_9, -9_999.999_9, 99_999.999_9];
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("C"), position);
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        // nothing was written for the rejected frames
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.positions(), [position]);
+    }
+
+    #[test]
+    fn reject_too_many_atoms_or_bonds() {
+        let mut frame = Frame::new();
+        frame.resize(999).unwrap();
+        let mut too_many_atoms = frame.clone();
+        too_many_atoms.resize(1000).unwrap();
+        let mut too_many_bonds = frame.clone();
+        for i in 0..1000 {
+            let (first, second) = (i % 999, (i + 1 + i / 999) % 999);
+            too_many_bonds
+                .add_bond(first, second, BondOrder::Single)
+                .unwrap();
+        }
+
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        for bad_frame in [too_many_atoms, too_many_bonds] {
+            let error = trajectory.write(&bad_frame).unwrap_err().to_string();
+            assert!(error.contains("more than 999 atoms or bonds"), "{error}");
+        }
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        // nothing was written for the rejected frames
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        assert_eq!(trajectory.read().unwrap().unwrap().len(), 999);
     }
 }

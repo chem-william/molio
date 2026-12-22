@@ -51,7 +51,8 @@ pub enum FormatKind {
     /// SMILES file format.
     #[cfg(feature = "smi")]
     SMI,
-    /// SDF file format.
+    /// SDF file format, with V2000 records of at most 999 atoms and 999 bonds.
+    /// V3000 records are not supported.
     #[cfg(feature = "sdf")]
     SDF,
     /// AMBER `NetCDF` binary format.

@@ -12,7 +12,7 @@ Currently supports
 | ------              | --------- | -------         |
 | (Extended) XYZ      | .xyz      | `xyz` (default) |
 | PDB                 | .pdb      | `pdb`           |
-| SDF                 | .sdf      | `sdf`           |
+| SDF (V2000)         | .sdf      | `sdf`           |
 | SMILES              | .smi      | `smi`           |
 | AMBER Trajectories  | .nc       | `amber`         |
 | AMBER Traj          | .ncrst    | `amber`         |
