@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::Codec;
 use crate::frame::Frame;
-use crate::property::{Properties, Property, PropertyKind};
+use crate::property::{Property, PropertyKind};
 use crate::unit_cell::{self, UnitCell};
 use log::warn;
 use nalgebra::Matrix3;
@@ -25,6 +25,8 @@ type PropertiesList = BTreeMap<String, PropertyKind>;
 impl XYZFormat {
     /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
     ///
+    /// The nine numbers are the cell vectors a, b and c, one after the other.
+    ///
     /// # Panics
     ///
     /// Panics if the lattice has fewer than nine numbers, or if they do not
@@ -35,7 +37,7 @@ impl XYZFormat {
     }
 
     fn try_parse_unitcell(lattice: &str) -> Result<UnitCell> {
-        let mut matrix = Matrix3::zeros();
+        let mut matrix = [0.0; 9];
         let mut values = lattice.split_whitespace();
         for entry in &mut matrix {
             let value = values.next().ok_or_else(|| {
@@ -46,7 +48,7 @@ impl XYZFormat {
                 .map_err(|e| Error::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
         }
 
-        UnitCell::new_from_matrix(matrix)
+        UnitCell::new_from_matrix(Matrix3::from_row_slice(&matrix))
     }
 
     fn read_atomic_properties(
@@ -179,6 +181,10 @@ impl XYZFormat {
             .iter()
             .filter(|(k, _)| k.as_str() != "Lattice" && k.as_str() != "Properties")
         {
+            if k.is_empty() {
+                warn!("ignoring a frame property with an empty name in extended XYZ");
+                continue;
+            }
             frame
                 .properties
                 .insert(k.clone(), Self::parse_frame_property(v));
@@ -333,6 +339,18 @@ impl XYZFormat {
 
         // support for generic frame properties
         for item in sorted_properties {
+            // the comment is a single line, so not even quotes allow a line break
+            let line_breaks = ['\n', '\r'];
+            if item.0.contains(line_breaks)
+                || item.1.as_string().is_some_and(|s| s.contains(line_breaks))
+            {
+                warn!(
+                    "frame property '{}' contains a line break. it will not be saved",
+                    item.0.escape_debug()
+                );
+                continue;
+            }
+
             if XYZFormat::should_be_quoted(item.0) {
                 // quote the string
                 if !item.0.contains('\"') {
@@ -396,19 +414,13 @@ impl Codec for XYZFormat {
             let _ = reader.read_line(&mut line)?;
             let mut tokens = line.split_ascii_whitespace();
 
-            let symbol = tokens.next().ok_or(Error::UnexpectedSymbol)?.to_string();
+            let name = tokens.next().ok_or(Error::UnexpectedSymbol)?;
 
             let x: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
             let y: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
             let z: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
 
-            let mut atom = Atom {
-                symbol,
-                charge: 0.0,
-                mass: 0.0,
-                name: String::new(),
-                properties: Properties::new(),
-            };
+            let mut atom = Atom::new(name);
             XYZFormat::read_atomic_properties(&properties, &mut tokens, &mut atom)?;
 
             frame.add_atom(atom, [x, y, z]);
@@ -532,10 +544,10 @@ mod tests {
         // Reading the unit cell
         let mut matrix = Matrix3::zeros();
         matrix[(0, 0)] = 8.431_160_35;
-        matrix[(0, 1)] = 0.158_219_155_128;
+        matrix[(1, 0)] = 0.158_219_155_128;
         matrix[(1, 1)] = 14.504_243_186_3;
-        matrix[(0, 2)] = 1.169_806_636_24;
-        matrix[(1, 2)] = 4.468_514_985_5;
+        matrix[(2, 0)] = 1.169_806_636_24;
+        matrix[(2, 1)] = 4.468_514_985_5;
         matrix[(2, 2)] = 14.910_009_640_5;
         assert_eq!(
             *frame.unit_cell(),
@@ -582,6 +594,8 @@ mod tests {
         assert!(frame.properties["IsStrange"].expect_bool());
 
         // Atom level properties
+        assert_eq!(frame[0].name, "O");
+        assert_eq!(frame[0].symbol, "O");
         let positions = frame.positions()[0];
         assert_approx_eq!(positions[0], 2.338_272_717_99, 1e-9);
         assert_approx_eq!(positions[1], 4.553_155_404_25, 1e-9);
@@ -933,6 +947,50 @@ X 0.0 0.0 0.0
 "#;
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, expected);
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        assert_eq!(read.unit_cell(), frame.unit_cell());
+    }
+
+    #[test]
+    fn ignore_empty_property_name() {
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        std::fs::write(
+            file.path(),
+            "1\nProperties=species:S:1:pos:R:3 =invalid kept=T\nH 1.0 4.0 2.3\n",
+        )
+        .unwrap();
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.len(), 1);
+        assert_eq!(frame.properties.len(), 1);
+        assert_eq!(frame.properties.get("kept"), Some(&Property::Bool(true)));
+    }
+
+    #[test]
+    fn skip_frame_properties_with_line_breaks() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        for (key, value) in [("value", "a\nb"), ("k\ney", "x"), ("kept", "a b")] {
+            frame
+                .properties
+                .insert(key.to_string(), Property::String(value.to_string()));
+        }
+
+        let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let read = trajectory.read().unwrap().unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read.properties.len(), 1);
+        assert_eq!(
+            read.properties.get("kept"),
+            Some(&Property::String("a b".to_string()))
+        );
     }
 
     #[test]
