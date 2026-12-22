@@ -1419,6 +1419,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn protein_angles_dihedrals_impropers() {
+        let path = Path::new("./src/tests-data/pdb/4hhb.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut frame = trajectory.read().unwrap().unwrap();
+
+        let topology = frame.topology_mut();
+        assert_eq!(topology.bonds().len(), 4704);
+        assert_eq!(topology.angles().len(), 6474);
+        assert_eq!(topology.dihedrals().len(), 7862);
+        assert_eq!(topology.impropers().len(), 1638);
+    }
+
     macro_rules! recycle_check {
         ($width:expr, $value:expr, $hybrid:expr) => {
             assert_eq!(encode_hybrid36($width, $value), $hybrid);

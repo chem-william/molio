@@ -338,4 +338,55 @@ mod tests {
         assert!(impropers.contains(&Improper::new(1, 2, 4, 5)));
         assert!(impropers.contains(&Improper::new(3, 2, 4, 5)));
     }
+
+    #[test]
+    fn test_rings() {
+        let mut connectivity = Connectivity::default();
+
+        // 3-membered ring: three angles, but no dihedral, since both ends of
+        // one would be the same atom
+        connectivity.add_bond(0, 1, BondOrder::Single);
+        connectivity.add_bond(1, 2, BondOrder::Single);
+        connectivity.add_bond(2, 0, BondOrder::Single);
+
+        // 4-membered ring: one dihedral around each bond
+        connectivity.add_bond(10, 11, BondOrder::Single);
+        connectivity.add_bond(11, 12, BondOrder::Single);
+        connectivity.add_bond(12, 13, BondOrder::Single);
+        connectivity.add_bond(13, 10, BondOrder::Single);
+
+        let angles = connectivity.angles();
+        assert_eq!(angles.len(), 7);
+        for angle in [
+            Angle::new(1, 0, 2),
+            Angle::new(0, 1, 2),
+            Angle::new(0, 2, 1),
+            Angle::new(13, 10, 11),
+            Angle::new(10, 11, 12),
+            Angle::new(11, 12, 13),
+            Angle::new(12, 13, 10),
+        ] {
+            assert!(angles.contains(&angle));
+        }
+
+        let dihedrals = connectivity.dihedrals();
+        assert_eq!(dihedrals.len(), 4);
+        for dihedral in [
+            Dihedral::new(13, 10, 11, 12),
+            Dihedral::new(10, 11, 12, 13),
+            Dihedral::new(11, 12, 13, 10),
+            Dihedral::new(12, 13, 10, 11),
+        ] {
+            assert!(dihedrals.contains(&dihedral));
+        }
+
+        assert!(connectivity.impropers().is_empty());
+
+        // Opening the 3-membered ring leaves one of its angles, around atom 2
+        connectivity.remove_bond(0, 1);
+        let angles = connectivity.angles();
+        assert_eq!(angles.len(), 5);
+        assert!(angles.contains(&Angle::new(0, 2, 1)));
+        assert!(!angles.contains(&Angle::new(1, 0, 2)));
+    }
 }
