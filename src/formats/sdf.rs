@@ -18,6 +18,10 @@ use crate::{
 };
 use log::warn;
 
+/// The atom and bond counts of a V2000 record are three characters wide each,
+/// so 999 is the largest count that fits.
+const MAX_ATOMS_OR_BONDS: usize = 999;
+
 /// Properties are indiscriminately encoded as strings. This means that you should always
 /// [`Property::expect_string()`] when reading properties from Properties
 pub struct SDFFormat;
@@ -173,6 +177,13 @@ impl Codec for SDFFormat {
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         let topology = frame.topology();
         debug_assert!(frame.len() == topology.len());
+
+        // check the sizes before writing anything, to avoid a partial write
+        if frame.len() > MAX_ATOMS_OR_BONDS || topology.bonds().len() > MAX_ATOMS_OR_BONDS {
+            return Err(Error::Generic(format!(
+                "can not write SDF V2000 records with more than {MAX_ATOMS_OR_BONDS} atoms or bonds"
+            )));
+        }
 
         let mut frame_name = frame
             .properties
@@ -734,5 +745,34 @@ $$$$
         assert_eq!(v, "1.0 2.0 3.0");
 
         trajectory.finish().unwrap();
+    }
+
+    #[test]
+    fn reject_too_many_atoms_or_bonds() {
+        let mut frame = Frame::new();
+        frame.resize(999).unwrap();
+        let mut too_many_atoms = frame.clone();
+        too_many_atoms.resize(1000).unwrap();
+        let mut too_many_bonds = frame.clone();
+        for i in 0..1000 {
+            let (first, second) = (i % 999, (i + 1 + i / 999) % 999);
+            too_many_bonds
+                .add_bond(first, second, BondOrder::Single)
+                .unwrap();
+        }
+
+        let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        for bad_frame in [too_many_atoms, too_many_bonds] {
+            let error = trajectory.write(&bad_frame).unwrap_err().to_string();
+            assert!(error.contains("more than 999 atoms or bonds"), "{error}");
+        }
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        // nothing was written for the rejected frames
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        assert_eq!(trajectory.read().unwrap().unwrap().len(), 999);
     }
 }
