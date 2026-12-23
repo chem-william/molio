@@ -71,6 +71,14 @@ impl RecordWriter {
             ));
         };
 
+        // New frames would be written after a gap, which is then read as zeros
+        let end = (num_records as u64).saturating_mul(record_size as u64);
+        if file.metadata()?.len() < begin.saturating_add(end) {
+            return Err(Error::Generic(
+                "can not append to a truncated file".to_string(),
+            ));
+        }
+
         let mut offsets = HashMap::new();
         let mut empty_record = vec![0; record_size];
         for (variable, variable_begin) in begins {
@@ -953,19 +961,17 @@ impl AMBERTrajFormat {
     }
 
     pub(crate) fn open(path: &Path, mode: FileMode, convention: Convention) -> Result<Self> {
-        // For append mode, if the file is missing or not yet a valid NetCDF-3 file,
-        // treat it the same as creating a new file.
-        let file_reader = match FileReader::open(path) {
-            Ok(r) => r,
-            Err(_) if mode == FileMode::Append => {
-                return Ok(Self {
-                    file_path: Some(path.to_path_buf()),
-                    convention,
-                    ..Default::default()
-                });
-            }
-            Err(e) => return Err(e.into()),
-        };
+        // Other files that can not be opened might be damaged, do not overwrite them
+        let is_new = std::fs::metadata(path).map_or(true, |metadata| metadata.len() == 0);
+        if mode == FileMode::Append && is_new {
+            return Ok(Self {
+                file_path: Some(path.to_path_buf()),
+                convention,
+                ..Default::default()
+            });
+        }
+
+        let file_reader = FileReader::open(path)?;
 
         validate_common(&file_reader, convention.as_str())?;
 
@@ -2158,6 +2164,31 @@ mod tests {
             assert_same_values(cell.lengths().as_ref(), expected_cell.lengths().as_ref());
             assert_same_values(cell.angles().as_ref(), expected_cell.angles().as_ref());
         }
+    }
+
+    #[test]
+    fn append_to_damaged_file() {
+        let original = std::fs::read("./src/tests-data/netcdf/water.nc").unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("damaged.nc");
+
+        // wrong magic number, truncated header and truncated frames
+        for content in [&original[1..], &original[..400], &original[..100_000]] {
+            std::fs::write(&path, content).unwrap();
+            assert!(Trajectory::append(&path).is_err());
+            assert!(std::fs::read(&path).unwrap() == content);
+        }
+    }
+
+    #[test]
+    fn append_to_missing_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("new.nc");
+
+        let mut trajectory = Trajectory::append(&path).unwrap();
+        trajectory.write(&generate_frame()).unwrap();
+        trajectory.finish().unwrap();
+        assert_eq!(Trajectory::open(&path).unwrap().len(), 1);
     }
 
     #[test]
