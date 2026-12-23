@@ -141,9 +141,9 @@ impl RecordWriter {
         Ok(())
     }
 
-    /// Set the values of a variable in a record.
+    /// Set the values of a variable in a record, in the units of the file.
     fn set(&self, record: &mut [u8], variable: &VariableWithScale, values: &[f64]) -> Result<()> {
-        let var = &variable.var;
+        let VariableWithScale { var, scale } = variable;
         let bytes = match self.offsets.get(var.name()) {
             Some(offset) if var.chunk_len() == values.len() => &mut record[*offset..],
             _ => {
@@ -157,12 +157,12 @@ impl RecordWriter {
         match var.data_type() {
             DataType::F32 => {
                 for (bytes, value) in bytes.as_chunks_mut().0.iter_mut().zip(values) {
-                    *bytes = (*value as f32).to_be_bytes();
+                    *bytes = ((value / scale) as f32).to_be_bytes();
                 }
             }
             DataType::F64 => {
                 for (bytes, value) in bytes.as_chunks_mut().0.iter_mut().zip(values) {
-                    *bytes = value.to_be_bytes();
+                    *bytes = (value / scale).to_be_bytes();
                 }
             }
             _ => {
@@ -1770,6 +1770,7 @@ mod tests {
     use std::path::Path;
 
     use assert_approx_eq::assert_approx_eq;
+    use netcdf3::{DataSet, FileReader, FileWriter, Version};
     use tempfile::Builder;
 
     use crate::{
@@ -2122,8 +2123,9 @@ mod tests {
 
     #[test]
     fn append_to_files_from_other_programs() {
-        // LAMMPS, and cpptraj without a unit cell
-        for name in ["water.nc", "no-cell.nc"] {
+        // LAMMPS with time in femtoseconds, cpptraj without a unit cell, and
+        // LAMMPS with scale factors
+        for name in ["water.nc", "no-cell.nc", "scaled_traj.nc"] {
             let original = std::fs::read(format!("./src/tests-data/netcdf/{name}")).unwrap();
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join(name);
@@ -2148,6 +2150,7 @@ mod tests {
                 .read_at(size)
                 .unwrap()
                 .unwrap();
+            let time = |frame: &Frame| frame.properties.get("time").unwrap().as_double().unwrap();
             let velocities = |frame: &Frame| {
                 frame
                     .velocities()
@@ -2163,7 +2166,39 @@ mod tests {
             assert_same_values(&velocities(&frame), &velocities(&expected));
             assert_same_values(cell.lengths().as_ref(), expected_cell.lengths().as_ref());
             assert_same_values(cell.angles().as_ref(), expected_cell.angles().as_ref());
+            assert_approx_eq!(time(&frame), time(&expected), 1e-9);
         }
+    }
+
+    #[test]
+    fn append_to_classic_file_in_nanometers() {
+        let mut data_set = DataSet::new();
+        for (name, value) in [("Conventions", "AMBER"), ("ConventionVersion", "1.0")] {
+            data_set.add_global_attr_string(name, value).unwrap();
+        }
+        data_set.set_unlimited_dim("frame", 0).unwrap();
+        data_set.add_fixed_dim("atom", 4).unwrap();
+        data_set.add_fixed_dim("spatial", 3).unwrap();
+        data_set
+            .add_var_f64("coordinates", &["frame", "atom", "spatial"])
+            .unwrap();
+        data_set
+            .add_var_attr_string("coordinates", "units", "nm")
+            .unwrap();
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("classic.nc");
+        let mut writer = FileWriter::open(&path).unwrap();
+        writer.set_def(&data_set, Version::Classic, 0).unwrap();
+        writer.close().unwrap();
+
+        let mut trajectory = Trajectory::append(&path).unwrap();
+        trajectory.write(&generate_frame()).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut reader = FileReader::open(&path).unwrap();
+        let coordinates = reader.read_record_f64("coordinates", 0).unwrap();
+        assert_same_values(&coordinates[3..6], &[0.1, 0.2, 0.3]);
     }
 
     #[test]
