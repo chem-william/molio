@@ -29,6 +29,7 @@ tng-rs = { version = "0.4.0", optional = true }
 criterion = { version = "0.8.2", features = ["html_reports"]}
 assert_approx_eq = "1.1.0"
 tempfile = "3.27.0"
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
 
 
 [package.metadata.docs.rs]
