@@ -17,6 +17,8 @@ pub mod formats;
 pub mod frame;
 pub mod improper;
 pub mod property;
+#[cfg(test)]
+mod proptests;
 pub mod residue;
 pub mod topology;
 pub mod trajectory;
