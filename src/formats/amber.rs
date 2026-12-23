@@ -12,14 +12,18 @@ use crate::{
     property::Property,
     residue::Residue,
     topology::Topology,
-    unit_cell::UnitCell,
+    unit_cell::{CellShape, UnitCell},
 };
 use core::f64;
 use log::{debug, warn};
-use netcdf3::{DataSet, DataType, FileReader, FileWriter, Variable, Version};
+use netcdf3::{
+    Attribute, DataSet, DataType, FileReader, FileWriter, NC_FILL_F32, NC_FILL_F64, Variable,
+    Version,
+};
 use std::{
+    collections::HashMap,
     fs::{File, OpenOptions},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     str::FromStr,
 };
@@ -38,13 +42,191 @@ struct Variables {
     time: Option<VariableWithScale>,
 }
 
+/// Appends frames to an existing file.
 #[derive(Debug)]
-struct BufferedFrame {
-    positions: Vec<f32>,
-    velocities: Option<Vec<f32>>,
-    cell_lengths: [f32; 3],
-    cell_angles: [f32; 3],
-    time: Option<f32>,
+struct RecordWriter {
+    file: File,
+    /// Position of the first record in the file.
+    begin: u64,
+    num_records: usize,
+    /// Position of each variable inside a record.
+    offsets: HashMap<String, usize>,
+    /// A record with only fill values, for the variables that are not in a frame.
+    empty_record: Vec<u8>,
+}
+
+impl RecordWriter {
+    fn open(path: &Path, reader: &FileReader) -> Result<Self> {
+        let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+        let data_set = reader.data_set();
+        let begins = read_begins(&mut file, data_set, &reader.version())?;
+
+        let (Some(num_records), Some(record_size), Some(begin)) = (
+            data_set.num_records(),
+            data_set.record_size(),
+            begins.iter().map(|(_, begin)| *begin).min(),
+        ) else {
+            return Err(Error::Generic(
+                "can not append to a file without variables for each frame".to_string(),
+            ));
+        };
+
+        // New frames would be written after a gap, which is then read as zeros
+        let end = (num_records as u64).saturating_mul(record_size as u64);
+        if file.metadata()?.len() < begin.saturating_add(end) {
+            return Err(Error::Generic(
+                "can not append to a truncated file".to_string(),
+            ));
+        }
+
+        let mut offsets = HashMap::new();
+        let mut empty_record = vec![0; record_size];
+        for (variable, variable_begin) in begins {
+            let offset = (variable_begin - begin) as usize;
+            let bytes = empty_record
+                .get_mut(offset..offset.saturating_add(variable.chunk_size()))
+                .ok_or(Error::Generic(format!(
+                    "invalid position for variable '{}'",
+                    variable.name()
+                )))?;
+            match variable.data_type() {
+                DataType::F32 => bytes.as_chunks_mut().0.fill(NC_FILL_F32.to_be_bytes()),
+                DataType::F64 => bytes.as_chunks_mut().0.fill(NC_FILL_F64.to_be_bytes()),
+                // AMBER only stores integers for replica exchange, these stay zero
+                _ => {}
+            }
+            offsets.insert(variable.name().to_string(), offset);
+        }
+
+        Ok(Self {
+            file,
+            begin,
+            num_records,
+            offsets,
+            empty_record,
+        })
+    }
+
+    fn write(&mut self, frame: &Frame, variables: &Variables) -> Result<()> {
+        let mut record = self.empty_record.clone();
+        let cell = frame.unit_cell();
+        let time = frame.properties.get("time").and_then(Property::as_double);
+
+        if let Some(variable) = &variables.coordinates {
+            self.set(&mut record, variable, frame.positions().as_flattened())?;
+        }
+        match (&variables.velocities, frame.velocities()) {
+            (Some(variable), Some(values)) => {
+                self.set(&mut record, variable, values.as_flattened())?;
+            }
+            (None, Some(_)) => warn!("this file has no velocities, they will not be saved"),
+            _ => {}
+        }
+        match (&variables.time, time) {
+            (Some(variable), Some(time)) => self.set(&mut record, variable, &[time])?,
+            (None, Some(_)) => warn!("this file has no time, it will not be saved"),
+            _ => {}
+        }
+        if let (Some(lengths), Some(angles)) = (&variables.cell_lengths, &variables.cell_angles) {
+            self.set(&mut record, lengths, cell.lengths().as_ref())?;
+            self.set(&mut record, angles, cell.angles().as_ref())?;
+        } else if cell.shape() != CellShape::Infinite {
+            warn!("this file has no variables for the unit cell, it will not be saved");
+        }
+
+        let position = self.begin + self.num_records as u64 * record.len() as u64;
+        self.file.seek(SeekFrom::Start(position))?;
+        self.file.write_all(&record)?;
+        self.num_records += 1;
+        Ok(())
+    }
+
+    /// Set the values of a variable in a record, in the units of the file.
+    fn set(&self, record: &mut [u8], variable: &VariableWithScale, values: &[f64]) -> Result<()> {
+        let VariableWithScale { var, scale } = variable;
+        let bytes = match self.offsets.get(var.name()) {
+            Some(offset) if var.chunk_len() == values.len() => &mut record[*offset..],
+            _ => {
+                return Err(Error::Generic(format!(
+                    "invalid dimensions for variable '{}'",
+                    var.name()
+                )));
+            }
+        };
+
+        match var.data_type() {
+            DataType::F32 => {
+                for (bytes, value) in bytes.as_chunks_mut().0.iter_mut().zip(values) {
+                    *bytes = ((value / scale) as f32).to_be_bytes();
+                }
+            }
+            DataType::F64 => {
+                for (bytes, value) in bytes.as_chunks_mut().0.iter_mut().zip(values) {
+                    *bytes = (value / scale).to_be_bytes();
+                }
+            }
+            _ => {
+                return Err(Error::Generic(
+                    "invalid type for variable, expected f32/f64 data".to_string(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Update the number of records in the header, which is always at byte 4.
+    fn finish(&mut self) -> Result<()> {
+        self.file.seek(SeekFrom::Start(4))?;
+        self.file
+            .write_all(&(self.num_records as u32).to_be_bytes())?;
+        Ok(())
+    }
+}
+
+/// Read the position of the first value of each record variable from the header,
+/// as `netcdf3` does not give access to these.
+fn read_begins<'a>(
+    file: &mut File,
+    data_set: &'a DataSet,
+    version: &Version,
+) -> Result<Vec<(&'a Variable, u64)>> {
+    // Names and attribute values are padded to a multiple of four bytes
+    let name_size = |name: &str| 4 + name.len().next_multiple_of(4);
+    let attributes_size = |attributes: Vec<&Attribute>| {
+        let sizes = attributes.into_iter().map(|attribute| {
+            let values = attribute.len() * attribute.data_type().size_of();
+            name_size(attribute.name()) + 8 + values.next_multiple_of(4)
+        });
+        8 + sizes.sum::<usize>()
+    };
+    let begin_size = match version {
+        Version::Classic => 4,
+        Version::Offset64Bit => 8,
+    };
+
+    // magic and number of records, dimensions, attributes, start of the variables
+    let dimensions = data_set.get_dims();
+    let dimension_sizes = dimensions.iter().map(|d| name_size(&d.name()) + 4);
+    let mut position =
+        8 + (8 + dimension_sizes.sum::<usize>()) + attributes_size(data_set.get_global_attrs()) + 8;
+
+    let mut begins = Vec::new();
+    for variable in data_set.get_vars() {
+        // name, dimensions, attributes, type and size come before the position
+        position += name_size(variable.name())
+            + (4 + 4 * variable.num_dims())
+            + attributes_size(variable.get_attrs())
+            + 8;
+        let mut begin = [0; 8];
+        file.seek(SeekFrom::Start(position as u64))?;
+        file.read_exact(&mut begin[8 - begin_size..])?;
+        position += begin_size;
+
+        if variable.is_record_var() {
+            begins.push((variable, u64::from_be_bytes(begin)));
+        }
+    }
+    Ok(begins)
 }
 
 /// AMBER does not use the text codec traits. It is a dedicated binary
@@ -58,13 +240,8 @@ pub struct AMBERTrajFormat {
     n_atoms: usize,
     convention: Convention,
     file_path: Option<PathBuf>,
-    // Writing state
-    write_path: Option<PathBuf>,
-    buffered_frames: Vec<BufferedFrame>,
-    has_velocities: bool,
-    initialized: bool,
-    mode: FileMode,
-    version: Option<Version>,
+    /// `None` when reading, and for a new file until the first frame is written.
+    writer: Option<RecordWriter>,
 
     topology: Option<Topology>,
     topology_checked: bool,
@@ -784,20 +961,17 @@ impl AMBERTrajFormat {
     }
 
     pub(crate) fn open(path: &Path, mode: FileMode, convention: Convention) -> Result<Self> {
-        // For append mode, if the file is missing or not yet a valid NetCDF-3 file,
-        // treat it the same as creating a new file.
-        let file_reader = match FileReader::open(path) {
-            Ok(r) => r,
-            Err(_) if mode == FileMode::Append => {
-                return Ok(Self {
-                    write_path: Some(path.to_path_buf()),
-                    mode,
-                    convention,
-                    ..Default::default()
-                });
-            }
-            Err(e) => return Err(e.into()),
-        };
+        // Other files that can not be opened might be damaged, do not overwrite them
+        let is_new = std::fs::metadata(path).map_or(true, |metadata| metadata.len() == 0);
+        if mode == FileMode::Append && is_new {
+            return Ok(Self {
+                file_path: Some(path.to_path_buf()),
+                convention,
+                ..Default::default()
+            });
+        }
+
+        let file_reader = FileReader::open(path)?;
 
         validate_common(&file_reader, convention.as_str())?;
 
@@ -842,7 +1016,7 @@ impl AMBERTrajFormat {
             }
             velo
         } else {
-            warn!("the velocities variable is not defined in this file.");
+            debug!("the velocities variable is not defined in this file.");
             None
         };
 
@@ -906,7 +1080,7 @@ impl AMBERTrajFormat {
             }
             t
         } else {
-            warn!("the timevariable is not defined in this file.");
+            debug!("the time variable is not defined in this file.");
             None
         };
 
@@ -917,32 +1091,18 @@ impl AMBERTrajFormat {
             cell_angles,
             time,
         };
-        let index = match convention {
-            Convention::Amber if mode == FileMode::Append => file_reader
-                .data_set()
-                .num_records()
-                .expect("data_set to have records"),
-            Convention::Restart | Convention::Amber => 0,
-        };
-        let version = Some(file_reader.version());
-        let has_velocities = variables.velocities.is_some();
-        let write_path = if mode == FileMode::Append {
-            Some(path.to_path_buf())
-        } else {
-            None
+        let writer = match mode {
+            FileMode::Read => None,
+            FileMode::Append => Some(RecordWriter::open(path, &file_reader)?),
         };
         let format = AMBERTrajFormat {
             reader: Some(file_reader),
-            index,
             file_title,
             variables,
             n_atoms,
-            mode,
             convention,
             file_path: Some(path.to_path_buf()),
-            version,
-            has_velocities,
-            write_path,
+            writer,
             ..Default::default()
         };
 
@@ -951,7 +1111,7 @@ impl AMBERTrajFormat {
 
     pub fn create(path: &Path) -> Result<Self> {
         Ok(Self {
-            write_path: Some(path.to_path_buf()),
+            file_path: Some(path.to_path_buf()),
             ..Default::default()
         })
     }
@@ -1527,13 +1687,10 @@ impl AMBERTrajFormat {
     }
 
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
-        if !self.initialized {
-            self.n_atoms = frame.len();
-            self.has_velocities = frame.velocities().is_some();
-            if let Some(Property::String(name)) = frame.properties.get("name") {
-                self.file_title.clone_from(name);
-            }
-            self.initialized = true;
+        if self.writer.is_none() {
+            let path = self.file_path.clone().expect("the path is always set");
+            create_file(&path, frame)?;
+            *self = Self::open(&path, FileMode::Append, self.convention)?;
         }
 
         if frame.len() != self.n_atoms {
@@ -1544,186 +1701,68 @@ impl AMBERTrajFormat {
             )));
         }
 
-        let mut positions = Vec::with_capacity(3 * self.n_atoms);
-        for pos in frame.positions() {
-            positions.push(pos[0] as f32);
-            positions.push(pos[1] as f32);
-            positions.push(pos[2] as f32);
-        }
-
-        let velocities = if self.has_velocities {
-            frame.velocities().map(|vels| {
-                let mut v = Vec::with_capacity(3 * self.n_atoms);
-                for vel in vels {
-                    v.push(vel[0] as f32);
-                    v.push(vel[1] as f32);
-                    v.push(vel[2] as f32);
-                }
-                v
-            })
-        } else {
-            None
-        };
-
-        let cell = frame.unit_cell();
-        let lengths = cell.lengths();
-        let angles = cell.angles();
-
-        let time = frame
-            .properties
-            .get("time")
-            .and_then(super::super::property::Property::as_double)
-            .map(|t| t as f32);
-
-        self.buffered_frames.push(BufferedFrame {
-            positions,
-            velocities,
-            cell_lengths: [lengths[0] as f32, lengths[1] as f32, lengths[2] as f32],
-            cell_angles: [angles[0] as f32, angles[1] as f32, angles[2] as f32],
-            time,
-        });
-
-        self.index += 1;
-        Ok(())
+        self.writer
+            .as_mut()
+            .expect("the file was just opened")
+            .write(frame, &self.variables)
     }
 
     pub fn finish(&mut self) -> Result<()> {
-        let path = match self.write_path.as_ref() {
-            Some(p) => p.clone(),
-            None => return Ok(()),
-        };
+        self.writer.as_mut().map_or(Ok(()), RecordWriter::finish)
+    }
+}
 
-        if self.buffered_frames.is_empty() {
-            return Ok(());
-        }
+/// Create a file without frames, with the variables needed to store `frame`.
+fn create_file(path: &Path, frame: &Frame) -> Result<()> {
+    let mut data_set = DataSet::new();
+    data_set.add_global_attr_string("Conventions", "AMBER")?;
+    data_set.add_global_attr_string("ConventionVersion", "1.0")?;
+    data_set.add_global_attr_string("program", "molio")?;
+    data_set.add_global_attr_string("programVersion", env!("CARGO_PKG_VERSION"))?;
 
-        let existing_count = self.index - self.buffered_frames.len();
-        if self.mode == FileMode::Append && existing_count > 0 {
-            self.finish_append(&path)
-        } else {
-            self.finish_create(&path)
-        }
+    if let Some(Property::String(title)) = frame.properties.get("name")
+        && !title.is_empty()
+    {
+        data_set.add_global_attr_string("title", title)?;
     }
 
-    fn finish_create(&mut self, path: &Path) -> Result<()> {
-        let has_time = self.buffered_frames.iter().any(|f| f.time.is_some());
-        let total_frames = self.buffered_frames.len();
+    data_set.set_unlimited_dim("frame", 0)?;
+    data_set.add_fixed_dim("spatial", 3)?;
+    data_set.add_fixed_dim("atom", frame.len())?;
+    data_set.add_fixed_dim("cell_spatial", 3)?;
+    data_set.add_fixed_dim("cell_angular", 3)?;
+    data_set.add_fixed_dim("label", 5)?;
 
-        let data_set = self.build_data_set(total_frames, has_time, self.has_velocities)?;
+    data_set.add_var_u8("spatial", &["spatial"])?;
+    data_set.add_var_u8("cell_spatial", &["cell_spatial"])?;
+    data_set.add_var_u8("cell_angular", &["cell_angular", "label"])?;
 
-        let mut writer = FileWriter::open(path)?;
-        writer.set_def(&data_set, Version::Offset64Bit, 0)?;
-
-        writer.write_var_u8("spatial", b"xyz")?;
-        writer.write_var_u8("cell_spatial", b"abc")?;
-        writer.write_var_u8("cell_angular", b"alphabeta gamma")?;
-
-        for (i, frame) in self.buffered_frames.iter().enumerate() {
-            writer.write_record_f32("coordinates", i, &frame.positions)?;
-            writer.write_record_f32("cell_lengths", i, &frame.cell_lengths)?;
-            writer.write_record_f32("cell_angles", i, &frame.cell_angles)?;
-            if let Some(ref velocities) = frame.velocities {
-                writer.write_record_f32("velocities", i, velocities)?;
-            }
-            if let Some(time) = frame.time {
-                writer.write_record_f32("time", i, &[time])?;
-            }
-        }
-
-        writer.close()?;
-        self.buffered_frames.clear();
-        Ok(())
+    if let Some(Property::Double(_)) = frame.properties.get("time") {
+        data_set.add_var_f32("time", &["frame"])?;
+        data_set.add_var_attr_string("time", "units", "picosecond")?;
     }
 
-    fn finish_append(&mut self, path: &Path) -> Result<()> {
-        let new_count = self.buffered_frames.len();
-        let existing_count = self.index - new_count;
-        let total_count = self.index;
+    data_set.add_var_f32("coordinates", &["frame", "atom", "spatial"])?;
+    data_set.add_var_attr_string("coordinates", "units", "angstrom")?;
 
-        let has_velocities = self.variables.velocities.is_some();
-        let has_time = self.variables.time.is_some();
-        let version = self.version.clone().unwrap_or(Version::Offset64Bit);
+    data_set.add_var_f32("cell_lengths", &["frame", "cell_spatial"])?;
+    data_set.add_var_attr_string("cell_lengths", "units", "angstrom")?;
 
-        let data_set = self.build_data_set(total_count, has_time, has_velocities)?;
+    data_set.add_var_f32("cell_angles", &["frame", "cell_angular"])?;
+    data_set.add_var_attr_string("cell_angles", "units", "degree")?;
 
-        let output_file = OpenOptions::new().write(true).open(path)?;
-        let mut writer = FileWriter::open_seek_write(
-            path.as_os_str().to_str().expect("valid unicode path"),
-            Box::new(output_file),
-        )?;
-
-        // Rewrite the header at offset 0 with the updated record count; the data
-        // area already contains the existing records and is left intact.
-        writer.set_def(&data_set, version, 0)?;
-
-        // Write only the new records at their correct positions after the existing ones.
-        for (i, frame) in self.buffered_frames.iter().enumerate() {
-            let record_index = existing_count + i;
-            writer.write_record_f32("coordinates", record_index, &frame.positions)?;
-            writer.write_record_f32("cell_lengths", record_index, &frame.cell_lengths)?;
-            writer.write_record_f32("cell_angles", record_index, &frame.cell_angles)?;
-            if let Some(ref velocities) = frame.velocities {
-                writer.write_record_f32("velocities", record_index, velocities)?;
-            }
-            if let Some(time) = frame.time {
-                writer.write_record_f32("time", record_index, &[time])?;
-            }
-        }
-        // Drop writer without calling close(): close() would fill unwritten record
-        // slots (0..existing_count) with NC_FILL, overwriting the existing data.
-
-        self.buffered_frames.clear();
-        Ok(())
+    if frame.velocities().is_some() {
+        data_set.add_var_f32("velocities", &["frame", "atom", "spatial"])?;
+        data_set.add_var_attr_string("velocities", "units", "angstrom/picosecond")?;
     }
 
-    fn build_data_set(
-        &self,
-        total_frames: usize,
-        has_time: bool,
-        has_velocities: bool,
-    ) -> Result<DataSet> {
-        let mut data_set = DataSet::new();
-        data_set.add_global_attr_string("Conventions", "AMBER")?;
-        data_set.add_global_attr_string("ConventionVersion", "1.0")?;
-        data_set.add_global_attr_string("program", "molio")?;
-        data_set.add_global_attr_string("programVersion", env!("CARGO_PKG_VERSION"))?;
-
-        if !self.file_title.is_empty() {
-            data_set.add_global_attr_string("title", &self.file_title)?;
-        }
-
-        data_set.set_unlimited_dim("frame", total_frames)?;
-        data_set.add_fixed_dim("spatial", 3)?;
-        data_set.add_fixed_dim("atom", self.n_atoms)?;
-        data_set.add_fixed_dim("cell_spatial", 3)?;
-        data_set.add_fixed_dim("cell_angular", 3)?;
-        data_set.add_fixed_dim("label", 5)?;
-
-        data_set.add_var_u8("spatial", &["spatial"])?;
-        data_set.add_var_u8("cell_spatial", &["cell_spatial"])?;
-        data_set.add_var_u8("cell_angular", &["cell_angular", "label"])?;
-
-        if has_time {
-            data_set.add_var_f32("time", &["frame"])?;
-            data_set.add_var_attr_string("time", "units", "picosecond")?;
-        }
-
-        data_set.add_var_f32("coordinates", &["frame", "atom", "spatial"])?;
-        data_set.add_var_attr_string("coordinates", "units", "angstrom")?;
-
-        data_set.add_var_f32("cell_lengths", &["frame", "cell_spatial"])?;
-        data_set.add_var_attr_string("cell_lengths", "units", "angstrom")?;
-
-        data_set.add_var_f32("cell_angles", &["frame", "cell_angular"])?;
-        data_set.add_var_attr_string("cell_angles", "units", "degree")?;
-
-        if has_velocities {
-            data_set.add_var_f32("velocities", &["frame", "atom", "spatial"])?;
-            data_set.add_var_attr_string("velocities", "units", "angstrom/picosecond")?;
-        }
-
-        Ok(data_set)
-    }
+    let mut writer = FileWriter::open(path)?;
+    writer.set_def(&data_set, Version::Offset64Bit, 0)?;
+    writer.write_var_u8("spatial", b"xyz")?;
+    writer.write_var_u8("cell_spatial", b"abc")?;
+    writer.write_var_u8("cell_angular", b"alphabeta gamma")?;
+    writer.close()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1731,6 +1770,7 @@ mod tests {
     use std::path::Path;
 
     use assert_approx_eq::assert_approx_eq;
+    use netcdf3::{DataSet, FileReader, FileWriter, Version};
     use tempfile::Builder;
 
     use crate::{
@@ -2072,6 +2112,118 @@ mod tests {
         assert_eq!(trajectory.len(), 2);
         check_frame(&trajectory.read().unwrap().unwrap());
         check_frame(&trajectory.read().unwrap().unwrap());
+    }
+
+    fn assert_same_values(actual: &[f64], expected: &[f64]) {
+        assert_eq!(actual.len(), expected.len());
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert_approx_eq!(actual, expected, 1e-4);
+        }
+    }
+
+    #[test]
+    fn append_to_files_from_other_programs() {
+        // LAMMPS with time in femtoseconds, cpptraj without a unit cell, and
+        // LAMMPS with scale factors
+        for name in ["water.nc", "no-cell.nc", "scaled_traj.nc"] {
+            let original = std::fs::read(format!("./src/tests-data/netcdf/{name}")).unwrap();
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join(name);
+            std::fs::write(&path, &original).unwrap();
+
+            let mut trajectory = Trajectory::open(&path).unwrap();
+            let size = trajectory.len();
+            let expected = trajectory.read_at(1).unwrap().unwrap();
+
+            let mut trajectory = Trajectory::append(&path).unwrap();
+            assert!(trajectory.write(&Frame::new()).is_err()); // wrong number of atoms
+            trajectory.write(&expected).unwrap();
+            trajectory.finish().unwrap();
+
+            // only the number of records in the header can change
+            let appended = std::fs::read(&path).unwrap();
+            assert_eq!(appended[4..8], (size as u32 + 1).to_be_bytes());
+            assert!(appended[8..original.len()] == original[8..]);
+
+            let frame = Trajectory::open(&path)
+                .unwrap()
+                .read_at(size)
+                .unwrap()
+                .unwrap();
+            let time = |frame: &Frame| frame.properties.get("time").unwrap().as_double().unwrap();
+            let velocities = |frame: &Frame| {
+                frame
+                    .velocities()
+                    .unwrap_or_default()
+                    .as_flattened()
+                    .to_vec()
+            };
+            let (cell, expected_cell) = (frame.unit_cell(), expected.unit_cell());
+            assert_same_values(
+                frame.positions().as_flattened(),
+                expected.positions().as_flattened(),
+            );
+            assert_same_values(&velocities(&frame), &velocities(&expected));
+            assert_same_values(cell.lengths().as_ref(), expected_cell.lengths().as_ref());
+            assert_same_values(cell.angles().as_ref(), expected_cell.angles().as_ref());
+            assert_approx_eq!(time(&frame), time(&expected), 1e-9);
+        }
+    }
+
+    #[test]
+    fn append_to_classic_file_in_nanometers() {
+        let mut data_set = DataSet::new();
+        for (name, value) in [("Conventions", "AMBER"), ("ConventionVersion", "1.0")] {
+            data_set.add_global_attr_string(name, value).unwrap();
+        }
+        data_set.set_unlimited_dim("frame", 0).unwrap();
+        data_set.add_fixed_dim("atom", 4).unwrap();
+        data_set.add_fixed_dim("spatial", 3).unwrap();
+        data_set
+            .add_var_f64("coordinates", &["frame", "atom", "spatial"])
+            .unwrap();
+        data_set
+            .add_var_attr_string("coordinates", "units", "nm")
+            .unwrap();
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("classic.nc");
+        let mut writer = FileWriter::open(&path).unwrap();
+        writer.set_def(&data_set, Version::Classic, 0).unwrap();
+        writer.close().unwrap();
+
+        let mut trajectory = Trajectory::append(&path).unwrap();
+        trajectory.write(&generate_frame()).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut reader = FileReader::open(&path).unwrap();
+        let coordinates = reader.read_record_f64("coordinates", 0).unwrap();
+        assert_same_values(&coordinates[3..6], &[0.1, 0.2, 0.3]);
+    }
+
+    #[test]
+    fn append_to_damaged_file() {
+        let original = std::fs::read("./src/tests-data/netcdf/water.nc").unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("damaged.nc");
+
+        // wrong magic number, truncated header and truncated frames
+        for content in [&original[1..], &original[..400], &original[..100_000]] {
+            std::fs::write(&path, content).unwrap();
+            assert!(Trajectory::append(&path).is_err());
+            assert!(std::fs::read(&path).unwrap() == content);
+        }
+    }
+
+    #[test]
+    fn append_to_missing_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("new.nc");
+
+        let mut trajectory = Trajectory::append(&path).unwrap();
+        trajectory.write(&generate_frame()).unwrap();
+        trajectory.finish().unwrap();
+        assert_eq!(Trajectory::open(&path).unwrap().len(), 1);
     }
 
     #[test]
