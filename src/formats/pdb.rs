@@ -992,6 +992,7 @@ impl Codec for PDBFormat {
                 }
                 Record::TITLE => {
                     if line.len() < 11 {
+                        buf.clear();
                         continue;
                     }
                     let end = line.len().min(80);
@@ -2438,5 +2439,23 @@ END
 
         assert!(topology.bond_order(atom(3, "O3'"), atom(4, "P")).is_ok());
         assert!(topology.bond_order(atom(3, "O3'"), atom(4, "O3'")).is_err());
+    }
+
+    #[test]
+    fn short_title_record() {
+        const CONTENT: &str = "\
+TITLE  X
+ATOM      1  N   ALA A   1       1.000   2.000   3.000  1.00  0.00           N
+ATOM      2  CA  ALA A   1       2.000   2.000   3.000  1.00  0.00           C
+END
+";
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        std::fs::write(named_tmpfile.path(), CONTENT).unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.len(), 2);
+        assert_eq!(frame[0].name, "N");
+        assert_eq!(frame.properties.get("name"), None);
     }
 }
