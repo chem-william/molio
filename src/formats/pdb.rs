@@ -1091,8 +1091,10 @@ impl Codec for PDBFormat {
             buf.clear();
         }
 
-        if start == 0 {
-            Ok(Some(reader.stream_position()?))
+        // Handle a file without any END record, but not an empty one
+        let end = reader.stream_position()?;
+        if start == 0 && end > 0 {
+            Ok(Some(end))
         } else {
             Ok(None)
         }
@@ -2457,5 +2459,18 @@ END
         assert_eq!(frame.len(), 2);
         assert_eq!(frame[0].name, "N");
         assert_eq!(frame.properties.get("name"), None);
+    }
+
+    #[test]
+    fn file_without_frames() {
+        // opening an empty file used to loop forever
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        assert_eq!(Trajectory::open(named_tmpfile.path()).unwrap().len(), 0);
+
+        let trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.finish().unwrap();
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        assert_eq!(trajectory.len(), 0);
+        assert!(trajectory.read().unwrap().is_none());
     }
 }
