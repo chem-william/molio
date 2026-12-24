@@ -745,13 +745,11 @@ impl PDBFormat {
             let three_prime_oxygen = atom_name_to_index.get("O3'");
             let five_prime_phosphorus = atom_name_to_index.get("P");
             if link_previous_nucleic
-                && let Some(&_) = five_prime_phosphorus
+                && let Some(&p_index) = five_prime_phosphorus
                 && resid == previous_residue_id + 1
             {
                 link_previous_nucleic = false;
-                if let Some(&o_index) = three_prime_oxygen {
-                    bonds_to_add.push((previous_carboxylic_id, o_index));
-                }
+                bonds_to_add.push((previous_carboxylic_id, p_index));
             }
             if let Some(&o_index) = three_prime_oxygen {
                 link_previous_nucleic = true;
@@ -2421,5 +2419,24 @@ END
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in atomic position is too big for representation in PDB format"
         );
+    }
+
+    #[test]
+    fn nucleic_residues_are_linked_through_the_phosphorus() {
+        let path = Path::new("./src/tests-data/pdb/2hkb.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+
+        let topology = frame.topology();
+        let atom = |residue: usize, name: &str| {
+            topology.residues()[residue]
+                .iter()
+                .copied()
+                .find(|&index| frame[index].name == name)
+                .unwrap()
+        };
+
+        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "P")).is_ok());
+        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "O3'")).is_err());
     }
 }
