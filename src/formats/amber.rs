@@ -603,10 +603,10 @@ enum Section {
     Polarizability,
 }
 
-impl TryFrom<&str> for Section {
-    type Error = Error;
+impl FromStr for Section {
+    type Err = Error;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "TITLE" => Ok(Section::Title),
             "POINTERS" => Ok(Section::Pointers),
@@ -1327,7 +1327,7 @@ impl AMBERTrajFormat {
                 )));
             }
             let section_name = line[6..].trim_ascii();
-            let Ok(section) = section_name.try_into() else {
+            let Ok(section) = section_name.parse::<Section>() else {
                 debug!("skipping unknown parm7 section: {section_name}");
                 end = Self::skip_section(&mut line, &mut reader, &mut already_read_flag_header);
                 continue;

@@ -13,14 +13,16 @@ use crate::property::{Property, PropertyKind};
 use crate::unit_cell::{self, UnitCell};
 use log::warn;
 use nalgebra::Matrix3;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 use std::str::SplitAsciiWhitespace;
 
 pub struct XYZFormat;
-type PropertiesList = BTreeMap<String, PropertyKind>;
+
+/// Names and kinds of the atomic properties, in the order of their columns.
+type PropertiesList = Vec<(String, PropertyKind)>;
 
 impl XYZFormat {
     /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
@@ -56,7 +58,7 @@ impl XYZFormat {
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
     ) -> Result<()> {
-        for (name, &kind) in properties {
+        for &(ref name, kind) in properties {
             if kind == PropertyKind::Vector3D {
                 // For Vector3D, collect all three components first
                 let x = tokens.next().ok_or(Error::MissingToken)?;
@@ -127,14 +129,14 @@ impl XYZFormat {
 
             match (count, &kind) {
                 (3, PropertyKind::Double) => {
-                    properties.insert(name.to_string(), PropertyKind::Vector3D);
+                    properties.push((name.to_string(), PropertyKind::Vector3D));
                 }
                 (1, k) => {
-                    properties.insert(name.to_string(), *k);
+                    properties.push((name.to_string(), *k));
                 }
                 (n, k) => {
                     for i in 0..n {
-                        properties.insert(format!("{name}_{i}"), *k);
+                        properties.push((format!("{name}_{i}"), *k));
                     }
                 }
             }
@@ -224,7 +226,8 @@ impl XYZFormat {
             return PropertiesList::new();
         }
 
-        let mut all_properties = HashMap::new();
+        // sorted by name to have reproducible output
+        let mut all_properties = BTreeMap::new();
         let mut partially_defined_already_warned = HashSet::new();
 
         // Process first atom to establish baseline properties
@@ -288,19 +291,14 @@ impl XYZFormat {
             }
         }
 
-        // Convert to BTreeMap for result
-        let mut results = PropertiesList::new();
-        for (name, kind) in all_properties {
-            results.insert(name, kind);
-        }
-        results
+        all_properties.into_iter().collect()
     }
 
     fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> String {
         let mut result = "Properties=species:S:1:pos:R:3".to_string();
 
         for property in properties {
-            let (prop_type, count) = match *property.1 {
+            let (prop_type, count) = match property.1 {
                 PropertyKind::String => ('S', 1),
                 PropertyKind::Bool => ('L', 1),
                 PropertyKind::Double => ('R', 1),
@@ -473,19 +471,19 @@ impl Codec for XYZFormat {
             write!(writer, "{name} {:?} {:?} {:?}", pos[0], pos[1], pos[2])?;
 
             for property in &properties {
-                let val = atom.properties.get(property.0).unwrap();
+                let val = atom.properties.get(&property.0).unwrap();
 
-                if *property.1 == PropertyKind::String {
+                if property.1 == PropertyKind::String {
                     write!(writer, " {}", val.expect_string())?;
-                } else if *property.1 == PropertyKind::Bool {
+                } else if property.1 == PropertyKind::Bool {
                     if val.expect_bool() {
                         write!(writer, " T")?;
                     } else {
                         write!(writer, " F")?;
                     }
-                } else if *property.1 == PropertyKind::Double {
+                } else if property.1 == PropertyKind::Double {
                     write!(writer, " {:?}", val.expect_double())?;
-                } else if *property.1 == PropertyKind::Vector3D {
+                } else if property.1 == PropertyKind::Vector3D {
                     let v = val.expect_vector3d();
                     write!(writer, " {:?} {:?} {:?}", v[0], v[1], v[2])?;
                 }
@@ -1021,6 +1019,31 @@ X 0.0 0.0 0.0
                 read.properties.get(key),
                 Some(&Property::String(value.to_string())),
                 "property {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn atomic_properties_follow_the_order_of_the_file() {
+        // the columns are not in alphabetical order, neither between the
+        // properties nor between the values of `many` (`many_10` < `many_2`)
+        const CONTENT: &str = "1
+Properties=species:S:1:pos:R:3:vel:R:3:tag:S:1:charge:R:1:many:R:11
+O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
+";
+        let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
+        std::fs::write(named_tmpfile.path(), CONTENT).unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        let properties = &frame[0].properties;
+        assert_eq!(properties["vel"], Property::Vector3D([1.0, 2.0, 3.0]));
+        assert_eq!(properties["tag"], Property::String("abc".to_string()));
+        assert_eq!(properties["charge"], Property::Double(-0.5));
+        for i in 0..11 {
+            assert_eq!(
+                properties[&format!("many_{i}")],
+                Property::Double(f64::from(i))
             );
         }
     }

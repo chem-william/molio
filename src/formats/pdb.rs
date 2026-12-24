@@ -745,13 +745,11 @@ impl PDBFormat {
             let three_prime_oxygen = atom_name_to_index.get("O3'");
             let five_prime_phosphorus = atom_name_to_index.get("P");
             if link_previous_nucleic
-                && let Some(&_) = five_prime_phosphorus
+                && let Some(&p_index) = five_prime_phosphorus
                 && resid == previous_residue_id + 1
             {
                 link_previous_nucleic = false;
-                if let Some(&o_index) = three_prime_oxygen {
-                    bonds_to_add.push((previous_carboxylic_id, o_index));
-                }
+                bonds_to_add.push((previous_carboxylic_id, p_index));
             }
             if let Some(&o_index) = three_prime_oxygen {
                 link_previous_nucleic = true;
@@ -994,6 +992,7 @@ impl Codec for PDBFormat {
                 }
                 Record::TITLE => {
                     if line.len() < 11 {
+                        buf.clear();
                         continue;
                     }
                     let end = line.len().min(80);
@@ -1092,8 +1091,10 @@ impl Codec for PDBFormat {
             buf.clear();
         }
 
-        if start == 0 {
-            Ok(Some(reader.stream_position()?))
+        // Handle a file without any END record, but not an empty one
+        let end = reader.stream_position()?;
+        if start == 0 && end > 0 {
+            Ok(Some(end))
         } else {
             Ok(None)
         }
@@ -2421,5 +2422,55 @@ END
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in atomic position is too big for representation in PDB format"
         );
+    }
+
+    #[test]
+    fn nucleic_residues_are_linked_through_the_phosphorus() {
+        let path = Path::new("./src/tests-data/pdb/2hkb.pdb");
+        let mut trajectory = Trajectory::open(path).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+
+        let topology = frame.topology();
+        let atom = |residue: usize, name: &str| {
+            topology.residues()[residue]
+                .iter()
+                .copied()
+                .find(|&index| frame[index].name == name)
+                .unwrap()
+        };
+
+        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "P")).is_ok());
+        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "O3'")).is_err());
+    }
+
+    #[test]
+    fn short_title_record() {
+        const CONTENT: &str = "\
+TITLE  X
+ATOM      1  N   ALA A   1       1.000   2.000   3.000  1.00  0.00           N
+ATOM      2  CA  ALA A   1       2.000   2.000   3.000  1.00  0.00           C
+END
+";
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        std::fs::write(named_tmpfile.path(), CONTENT).unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.len(), 2);
+        assert_eq!(frame[0].name, "N");
+        assert_eq!(frame.properties.get("name"), None);
+    }
+
+    #[test]
+    fn file_without_frames() {
+        // opening an empty file used to loop forever
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        assert_eq!(Trajectory::open(named_tmpfile.path()).unwrap().len(), 0);
+
+        let trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        trajectory.finish().unwrap();
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        assert_eq!(trajectory.len(), 0);
+        assert!(trajectory.read().unwrap().is_none());
     }
 }

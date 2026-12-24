@@ -32,6 +32,19 @@ pub struct SMIFormat {
     current_bond_order: BondOrder,
 }
 
+/// A step in writing a molecule as SMILES.
+enum WriteStep {
+    /// Write the atom `current`, bonded to the already written atom `previous`.
+    /// They are the same for the first atom of a molecule.
+    Atom {
+        previous: usize,
+        current: usize,
+        starts_branch: bool,
+    },
+    /// Close the branch after all of its atoms are written.
+    EndBranch,
+}
+
 impl From<BondKind> for BondOrder {
     fn from(value: BondKind) -> Self {
         match value {
@@ -161,6 +174,33 @@ impl SMIFormat {
         }
 
         ring_atoms
+    }
+
+    /// Returns, for each atom, the atoms to write as its continuations, in order.
+    ///
+    /// These are the bonds of a depth-first walk. The remaining bonds close
+    /// rings, so a neighbor reached first through a ring is not included.
+    fn find_children(adj_list: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let mut children = vec![Vec::new(); adj_list.len()];
+        let mut visited = vec![false; adj_list.len()];
+
+        for start in 0..adj_list.len() {
+            let mut stack = vec![(start, start)];
+            while let Some((previous, current)) = stack.pop() {
+                if visited[current] {
+                    continue;
+                }
+                visited[current] = true;
+                if current != previous {
+                    children[previous].push(current);
+                }
+                for &neighbor in adj_list[current].iter().rev() {
+                    stack.push((current, neighbor));
+                }
+            }
+        }
+
+        children
     }
 
     /// Returns `Some(int_part)` if `value` has no fractional part;
@@ -518,8 +558,8 @@ impl Codec for SMIFormat {
         }
 
         let ring_atoms = SMIFormat::find_rings(&adj_list);
+        let children = SMIFormat::find_children(&adj_list);
         let mut written = vec![false; frame.len()];
-        let mut branch_stack = 0;
 
         let mut ring_stack: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         let mut ring_count = 0;
@@ -538,23 +578,29 @@ impl Codec for SMIFormat {
             // We have found an atom that has not yet been printed! Now we must print it out
             // along with all of its connections (the entire component).
 
-            // A structure to store a depth first like search through the component.
-            let mut atoms_to_process: Vec<(usize, usize, bool)> =
-                vec![(start_atom, start_atom, false)];
+            // The steps left to write, last one first.
+            let mut steps = vec![WriteStep::Atom {
+                previous: start_atom,
+                current: start_atom,
+                starts_branch: false,
+            }];
 
-            while let Some((previous_atom, current_atom, needs_branch)) = atoms_to_process.pop() {
-                // Skip if we've already written this atom
-                if written[current_atom] {
+            while let Some(step) = steps.pop() {
+                let WriteStep::Atom {
+                    previous: previous_atom,
+                    current: current_atom,
+                    starts_branch,
+                } = step
+                else {
+                    write!(writer, ")")?;
                     continue;
-                }
+                };
 
                 let current_atom_bonds = &adj_list[current_atom];
                 written[current_atom] = true;
 
-                // If this node needs a branching '('
-                if needs_branch {
+                if starts_branch {
                     write!(writer, "(")?;
-                    branch_stack += 1;
                 }
 
                 // Print the bond symbol unless this is the very first atom in this chain
@@ -564,16 +610,12 @@ impl Codec for SMIFormat {
                 }
                 SMIFormat::write_atom_smiles(writer, &frame[current_atom])?;
 
-                // Prevent printing of additional '('
-                let mut ring_start = 0;
-
                 // We already know all rings in the structure, so the number of potential rings
                 // for the current atom can be printed.
                 let any_rings = ring_atoms.get(&current_atom);
                 if let Some(&count) = any_rings {
                     for _ in 0..count {
                         ring_count += 1;
-                        ring_start += 1;
 
                         if ring_count >= 10 {
                             write!(writer, "%{ring_count}")?;
@@ -584,9 +626,6 @@ impl Codec for SMIFormat {
                         ring_stack.entry(current_atom).or_default().push(ring_count);
                     }
                 }
-
-                // Avoid the printing of branch begin/end
-                let mut ring_end = 0;
 
                 // Find all ring connections first
                 for &neighbor in current_atom_bonds {
@@ -620,42 +659,24 @@ impl Codec for SMIFormat {
                         if rings.is_empty() {
                             ring_stack.remove(&neighbor);
                         }
-
-                        ring_end += 1;
                     }
                 }
 
-                // Handle branching
-                let mut neighbors_printed = 0;
-                for neighbor in current_atom_bonds.iter().rev() {
-                    let neighbor = *neighbor;
-
-                    // prevent back tracking
-                    if neighbor == previous_atom {
-                        continue;
+                // Every continuation but the last one is a branch
+                if let Some((&last, branches)) = children[current_atom].split_last() {
+                    steps.push(WriteStep::Atom {
+                        previous: current_atom,
+                        current: last,
+                        starts_branch: false,
+                    });
+                    for &branch in branches.iter().rev() {
+                        steps.push(WriteStep::EndBranch);
+                        steps.push(WriteStep::Atom {
+                            previous: current_atom,
+                            current: branch,
+                            starts_branch: true,
+                        });
                     }
-
-                    // This got taken care of by printing a ring
-                    if written[neighbor] {
-                        continue;
-                    }
-
-                    // To print a start bracket, we need to be branching (> 2 non-ring bonds)
-                    // and we don't want to branch the last neighbor printed
-                    let needs_to_branch = neighbors_printed != 0 && neighbors_printed > ring_start;
-
-                    // Depth First Search like recursion
-                    atoms_to_process.push((current_atom, neighbor, needs_to_branch));
-
-                    // we printed a neighbor, if there's more than 1 neighbor, then we need to
-                    // branch for all but the last neighbor
-                    neighbors_printed += 1;
-                }
-
-                // End of branch
-                if current_atom_bonds.len() - ring_end == 1 && branch_stack != 0 {
-                    write!(writer, ")")?;
-                    branch_stack -= 1;
                 }
             }
             first_atom = false;
@@ -1203,5 +1224,27 @@ O.O.O
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(EXPECTED_CONTENT, contents);
+    }
+
+    #[test]
+    fn write_branches_on_ring_atoms() {
+        // a substituent of a ring atom must not end up on another substituent
+        const SMILES: &str = "\
+C1(CCCC1)(O)CC
+C1(C(C1)C)(C)C
+C12(CC1C2)(C)CC
+C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
+";
+        let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(input.path(), SMILES).unwrap();
+
+        let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = Trajectory::create(output.path()).unwrap();
+        for frame in Trajectory::open(input.path()).unwrap() {
+            writer.write(&frame.unwrap()).unwrap();
+        }
+        writer.finish().unwrap();
+
+        assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
     }
 }
