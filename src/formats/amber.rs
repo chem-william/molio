@@ -794,136 +794,180 @@ fn symbol_from_atomic_number(n: i64) -> &'static str {
     }
 }
 
+/// Standard atomic weights (IUPAC 2021).
+// TODO: maybe use mendeleev?
+const ATOMIC_WEIGHTS: &[(f64, &str)] = &[
+    (1.008, "H"),
+    (4.003, "He"),
+    (6.941, "Li"),
+    (9.012, "Be"),
+    (10.811, "B"),
+    (12.011, "C"),
+    (14.007, "N"),
+    (15.999, "O"),
+    (18.998, "F"),
+    (20.180, "Ne"),
+    (22.990, "Na"),
+    (24.305, "Mg"),
+    (26.982, "Al"),
+    (28.086, "Si"),
+    (30.974, "P"),
+    (32.060, "S"),
+    (35.450, "Cl"),
+    (39.948, "Ar"),
+    (39.098, "K"),
+    (40.078, "Ca"),
+    (44.956, "Sc"),
+    (47.867, "Ti"),
+    (50.942, "V"),
+    (51.996, "Cr"),
+    (54.938, "Mn"),
+    (55.845, "Fe"),
+    (58.933, "Co"),
+    (58.693, "Ni"),
+    (63.546, "Cu"),
+    (65.380, "Zn"),
+    (69.723, "Ga"),
+    (72.630, "Ge"),
+    (74.922, "As"),
+    (78.971, "Se"),
+    (79.904, "Br"),
+    (83.798, "Kr"),
+    (85.468, "Rb"),
+    (87.620, "Sr"),
+    (88.906, "Y"),
+    (91.224, "Zr"),
+    (92.906, "Nb"),
+    (95.950, "Mo"),
+    (98.000, "Tc"),
+    (101.070, "Ru"),
+    (102.906, "Rh"),
+    (106.420, "Pd"),
+    (107.868, "Ag"),
+    (112.414, "Cd"),
+    (114.818, "In"),
+    (118.710, "Sn"),
+    (121.760, "Sb"),
+    (127.600, "Te"),
+    (126.904, "I"),
+    (131.293, "Xe"),
+    (132.905, "Cs"),
+    (137.327, "Ba"),
+    (138.905, "La"),
+    (140.116, "Ce"),
+    (140.908, "Pr"),
+    (144.242, "Nd"),
+    (145.000, "Pm"),
+    (150.360, "Sm"),
+    (151.964, "Eu"),
+    (157.250, "Gd"),
+    (158.925, "Tb"),
+    (162.500, "Dy"),
+    (164.930, "Ho"),
+    (167.259, "Er"),
+    (168.934, "Tm"),
+    (173.054, "Yb"),
+    (174.967, "Lu"),
+    (178.490, "Hf"),
+    (180.948, "Ta"),
+    (183.840, "W"),
+    (186.207, "Re"),
+    (190.230, "Os"),
+    (192.217, "Ir"),
+    (195.084, "Pt"),
+    (196.967, "Au"),
+    (200.592, "Hg"),
+    (204.383, "Tl"),
+    (207.200, "Pb"),
+    (208.980, "Bi"),
+    (209.000, "Po"),
+    (210.000, "At"),
+    (222.000, "Rn"),
+    (223.000, "Fr"),
+    (226.000, "Ra"),
+    (227.000, "Ac"),
+    (232.038, "Th"),
+    (231.036, "Pa"),
+    (238.029, "U"),
+    (237.000, "Np"),
+    (244.000, "Pu"),
+    (243.000, "Am"),
+    (247.000, "Cm"),
+    (247.000, "Bk"),
+    (251.000, "Cf"),
+    (252.000, "Es"),
+    (257.000, "Fm"),
+    (258.000, "Md"),
+    (259.000, "No"),
+    (262.000, "Lr"),
+    (267.000, "Rf"),
+    (268.000, "Db"),
+    (271.000, "Sg"),
+    (272.000, "Bh"),
+    (270.000, "Hs"),
+    (276.000, "Mt"),
+    (281.000, "Ds"),
+    (280.000, "Rg"),
+    (285.000, "Cn"),
+    (284.000, "Nh"),
+    (289.000, "Fl"),
+    (288.000, "Mc"),
+    (293.000, "Lv"),
+    (292.000, "Ts"),
+    (294.000, "Og"),
+];
+
+/// Largest difference between a mass and the atomic weight of its element.
+const MASS_TOLERANCE: f64 = 0.2;
+
+/// Find the element of an atom from its name and mass.
+///
+/// The name alone is ambiguous (`CA` is an alpha carbon or calcium), and so is the mass when
+/// hydrogen mass repartitioning moved mass from the heavy atoms to their hydrogens (a nitrogen with
+/// one hydrogen weighs as much as a carbon). The name gives the possible elements and the mass
+/// decides between them. If none of them fits, only the mass is used.
+fn guess_symbol(name: &str, mass: f64) -> &'static str {
+    // some hydrogens are named like `1HB`
+    let name = name.trim_start_matches(|c: char| c.is_ascii_digit());
+    ATOMIC_WEIGHTS
+        .iter()
+        .filter(|(weight, symbol)| {
+            name.get(..symbol.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(symbol))
+                && is_possible_mass(symbol, *weight, mass)
+        })
+        .min_by(|a, b| (a.0 - mass).abs().total_cmp(&(b.0 - mass).abs()))
+        .map_or_else(|| symbol_from_mass(mass), |(_, symbol)| symbol)
+}
+
+/// Check if an atom of the given element can have this mass, with or without hydrogen mass
+/// repartitioning.
+fn is_possible_mass(symbol: &str, weight: f64, mass: f64) -> bool {
+    // Hydrogens are made at most four times heavier, so each takes up to 3.024 from its heavy atom.
+    const MAX_SHIFT: f64 = 3.024;
+    let (lost, gained) = match symbol {
+        "H" => (0.0, MAX_SHIFT),
+        // a hydrogen named `HE` can weigh 4.0 or 4.032, so helium must match closely
+        "He" => return (mass - weight).abs() < 0.002,
+        "B" | "C" | "N" | "Si" => (3.0 * MAX_SHIFT, 0.0),
+        "O" | "P" | "S" => (2.0 * MAX_SHIFT, 0.0),
+        _ => (0.0, 0.0),
+    };
+    (weight - lost - MASS_TOLERANCE..=weight + gained + MASS_TOLERANCE).contains(&mass)
+}
+
+/// Find the element with the closest atomic weight.
 fn symbol_from_mass(mass: f64) -> &'static str {
-    // Standard atomic weights (IUPAC 2021); find the element with the closest mass.
-    // TODO: maybe use mendeleev?
-    const ENTRIES: &[(f64, &str)] = &[
-        (1.008, "H"),
-        (4.003, "He"),
-        (6.941, "Li"),
-        (9.012, "Be"),
-        (10.811, "B"),
-        (12.011, "C"),
-        (14.007, "N"),
-        (15.999, "O"),
-        (18.998, "F"),
-        (20.180, "Ne"),
-        (22.990, "Na"),
-        (24.305, "Mg"),
-        (26.982, "Al"),
-        (28.086, "Si"),
-        (30.974, "P"),
-        (32.060, "S"),
-        (35.450, "Cl"),
-        (39.948, "Ar"),
-        (39.098, "K"),
-        (40.078, "Ca"),
-        (44.956, "Sc"),
-        (47.867, "Ti"),
-        (50.942, "V"),
-        (51.996, "Cr"),
-        (54.938, "Mn"),
-        (55.845, "Fe"),
-        (58.933, "Co"),
-        (58.693, "Ni"),
-        (63.546, "Cu"),
-        (65.380, "Zn"),
-        (69.723, "Ga"),
-        (72.630, "Ge"),
-        (74.922, "As"),
-        (78.971, "Se"),
-        (79.904, "Br"),
-        (83.798, "Kr"),
-        (85.468, "Rb"),
-        (87.620, "Sr"),
-        (88.906, "Y"),
-        (91.224, "Zr"),
-        (92.906, "Nb"),
-        (95.950, "Mo"),
-        (98.000, "Tc"),
-        (101.070, "Ru"),
-        (102.906, "Rh"),
-        (106.420, "Pd"),
-        (107.868, "Ag"),
-        (112.414, "Cd"),
-        (114.818, "In"),
-        (118.710, "Sn"),
-        (121.760, "Sb"),
-        (127.600, "Te"),
-        (126.904, "I"),
-        (131.293, "Xe"),
-        (132.905, "Cs"),
-        (137.327, "Ba"),
-        (138.905, "La"),
-        (140.116, "Ce"),
-        (140.908, "Pr"),
-        (144.242, "Nd"),
-        (145.000, "Pm"),
-        (150.360, "Sm"),
-        (151.964, "Eu"),
-        (157.250, "Gd"),
-        (158.925, "Tb"),
-        (162.500, "Dy"),
-        (164.930, "Ho"),
-        (167.259, "Er"),
-        (168.934, "Tm"),
-        (173.054, "Yb"),
-        (174.967, "Lu"),
-        (178.490, "Hf"),
-        (180.948, "Ta"),
-        (183.840, "W"),
-        (186.207, "Re"),
-        (190.230, "Os"),
-        (192.217, "Ir"),
-        (195.084, "Pt"),
-        (196.967, "Au"),
-        (200.592, "Hg"),
-        (204.383, "Tl"),
-        (207.200, "Pb"),
-        (208.980, "Bi"),
-        (209.000, "Po"),
-        (210.000, "At"),
-        (222.000, "Rn"),
-        (223.000, "Fr"),
-        (226.000, "Ra"),
-        (227.000, "Ac"),
-        (232.038, "Th"),
-        (231.036, "Pa"),
-        (238.029, "U"),
-        (237.000, "Np"),
-        (244.000, "Pu"),
-        (243.000, "Am"),
-        (247.000, "Cm"),
-        (247.000, "Bk"),
-        (251.000, "Cf"),
-        (252.000, "Es"),
-        (257.000, "Fm"),
-        (258.000, "Md"),
-        (259.000, "No"),
-        (262.000, "Lr"),
-        (267.000, "Rf"),
-        (268.000, "Db"),
-        (271.000, "Sg"),
-        (272.000, "Bh"),
-        (270.000, "Hs"),
-        (276.000, "Mt"),
-        (281.000, "Ds"),
-        (280.000, "Rg"),
-        (285.000, "Cn"),
-        (284.000, "Nh"),
-        (289.000, "Fl"),
-        (288.000, "Mc"),
-        (293.000, "Lv"),
-        (292.000, "Ts"),
-        (294.000, "Og"),
-    ];
-    const THRESHOLD: f64 = 0.2;
-    ENTRIES
+    ATOMIC_WEIGHTS
         .iter()
         .min_by(|a, b| (a.0 - mass).abs().partial_cmp(&(b.0 - mass).abs()).unwrap())
         .and_then(|(m, sym)| {
             let diff = (m - mass).abs();
-            if diff > THRESHOLD { None } else { Some(*sym) }
+            if diff > MASS_TOLERANCE {
+                None
+            } else {
+                Some(*sym)
+            }
         })
         .map_or("", |sym| sym)
 }
@@ -1603,7 +1647,7 @@ impl AMBERTrajFormat {
             let symbol = if let Some(ref nums) = atomic_numbers {
                 symbol_from_atomic_number(nums[i]).to_string()
             } else if let Some(ref m) = masses {
-                symbol_from_mass(m[i]).to_string()
+                guess_symbol(&name, m[i]).to_string()
             } else {
                 name.clone()
             };
@@ -1773,6 +1817,7 @@ mod tests {
     use netcdf3::{DataSet, FileReader, FileWriter, Version};
     use tempfile::Builder;
 
+    use super::guess_symbol;
     use crate::{
         bond::Bond,
         frame::Frame,
@@ -1939,28 +1984,51 @@ mod tests {
 
     #[test]
     fn read_topology_no_atomic_number() {
-        // the file uses Hydrogen Mass Repartioning so it's difficult to directly estimate the masses
-        // therefore, in the following, we only check the name
+        // the file uses hydrogen mass repartitioning, so the masses alone do not give the elements
         let path = Path::new("./src/tests-data/amber/7OAP_BA4_dry_no_atomic_number.nc");
         let mut trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 500);
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4931);
 
-        let topology = frame.topology();
-        assert_eq!(topology.len(), 4931);
-        assert_eq!(topology[0].name, "N");
-        assert_eq!(topology[0].symbol, "");
-        assert_eq!(topology[1].name, "H1");
-        assert_eq!(topology[1].symbol, "");
-        assert_eq!(topology[2].name, "H2");
-        assert_eq!(topology[2].symbol, "");
-        assert_eq!(topology[39].name, "CB");
-        assert_eq!(topology[39].symbol, "");
+        // the same system, with the atomic numbers
+        let path = Path::new("./src/tests-data/amber/7OAP_BA4_dry.nc");
+        let reference = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        assert_eq!(reference.len(), 4931);
 
-        // the last atom actually has the correct weight
-        assert_eq!(topology.atoms().last().unwrap().name, "O");
-        assert_eq!(topology.atoms().last().unwrap().symbol, "O");
+        for (i, (atom, expected)) in frame.iter().zip(reference.iter()).enumerate() {
+            assert_eq!(atom.name, expected.name, "atom {i}");
+            assert_eq!(atom.symbol, expected.symbol, "atom {i} ({})", atom.name);
+        }
+    }
+
+    #[test]
+    fn guess_symbol_from_name_and_mass() {
+        // the same names with the masses of different elements
+        assert_eq!(guess_symbol("CA", 12.01), "C");
+        assert_eq!(guess_symbol("CA", 9.994), "C");
+        assert_eq!(guess_symbol("CA", 40.08), "Ca");
+        assert_eq!(guess_symbol("CD", 7.978), "C");
+        assert_eq!(guess_symbol("CD", 112.41), "Cd");
+        assert_eq!(guess_symbol("NA", 14.01), "N");
+        assert_eq!(guess_symbol("NA", 22.99), "Na");
+        assert_eq!(guess_symbol("HG", 3.024), "H");
+        assert_eq!(guess_symbol("HG", 200.59), "Hg");
+        assert_eq!(guess_symbol("HE", 4.0), "H");
+        assert_eq!(guess_symbol("HE", 4.032), "H");
+        assert_eq!(guess_symbol("HE", 4.0026), "He");
+
+        assert_eq!(guess_symbol("Cl-", 35.45), "Cl");
+        assert_eq!(guess_symbol("1HB", 3.024), "H");
+
+        // the name does not start with the symbol of the element
+        assert_eq!(guess_symbol("SOD", 22.99), "Na");
+        assert_eq!(guess_symbol("POT", 39.098), "K");
+        assert_eq!(guess_symbol("CES", 132.905), "Cs");
+        assert_eq!(guess_symbol("", 15.999), "O");
+
+        // extra points are not atoms
+        assert_eq!(guess_symbol("EPW", 0.0), "");
     }
 
     #[test]
