@@ -5,23 +5,23 @@
 
 // The README examples use XYZ files, so only run them as doctests when `xyz` is enabled.
 #![cfg_attr(any(not(doctest), feature = "xyz"), doc = include_str!("../README.md"))]
-pub mod angle;
-pub mod atom;
-pub mod bond;
+mod angle;
+mod atom;
+mod bond;
 mod connectivity;
-pub mod dihedral;
-pub mod error;
+mod dihedral;
+mod error;
 #[cfg(feature = "xyz")]
 mod extendedxyzparser;
-pub mod format;
+mod format;
 mod formats;
-pub mod frame;
-pub mod improper;
-pub mod property;
-pub mod residue;
-pub mod topology;
-pub mod trajectory;
-pub mod unit_cell;
+mod frame;
+mod improper;
+mod property;
+mod residue;
+mod topology;
+mod trajectory;
+mod unit_cell;
 
 pub use crate::angle::Angle;
 pub use crate::atom::Atom;
