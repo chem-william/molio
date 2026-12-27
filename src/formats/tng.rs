@@ -145,7 +145,7 @@ impl TNGFormat {
 
         frame.properties.insert(
             "simulation_step".into(),
-            crate::property::Property::Double(self.simulation_steps[self.index] as f64),
+            self.simulation_steps[self.index].into(),
         );
         let natoms = self.tng.traj.num_particles_get() as usize;
         debug_assert!(natoms > 0);
@@ -448,9 +448,9 @@ mod tests {
                 .properties
                 .get("simulation_step")
                 .unwrap()
-                .as_double()
+                .as_integer()
                 .unwrap(),
-            0.0
+            0
         );
         assert_approx_eq!(
             frame.properties.get("time").unwrap().as_double().unwrap(),
@@ -480,9 +480,9 @@ mod tests {
                 .properties
                 .get("simulation_step")
                 .unwrap()
-                .as_double()
+                .as_integer()
                 .unwrap(),
-            50.0
+            50
         );
         assert_approx_eq!(
             frame.properties.get("time").unwrap().as_double().unwrap(),
@@ -560,9 +560,9 @@ mod tests {
                 .properties
                 .get("simulation_step")
                 .unwrap()
-                .as_double()
+                .as_integer()
                 .unwrap(),
-            0.0
+            0
         );
         assert_approx_eq!(
             frame.properties.get("time").unwrap().as_double().unwrap(),
@@ -577,9 +577,9 @@ mod tests {
                 .properties
                 .get("simulation_step")
                 .unwrap()
-                .as_double()
+                .as_integer()
                 .unwrap(),
-            25000.0
+            25000
         );
         assert_approx_eq!(
             frame.properties.get("time").unwrap().as_double().unwrap(),
@@ -594,9 +594,9 @@ mod tests {
                 .properties
                 .get("simulation_step")
                 .unwrap()
-                .as_double()
+                .as_integer()
                 .unwrap(),
-            50000.0
+            50000
         );
         assert_approx_eq!(
             frame.properties.get("time").unwrap().as_double().unwrap(),

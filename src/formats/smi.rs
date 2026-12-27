@@ -504,7 +504,7 @@ impl Codec for SMIFormat {
                     if let Some(hcount) = hcount {
                         new_atom.properties.insert(
                             "hydrogen_count".to_string(),
-                            Property::Double(f64::from(u8::from(&hcount))),
+                            Property::Integer(i64::from(u8::from(&hcount))),
                         );
                     }
 
@@ -929,12 +929,12 @@ mod tests {
         let frame = trajectory.read_at(6).unwrap().unwrap();
         assert_eq!(
             *frame[0].properties.get("hydrogen_count").unwrap(),
-            Property::Double(2.0)
+            Property::Integer(2)
         );
         assert_eq!(frame[0].charge, 1.0);
         assert_eq!(
             *frame[2].properties.get("hydrogen_count").unwrap(),
-            Property::Double(1.0)
+            Property::Integer(1)
         );
         assert_eq!(frame[2].charge, 2.0);
 
