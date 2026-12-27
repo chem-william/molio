@@ -6,7 +6,7 @@
 
 use crate::atom::Atom;
 use crate::bond::BondOrder;
-use crate::property::{Property, PropertyKind};
+use crate::property::Property;
 use crate::residue::Residue;
 use crate::topology::Topology;
 use crate::{error::Result, format::Codec, frame::Frame};
@@ -214,6 +214,16 @@ impl SMIFormat {
         }
     }
 
+    /// Returns the value of `property` if it is a number without a fractional
+    /// part, and not 0.
+    fn integer_property(property: &Property) -> Option<i64> {
+        match *property {
+            Property::Integer(value) => Some(value).filter(|&value| value != 0),
+            Property::Double(value) => Self::as_integer(value).map(i64::from),
+            _ => None,
+        }
+    }
+
     fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> Result<()> {
         let mut needs_brackets = false;
         let mut symbol = atom.symbol.clone();
@@ -236,44 +246,36 @@ impl SMIFormat {
             needs_brackets = true;
         }
 
-        let smi_class = if let Some(smi_class_prop) = atom.properties.get("smiles_class") {
-            if smi_class_prop.kind() == PropertyKind::Double {
-                if let Some(val) = SMIFormat::as_integer(smi_class_prop.expect_double()) {
-                    if val >= 0 {
-                        needs_brackets = true;
-                        Some(smi_class_prop)
-                    } else {
-                        warn!("the 'smiles_class' property must be an integer >= 0: {val}");
-                        None
-                    }
-                } else {
-                    None
-                }
-            } else {
+        let smi_class = match atom
+            .properties
+            .get("smiles_class")
+            .and_then(SMIFormat::integer_property)
+        {
+            Some(val) if val >= 0 => {
+                needs_brackets = true;
+                Some(val)
+            }
+            Some(val) => {
+                warn!("the 'smiles_class' property must be an integer >= 0: {val}");
                 None
             }
-        } else {
-            None
+            None => None,
         };
 
-        let explicit_h = if let Some(explicit_h_prop) = atom.properties.get("hydrogen_count") {
-            if explicit_h_prop.kind() == PropertyKind::Double {
-                if let Some(val) = SMIFormat::as_integer(explicit_h_prop.expect_double()) {
-                    if val >= 0 {
-                        needs_brackets = true;
-                        Some(val)
-                    } else {
-                        warn!("the 'hydrogen_count' property must be an integer >= 0: {val}");
-                        None
-                    }
-                } else {
-                    None
-                }
-            } else {
+        let explicit_h = match atom
+            .properties
+            .get("hydrogen_count")
+            .and_then(SMIFormat::integer_property)
+        {
+            Some(val) if val >= 0 => {
+                needs_brackets = true;
+                Some(val)
+            }
+            Some(val) => {
+                warn!("the 'hydrogen_count' property must be an integer >= 0: {val}");
                 None
             }
-        } else {
-            None
+            None => None,
         };
 
         // Charge is similar to mass. It must be an integer, otherwise it is ignored
@@ -317,7 +319,7 @@ impl SMIFormat {
         write!(writer, "{symbol}")?;
 
         if let Some(smi_class) = smi_class {
-            write!(writer, ":{}", smi_class.expect_double())?;
+            write!(writer, ":{smi_class}")?;
         }
 
         let mut is_good_tag = false;
@@ -1185,10 +1187,10 @@ O.O.O
             .insert("is_aromatic".to_string(), Property::Bool(true));
         frame[2]
             .properties
-            .insert("smiles_class".to_string(), Property::Double(1.0));
+            .insert("smiles_class".to_string(), Property::Integer(1));
         frame[2]
             .properties
-            .insert("hydrogen_count".to_string(), Property::Double(1.0));
+            .insert("hydrogen_count".to_string(), Property::Integer(1));
         frame[2]
             .properties
             .insert("chirality".to_string(), Property::String("CCW".to_string()));

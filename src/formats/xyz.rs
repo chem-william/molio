@@ -99,7 +99,8 @@ impl XYZFormat {
         for chunk in fields.as_chunks::<3>().0 {
             let name = chunk[0];
             let kind = match chunk[1] {
-                "R" | "I" => PropertyKind::Double,
+                "R" => PropertyKind::Double,
+                "I" => PropertyKind::Integer,
                 "S" => PropertyKind::String,
                 "L" => PropertyKind::Bool,
                 unknown => {
@@ -118,7 +119,8 @@ impl XYZFormat {
             }
 
             match (count, &kind) {
-                (3, PropertyKind::Double) => {
+                // there is no vector of integers
+                (3, PropertyKind::Double | PropertyKind::Integer) => {
                     properties.push((name.to_string(), PropertyKind::Vector3D));
                 }
                 (1, k) => {
@@ -143,6 +145,7 @@ impl XYZFormat {
                 .unwrap_or_else(|_| Property::String(value.to_string()));
         }
 
+        // The comment line has no types, so numbers are always read as `Double`.
         // Try parsing as vector/matrix
         let parts: Vec<&str> = value.split_whitespace().collect();
         match parts.len() {
@@ -318,6 +321,7 @@ impl XYZFormat {
             let (prop_type, count) = match property.1 {
                 PropertyKind::String => ('S', 1),
                 PropertyKind::Bool => ('L', 1),
+                PropertyKind::Integer => ('I', 1),
                 PropertyKind::Double => ('R', 1),
                 PropertyKind::Vector3D => ('R', 3),
                 PropertyKind::Matrix3x3 => ('R', 9),
@@ -390,6 +394,7 @@ impl XYZFormat {
             match item.1 {
                 Property::String(value) => write!(result, "\"{value}\"").unwrap(),
                 Property::Bool(value) => result.push_str(if *value { "T" } else { "F" }),
+                Property::Integer(value) => write!(result, "{value}").unwrap(),
                 Property::Double(value) => write!(result, "{value:?}").unwrap(),
                 Property::Vector3D(vector) => {
                     write!(result, "\"{}\"", Self::join_values(vector)).unwrap();
@@ -502,6 +507,10 @@ impl Codec for XYZFormat {
                     }
                     Property::Bool(value) => {
                         write!(writer, " {}", if *value { "T" } else { "F" })?;
+                        continue;
+                    }
+                    Property::Integer(value) => {
+                        write!(writer, " {value}")?;
                         continue;
                     }
                     Property::Double(value) => std::slice::from_ref(value),
@@ -648,7 +657,7 @@ mod tests {
         assert!(!frame[6].properties["bool"].expect_bool());
         assert!(!frame[7].properties["bool"].expect_bool());
 
-        assert_approx_eq!(frame[0].properties["int"].expect_double(), 33.0);
+        assert_eq!(frame[0].properties["int"].expect_integer(), 33);
         assert_eq!(frame[0].properties["strings_0"].expect_string(), "bar");
         assert_eq!(frame[0].properties["strings_1"].expect_string(), "\"test\"");
     }
@@ -711,7 +720,7 @@ mod tests {
         assert_read_at_fails!(2);
     }
     #[test]
-    #[should_panic(expected = "failed to parse number")]
+    #[should_panic(expected = "failed to parse integer")]
     fn read_bad_files3() {
         assert_read_at_fails!(3);
     }
@@ -1139,5 +1148,41 @@ H 0.0 0.0 0.0 10.0 11.0 12.0 13.0 14.0 15.0 16.0 17.0 18.0 10.0 10.5 9.0
         assert_eq!(read[1].properties["matrix_8"], 18.0.into());
         assert_eq!(read[1].properties["vector_1"], 10.5.into());
         assert_eq!(read[1].properties["z"], 9.0.into());
+    }
+
+    #[test]
+    fn integer_atomic_properties() {
+        let read = |content: &str| {
+            let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+            std::fs::write(file.path(), content).unwrap();
+            Trajectory::open(file.path()).unwrap().read()
+        };
+
+        // the id can not be represented by a `f64`
+        const CONTENT: &str = "1
+Properties=species:S:1:pos:R:3:id:I:1:image:I:3:pair:I:2 step=5
+O 0.0 0.0 0.0 9007199254740993 0 -1 2 7 -8
+";
+        let mut frame = read(CONTENT).unwrap().unwrap();
+        let properties = &frame[0].properties;
+        assert_eq!(properties["id"], Property::Integer(9_007_199_254_740_993));
+        assert_eq!(properties["image"], Property::Vector3D([0.0, -1.0, 2.0]));
+        assert_eq!(properties["pair_0"], Property::Integer(7));
+        assert_eq!(properties["pair_1"], Property::Integer(-8));
+        // the comment line does not have types
+        assert_eq!(frame.properties["step"], Property::Double(5.0));
+
+        frame.properties.insert("step".into(), 5.into());
+        let (content, _) = write_and_read(&frame);
+        assert_eq!(
+            content,
+            "1
+Properties=species:S:1:pos:R:3:id:I:1:image:R:3:pair_0:I:1:pair_1:I:1 step=5
+O 0.0 0.0 0.0 9007199254740993 0.0 -1.0 2.0 7 -8
+"
+        );
+
+        let error = read("1\nProperties=species:S:1:pos:R:3:id:I:1\nO 0 0 0 1.5\n").unwrap_err();
+        assert!(error.to_string().contains("failed to parse integer '1.5'"));
     }
 }
