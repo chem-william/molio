@@ -61,19 +61,21 @@ pub struct ResidueMut<'a> {
 }
 
 impl Residue {
+    /// Creates a residue called `name`, without an id.
     #[must_use]
-    pub fn new(name: impl Into<String>, id: i64) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
-            id: Some(id),
             ..Default::default()
         }
     }
 
+    /// Creates a residue called `name` with the given `id`.
     #[must_use]
-    pub fn from_name(name: impl Into<String>) -> Self {
+    pub fn with_id(name: impl Into<String>, id: i64) -> Self {
         Self {
             name: name.into(),
+            id: Some(id),
             ..Default::default()
         }
     }
@@ -129,7 +131,7 @@ mod tests {
 
     #[test]
     fn iter_yields_atoms_in_order() {
-        let mut residue = Residue::from_name("ALA");
+        let mut residue = Residue::new("ALA");
         residue.add_atom(3);
         residue.add_atom(1);
         residue.add_atom(2);

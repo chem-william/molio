@@ -1536,7 +1536,7 @@ impl AMBERTrajFormat {
                     .get(i + 1)
                     .copied()
                     .unwrap_or(pointers.NATOM + 1);
-                let mut residue = Residue::from_name(label);
+                let mut residue = Residue::new(label);
                 residue.id = Some(i as i64 + 1);
                 for id in start..end {
                     residue.add_atom((id - 1) as usize);

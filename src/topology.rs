@@ -407,7 +407,7 @@ mod tests {
         topology.add_atom(Atom::new("O"));
 
         // Create a residue
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         residue.add_atom(1);
 
@@ -416,7 +416,7 @@ mod tests {
         assert_eq!(topology.residues().len(), 1);
 
         // Create another residue with an atom already assigned to the first residue
-        let mut residue2 = Residue::new("GLY", 2);
+        let mut residue2 = Residue::with_id("GLY", 2);
         residue2.add_atom(1); // Already in first residue
         residue2.add_atom(2);
 
@@ -431,7 +431,7 @@ mod tests {
         let mut topology = Topology::default();
         topology.add_atom(Atom::new("C"));
 
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         residue.add_atom(1);
 
@@ -449,7 +449,7 @@ mod tests {
     fn check_resize_with_residues() {
         let mut topology = Topology::default();
         topology.resize(3).unwrap();
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(1);
         topology.add_residue(residue).unwrap();
 
@@ -469,7 +469,7 @@ mod tests {
         let mut topology = Topology::default();
         topology.resize(6).unwrap();
         for (name, first) in [("ALA", 0), ("GLY", 2), ("HOH", 4)] {
-            let mut residue = Residue::from_name(name);
+            let mut residue = Residue::new(name);
             residue.add_atom(first);
             residue.add_atom(first + 1);
             topology.add_residue(residue).unwrap();
@@ -517,7 +517,7 @@ mod tests {
         topology.add_atom(Atom::new("H"));
 
         // Create and add a residue
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         assert!(topology.add_residue(residue).is_ok());
 
@@ -534,7 +534,7 @@ mod tests {
     fn residue_mut() {
         let mut topology = Topology::default();
         topology.add_atom(Atom::new("C"));
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         topology.add_residue(residue).unwrap();
 
@@ -562,12 +562,12 @@ mod tests {
         topology.add_atom(Atom::new("N"));
 
         // Create and add two residues
-        let mut residue1 = Residue::new("ALA", 1);
+        let mut residue1 = Residue::with_id("ALA", 1);
         residue1.add_atom(0);
         residue1.add_atom(1);
         assert!(topology.add_residue(residue1.clone()).is_ok());
 
-        let mut residue2 = Residue::new("GLY", 2);
+        let mut residue2 = Residue::with_id("GLY", 2);
         residue2.add_atom(2);
         residue2.add_atom(3);
         assert!(topology.add_residue(residue2.clone()).is_ok());

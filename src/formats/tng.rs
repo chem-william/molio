@@ -227,7 +227,7 @@ impl TNGFormat {
                         .residue_name_get(tng_residue, 32)
                         .map_err(|e| Error::Generic(e.to_string()))?;
 
-                    let mut residue = crate::residue::Residue::from_name(resname);
+                    let mut residue = crate::residue::Residue::new(resname);
 
                     // And finally get all the atoms in the residue
                     let n_atoms = self.tng.traj.residue_num_atoms_get(tng_residue) as usize;

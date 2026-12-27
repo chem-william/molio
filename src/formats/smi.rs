@@ -425,8 +425,7 @@ impl Codec for SMIFormat {
         self.previous_atom = 0;
         self.first_atom = true;
         self.current_bond_order = BondOrder::Single;
-        self.residues
-            .push(Residue::from_name(format!("group {groupid}")));
+        self.residues.push(Residue::new(format!("group {groupid}")));
 
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -476,8 +475,7 @@ impl Codec for SMIFormat {
                 if curr_range_start - prev_range_end > 1 {
                     let check_hole = &smiles[prev_range_end + 1..curr_range_start];
                     if check_hole == "." {
-                        self.residues
-                            .push(Residue::from_name(format!("group {groupid}")));
+                        self.residues.push(Residue::new(format!("group {groupid}")));
                     }
                 }
             }

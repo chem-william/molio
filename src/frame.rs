@@ -162,7 +162,7 @@ impl Frame {
     ///
     /// let mut frame = Frame::new();
     /// frame.add_atom(Atom::new("C"), [0.0; 3]);
-    /// let mut residue = Residue::new("ALA", 1);
+    /// let mut residue = Residue::with_id("ALA", 1);
     /// residue.add_atom(0);
     /// frame.add_residue(residue)?;
     ///
@@ -206,7 +206,7 @@ impl Frame {
     /// let mut frame = Frame::new();
     /// frame.add_atom(Atom::new("C"), [0.0; 3]);
     /// frame.add_atom(Atom::new("O"), [1.0; 3]);
-    /// let mut water = Residue::new("HOH", 1);
+    /// let mut water = Residue::with_id("HOH", 1);
     /// water.add_atom(1);
     /// frame.add_residue(water)?;
     ///

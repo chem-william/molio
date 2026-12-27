@@ -364,7 +364,7 @@ impl PDBFormat {
             // Add atom to the first matching residue
             self.residues[val].1.add_atom(atom_id);
         } else {
-            let mut residue = Residue::new(resname, resid);
+            let mut residue = Residue::with_id(resname, resid);
             residue.add_atom(atom_id);
 
             if insertion_code != ' ' {
@@ -2324,7 +2324,7 @@ END
         frame.add_bond(4, 6, BondOrder::Unknown).unwrap();
         frame.add_bond(5, 6, BondOrder::Unknown).unwrap();
 
-        let mut residue = Residue::new("foo", 3);
+        let mut residue = Residue::with_id("foo", 3);
         residue.add_atom(1);
         residue.add_atom(2);
         residue
@@ -2339,7 +2339,7 @@ END
         );
         frame.add_residue(residue).unwrap();
 
-        residue = Residue::from_name("barbar"); // Name will be truncated in output
+        residue = Residue::new("barbar"); // Name will be truncated in output
         residue.add_atom(3);
         residue
             .properties
@@ -2352,7 +2352,7 @@ END
             .insert("segname", Property::String("SEGMENT".into()));
         frame.add_residue(residue).unwrap();
 
-        residue = Residue::new("baz", -2);
+        residue = Residue::with_id("baz", -2);
         residue.add_atom(5);
         frame.add_residue(residue).unwrap();
 
