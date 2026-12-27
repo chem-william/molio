@@ -1024,10 +1024,17 @@ impl AMBERTrajFormat {
     }
 
     pub fn read(&mut self) -> Result<Frame> {
-        let frame = self.read_at(self.index);
+        let frame = self.read_current();
         self.index += 1;
 
         frame
+    }
+
+    /// Reads the frame at `index`. The next call to [`Self::read`] returns
+    /// the frame after it.
+    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
+        self.index = index;
+        self.read()
     }
 
     fn topology(&mut self) -> Result<Option<&Topology>> {
@@ -1039,9 +1046,8 @@ impl AMBERTrajFormat {
         Ok(self.topology.as_ref())
     }
 
-    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
-        self.index = index;
-
+    /// Reads the frame at `self.index`.
+    fn read_current(&mut self) -> Result<Frame> {
         let mut frame = Frame::new();
         if let Some(unitcell) = self.read_cell()? {
             frame.set_unit_cell(unitcell);

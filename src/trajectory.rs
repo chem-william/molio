@@ -396,6 +396,30 @@ mod tests {
     }
 
     #[test]
+    // the other files depend on the enabled features
+    #[allow(clippy::single_element_loop)]
+    fn read_continues_after_read_at_in_all_formats() {
+        for path in [
+            #[cfg(feature = "xyz")]
+            "xyz/extended.xyz",
+            #[cfg(feature = "tng")]
+            "tng/example.tng",
+            #[cfg(feature = "amber")]
+            "amber/7OAP_BA4_dry_no_atomic_number.nc",
+        ] {
+            let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
+            let first = reader.read_at(0).unwrap();
+            let second = reader.read_at(1).unwrap();
+            assert_ne!(first.positions(), second.positions(), "{path}");
+
+            reader.read_at(0).unwrap();
+            let frame = reader.read().unwrap().unwrap();
+            assert_eq!(frame.frame_index(), 1, "{path}");
+            assert_eq!(frame.positions(), second.positions(), "{path}");
+        }
+    }
+
+    #[test]
     fn test_writer_frame_count() {
         let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
         let mut writer = Trajectory::create(tmpfile.path()).unwrap();
