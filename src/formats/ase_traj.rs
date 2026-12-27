@@ -226,7 +226,14 @@ impl ASETrajFormat {
         for (i, charge) in charges.into_iter().flatten().enumerate() {
             frame[i].charge = charge;
         }
-        self.read_atom_property(item, "tags", "tags", &mut frame)?;
+        let tags = read_scalars(&mut self.ulm, item, "tags", size)?;
+        for (i, tag) in tags.into_iter().flatten().enumerate() {
+            let integer = tag as i64;
+            if integer as f64 != tag {
+                return Err(error(format!("invalid tag {tag}, expected an integer")));
+            }
+            frame[i].properties.insert("tags".into(), integer.into());
+        }
         // `magmoms` is the name of the magnetic moments from the calculator
         self.read_atom_property(item, "magmoms", "initial_magmoms", &mut frame)?;
 
@@ -323,6 +330,7 @@ fn write_not_supported() -> Error {
 fn property_from_json(value: &Value) -> Option<Property> {
     match value {
         Value::Bool(value) => Some((*value).into()),
+        Value::Number(value) if value.is_i64() => value.as_i64().map(Property::from),
         Value::String(value) => Some(value.as_str().into()),
         _ => Array::from_json(value)
             .map(|Array { shape, values }| property_from_values(&shape, &values)),
@@ -489,7 +497,7 @@ mod tests {
         assert_eq!(masses, [15.999, 2.014, 1.008]);
         let charges: Vec<_> = frame.iter().map(|atom| atom.charge).collect();
         assert_eq!(charges, [-0.8, 0.4, 0.4]);
-        for (atom, (tag, magmom)) in frame.iter().zip([(0.0, 1.0), (1.0, 0.0), (2.0, -1.0)]) {
+        for (atom, (tag, magmom)) in frame.iter().zip([(0, 1.0), (1, 0.0), (2, -1.0)]) {
             assert_eq!(atom.properties["tags"], tag.into());
             assert_eq!(atom.properties["initial_magmoms"], magmom.into());
         }
@@ -557,7 +565,7 @@ mod tests {
         let properties = trajectory.read().unwrap().unwrap().properties;
 
         assert_eq!(properties["name"], "water".into());
-        assert_eq!(properties["step"], 7.0.into());
+        assert_eq!(properties["step"], 7.into());
         assert_eq!(properties["converged"], true.into());
         assert_eq!(properties["field"], [0.1, 0.2, 0.3].into());
         assert_eq!(
@@ -787,6 +795,7 @@ mod tests {
             ("momenta", json!([[0, 0, 0]])),
             ("charges", json!([1, 2, 3])),
             ("tags", json!([1])),
+            ("tags", json!([1, 1.5])),
             ("magmoms", json!(1)),
             ("calculator.", json!({"energy": "low"})),
             ("calculator.", json!({"forces": [[0, 0, 0]]})),
