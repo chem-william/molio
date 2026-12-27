@@ -453,7 +453,9 @@ impl Property {
     /// # Errors
     ///
     /// Returns an error if `value` cannot be parsed into the requested kind.
-    pub fn parse_value(value: &str, kind: PropertyKind) -> Result<Property> {
+    // Only the XYZ format parses properties.
+    #[cfg_attr(not(feature = "xyz"), allow(dead_code))]
+    pub(crate) fn parse_value(value: &str, kind: PropertyKind) -> Result<Property> {
         match kind {
             PropertyKind::String => StringParser::parse(value),
             PropertyKind::Bool => BoolParser::parse(value),

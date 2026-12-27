@@ -56,7 +56,7 @@ impl Frame {
     }
 
     /// Set the frame index to `index`.
-    pub fn set_frame_index(&mut self, index: usize) {
+    pub(crate) fn set_frame_index(&mut self, index: usize) {
         self.index = index;
     }
 
