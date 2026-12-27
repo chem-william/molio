@@ -323,7 +323,7 @@ fn wrong_shape(name: &str, shape: &[usize], size: usize) -> Error {
 
 fn write_not_supported() -> Error {
     Error::UnsupportedOperation {
-        format: "ASETraj".to_string(),
+        format: "ASE trajectory".to_string(),
         operation: "writing".to_string(),
     }
 }
@@ -745,7 +745,7 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), content).unwrap();
 
-        let mut trajectory = Trajectory::open_with_format(file.path(), FormatKind::ASETraj)?;
+        let mut trajectory = Trajectory::open_with_format(file.path(), FormatKind::AseTraj)?;
         trajectory.read().map(|frame| frame.expect("has one frame"))
     }
 

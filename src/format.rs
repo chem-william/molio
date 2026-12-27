@@ -51,32 +51,54 @@ use std::path::Path;
 pub enum FormatKind {
     /// XYZ file format.
     #[cfg(feature = "xyz")]
-    XYZ,
+    Xyz,
     /// PDB file format.
     #[cfg(feature = "pdb")]
-    PDB,
+    Pdb,
     /// SMILES file format.
     #[cfg(feature = "smi")]
-    SMI,
+    Smi,
     /// SDF file format, with V2000 records of at most 999 atoms and 999 bonds.
     /// V3000 records are not supported.
     #[cfg(feature = "sdf")]
-    SDF,
+    Sdf,
     /// AMBER `NetCDF` binary format.
     #[cfg(feature = "amber")]
-    AMBER,
+    Amber,
     /// AMBER `NetCDF` restart format.
     #[cfg(feature = "amber")]
-    AMBERRestart,
+    AmberRestart,
     /// Trajectory Next Generation binary format.
     #[cfg(feature = "tng")]
-    TNG,
+    Tng,
     /// Atomic Simulation Environment (ASE) trajectory binary format.
     #[cfg(feature = "ase")]
-    ASETraj,
+    AseTraj,
 }
 
 impl FormatKind {
+    /// The name of the format, for error messages.
+    fn name(self) -> &'static str {
+        match self {
+            #[cfg(feature = "xyz")]
+            Self::Xyz => "XYZ",
+            #[cfg(feature = "pdb")]
+            Self::Pdb => "PDB",
+            #[cfg(feature = "smi")]
+            Self::Smi => "SMILES",
+            #[cfg(feature = "sdf")]
+            Self::Sdf => "SDF",
+            #[cfg(feature = "amber")]
+            Self::Amber => "AMBER",
+            #[cfg(feature = "amber")]
+            Self::AmberRestart => "AMBER restart",
+            #[cfg(feature = "tng")]
+            Self::Tng => "TNG",
+            #[cfg(feature = "ase")]
+            Self::AseTraj => "ASE trajectory",
+        }
+    }
+
     /// Guess a format from a file extension.
     ///
     /// # Errors
@@ -91,21 +113,21 @@ impl FormatKind {
 
         match ext.to_ascii_lowercase().as_str() {
             #[cfg(feature = "xyz")]
-            "xyz" => Ok(Self::XYZ),
+            "xyz" => Ok(Self::Xyz),
             #[cfg(feature = "pdb")]
-            "pdb" => Ok(Self::PDB),
+            "pdb" => Ok(Self::Pdb),
             #[cfg(feature = "smi")]
-            "smi" => Ok(Self::SMI),
+            "smi" => Ok(Self::Smi),
             #[cfg(feature = "sdf")]
-            "sdf" => Ok(Self::SDF),
+            "sdf" => Ok(Self::Sdf),
             #[cfg(feature = "amber")]
-            "ncrst" => Ok(Self::AMBERRestart),
+            "ncrst" => Ok(Self::AmberRestart),
             #[cfg(feature = "amber")]
-            "nc" => Ok(Self::AMBER),
+            "nc" => Ok(Self::Amber),
             #[cfg(feature = "tng")]
-            "tng" => Ok(Self::TNG),
+            "tng" => Ok(Self::Tng),
             #[cfg(feature = "ase")]
-            "traj" => Ok(Self::ASETraj),
+            "traj" => Ok(Self::AseTraj),
             _ => Err(unknown()),
         }
     }
@@ -272,29 +294,29 @@ impl FormatReader {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             #[cfg(feature = "xyz")]
-            FormatKind::XYZ => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
+            FormatKind::Xyz => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::PDB => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
             #[cfg(feature = "smi")]
-            FormatKind::SMI => Ok(Self::Smi(TextReader::open(path, SMIFormat::default())?)),
+            FormatKind::Smi => Ok(Self::Smi(TextReader::open(path, SMIFormat::default())?)),
             #[cfg(feature = "sdf")]
-            FormatKind::SDF => Ok(Self::Sdf(TextReader::open(path, SDFFormat)?)),
+            FormatKind::Sdf => Ok(Self::Sdf(TextReader::open(path, SDFFormat)?)),
             #[cfg(feature = "amber")]
-            FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
+            FormatKind::Amber => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Read,
                 Convention::Amber,
             )?)),
             #[cfg(feature = "amber")]
-            FormatKind::AMBERRestart => Ok(Self::Amber(AMBERTrajFormat::open(
+            FormatKind::AmberRestart => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Read,
                 Convention::Restart,
             )?)),
             #[cfg(feature = "tng")]
-            FormatKind::TNG => Ok(Self::Tng(TNGFormat::open(path)?)),
+            FormatKind::Tng => Ok(Self::Tng(TNGFormat::open(path)?)),
             #[cfg(feature = "ase")]
-            FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::open(path)?)),
+            FormatKind::AseTraj => Ok(Self::AseTraj(ASETrajFormat::open(path)?)),
         }
     }
 
@@ -332,7 +354,7 @@ pub(crate) enum FormatWriter {
 
 fn unsupported(kind: FormatKind, operation: &str) -> Error {
     Error::UnsupportedOperation {
-        format: format!("{kind:?}"),
+        format: kind.name().to_string(),
         operation: operation.to_string(),
     }
 }
@@ -341,21 +363,21 @@ impl FormatWriter {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             #[cfg(feature = "xyz")]
-            FormatKind::XYZ => Err(unsupported(kind, "appending")),
+            FormatKind::Xyz => Err(unsupported(kind, "appending")),
             #[cfg(feature = "pdb")]
-            FormatKind::PDB => Err(unsupported(kind, "appending")),
+            FormatKind::Pdb => Err(unsupported(kind, "appending")),
             #[cfg(feature = "smi")]
-            FormatKind::SMI => Err(unsupported(kind, "appending")),
+            FormatKind::Smi => Err(unsupported(kind, "appending")),
             #[cfg(feature = "sdf")]
-            FormatKind::SDF => Err(unsupported(kind, "appending")),
+            FormatKind::Sdf => Err(unsupported(kind, "appending")),
             #[cfg(feature = "amber")]
-            FormatKind::AMBERRestart => Err(unsupported(kind, "appending")),
+            FormatKind::AmberRestart => Err(unsupported(kind, "appending")),
             #[cfg(feature = "tng")]
-            FormatKind::TNG => Err(unsupported(kind, "appending")),
+            FormatKind::Tng => Err(unsupported(kind, "appending")),
             #[cfg(feature = "ase")]
-            FormatKind::ASETraj => Err(unsupported(kind, "appending")),
+            FormatKind::AseTraj => Err(unsupported(kind, "appending")),
             #[cfg(feature = "amber")]
-            FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
+            FormatKind::Amber => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Append,
                 Convention::Amber,
@@ -365,21 +387,21 @@ impl FormatWriter {
     pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             #[cfg(feature = "xyz")]
-            FormatKind::XYZ => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
+            FormatKind::Xyz => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::PDB => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
             #[cfg(feature = "smi")]
-            FormatKind::SMI => Ok(Self::Smi(TextWriter::create(path, SMIFormat::default())?)),
+            FormatKind::Smi => Ok(Self::Smi(TextWriter::create(path, SMIFormat::default())?)),
             #[cfg(feature = "sdf")]
-            FormatKind::SDF => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),
+            FormatKind::Sdf => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),
             #[cfg(feature = "amber")]
-            FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::create(path)?)),
+            FormatKind::Amber => Ok(Self::Amber(AMBERTrajFormat::create(path)?)),
             #[cfg(feature = "amber")]
-            FormatKind::AMBERRestart => Err(unsupported(kind, "writing")),
+            FormatKind::AmberRestart => Err(unsupported(kind, "writing")),
             #[cfg(feature = "tng")]
-            FormatKind::TNG => Ok(Self::Tng(TNGFormat::create(path)?)),
+            FormatKind::Tng => Ok(Self::Tng(TNGFormat::create(path)?)),
             #[cfg(feature = "ase")]
-            FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::create(path)?)),
+            FormatKind::AseTraj => Ok(Self::AseTraj(ASETrajFormat::create(path)?)),
         }
     }
 

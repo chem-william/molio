@@ -134,7 +134,7 @@ impl Trajectory {
 
     /// Opens a trajectory file for appending with an explicit format.
     ///
-    /// Only [`FormatKind::AMBER`] supports appending. If the file does not
+    /// Only [`FormatKind::Amber`] supports appending. If the file does not
     /// exist or is empty, a new file is written.
     ///
     /// # Errors
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn test_trajectory_with_format() {
         let path = PathBuf::from(TEST_XYZ_PATH);
-        let reader = Trajectory::open_with_format(&path, FormatKind::XYZ).unwrap();
+        let reader = Trajectory::open_with_format(&path, FormatKind::Xyz).unwrap();
         assert_eq!(reader.size, 3);
     }
 
