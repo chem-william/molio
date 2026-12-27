@@ -250,6 +250,12 @@ impl XYZFormat {
                     );
                     continue;
                 }
+
+                if property.as_vectorxd().is_some_and(<[f64]>::is_empty) {
+                    warn!("property '{name}' is an empty vector on atom 0. it will not be saved");
+                    partially_defined_already_warned.insert(name.clone());
+                    continue;
+                }
                 all_properties.insert(name.clone(), property.kind());
             }
         }
@@ -274,6 +280,19 @@ impl XYZFormat {
                         partially_defined_already_warned.insert(prop_name.clone());
                         false // Remove this property
                     }
+                    Some(prop)
+                        if prop.as_vectorxd().map(<[f64]>::len)
+                            != first_atom.properties[prop_name]
+                                .as_vectorxd()
+                                .map(<[f64]>::len) =>
+                    {
+                        // All the atoms have the same columns
+                        warn!(
+                            "property '{prop_name}' is a vector with different lengths on different atoms. it will not be saved",
+                        );
+                        partially_defined_already_warned.insert(prop_name.clone());
+                        false // Remove this property
+                    }
                     _ => true, // Keep this property
                 }
             });
@@ -294,6 +313,14 @@ impl XYZFormat {
         all_properties.into_iter().collect()
     }
 
+    fn join_values(values: &[f64]) -> String {
+        values
+            .iter()
+            .map(|value| format!("{value:?}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> String {
         let mut result = "Properties=species:S:1:pos:R:3".to_string();
 
@@ -304,7 +331,11 @@ impl XYZFormat {
                 PropertyKind::Double => ('R', 1),
                 PropertyKind::Vector3D => ('R', 3),
                 PropertyKind::Matrix3x3 => ('R', 9),
-                PropertyKind::VectorXD => todo!(),
+                // the length is the same for all the atoms
+                PropertyKind::VectorXD => (
+                    'R',
+                    frame[0].properties[&property.0].expect_vectorxd().len(),
+                ),
             };
             write!(result, ":{}:{prop_type}:{count}", property.0).unwrap();
         }
@@ -366,24 +397,27 @@ impl XYZFormat {
                 write!(result, " {}=", item.0).unwrap();
             }
 
-            match item.1.kind() {
-                PropertyKind::String => write!(result, "\"{}\"", item.1.expect_string()).unwrap(),
-                PropertyKind::Bool => result.push_str(if item.1.expect_bool() { "T" } else { "F" }),
-                PropertyKind::Double => write!(result, "{:?}", item.1.expect_double()).unwrap(),
-                PropertyKind::Vector3D => {
-                    let v = item.1.expect_vector3d();
-                    write!(result, "\"{:?} {:?} {:?}\"", v[0], v[1], v[2]).unwrap();
+            match item.1 {
+                Property::String(value) => write!(result, "\"{value}\"").unwrap(),
+                Property::Bool(value) => result.push_str(if *value { "T" } else { "F" }),
+                Property::Double(value) => write!(result, "{value:?}").unwrap(),
+                Property::Vector3D(vector) => {
+                    write!(result, "\"{}\"", Self::join_values(vector)).unwrap();
                 }
-                PropertyKind::Matrix3x3 => {
-                    let v = item.1.expect_matrix3x3();
-                    write!(
-                        result,
-                        "\"{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\"",
-                        v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]
-                    )
-                    .unwrap();
+                Property::Matrix3x3(matrix) => {
+                    write!(result, "\"{}\"", Self::join_values(matrix.as_slice())).unwrap();
                 }
-                PropertyKind::VectorXD => todo!(),
+                Property::VectorXD(vector) => {
+                    let values = match (item.0.as_str(), vector.as_slice()) {
+                        // ASE uses these six components for the stress, but in extended XYZ it
+                        // only accepts the full matrix.
+                        ("stress", &[xx, yy, zz, yz, xz, xy]) => {
+                            Self::join_values(&[xx, xy, xz, xy, yy, yz, xz, yz, zz])
+                        }
+                        (_, values) => Self::join_values(values),
+                    };
+                    write!(result, "\"{values}\"").unwrap();
+                }
             }
         }
 
@@ -471,21 +505,22 @@ impl Codec for XYZFormat {
             write!(writer, "{name} {:?} {:?} {:?}", pos[0], pos[1], pos[2])?;
 
             for property in &properties {
-                let val = atom.properties.get(&property.0).unwrap();
-
-                if property.1 == PropertyKind::String {
-                    write!(writer, " {}", val.expect_string())?;
-                } else if property.1 == PropertyKind::Bool {
-                    if val.expect_bool() {
-                        write!(writer, " T")?;
-                    } else {
-                        write!(writer, " F")?;
+                let values = match &atom.properties[&property.0] {
+                    Property::String(value) => {
+                        write!(writer, " {value}")?;
+                        continue;
                     }
-                } else if property.1 == PropertyKind::Double {
-                    write!(writer, " {:?}", val.expect_double())?;
-                } else if property.1 == PropertyKind::Vector3D {
-                    let v = val.expect_vector3d();
-                    write!(writer, " {:?} {:?} {:?}", v[0], v[1], v[2])?;
+                    Property::Bool(value) => {
+                        write!(writer, " {}", if *value { "T" } else { "F" })?;
+                        continue;
+                    }
+                    Property::Double(value) => std::slice::from_ref(value),
+                    Property::Vector3D(vector) => vector.as_slice(),
+                    Property::Matrix3x3(matrix) => matrix.as_slice(),
+                    Property::VectorXD(vector) => vector.as_slice(),
+                };
+                for value in values {
+                    write!(writer, " {value:?}")?;
                 }
             }
             writeln!(writer)?;
@@ -1046,5 +1081,79 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
                 Property::Double(f64::from(i))
             );
         }
+    }
+
+    /// Write a frame, and return the content of the file and the frame read back from it.
+    fn write_and_read(frame: &Frame) -> (String, Frame) {
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        trajectory.write(frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let content = std::fs::read_to_string(file.path()).unwrap();
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        (content, trajectory.read().unwrap().unwrap())
+    }
+
+    #[test]
+    fn frame_properties_with_vectors() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        let voigt = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        for (name, values) in [
+            ("empty", vec![]),
+            ("limits", vec![f64::NEG_INFINITY, f64::INFINITY]),
+            ("stress", voigt.clone()),
+            ("voigt", voigt.clone()),
+        ] {
+            frame.properties.insert(name.into(), values.into());
+        }
+
+        let (content, read) = write_and_read(&frame);
+        assert_eq!(
+            content.lines().nth(1).unwrap(),
+            "Properties=species:S:1:pos:R:3 empty=\"\" limits=\"-inf inf\" \
+             stress=\"1.0 6.0 5.0 6.0 2.0 4.0 5.0 4.0 3.0\" voigt=\"1.0 2.0 3.0 4.0 5.0 6.0\""
+        );
+        for name in ["empty", "limits", "voigt"] {
+            assert_eq!(read.properties[name], frame.properties[name], "{name}");
+        }
+        // xx, yy, zz, yz, xz, xy
+        let stress = Matrix3::new(1.0, 6.0, 5.0, 6.0, 2.0, 4.0, 5.0, 4.0, 3.0);
+        assert_eq!(read.properties["stress"], stress.into());
+    }
+
+    #[test]
+    fn atomic_properties_with_vectors_and_matrices() {
+        let mut frame = Frame::new();
+        for i in 0..2 {
+            let start = f64::from(i) * 10.0;
+            let mut atom = Atom::new("H");
+            let matrix = Matrix3::from_fn(|row, column| start + (3 * column + row) as f64);
+            atom.properties.insert("matrix".into(), matrix.into());
+            atom.properties
+                .insert("vector".into(), vec![start, start + 0.5].into());
+            // not possible to save
+            atom.properties.insert("empty".into(), vec![].into());
+            let different_length = vec![0.0; 4 + i as usize];
+            atom.properties
+                .insert("different".into(), different_length.into());
+            // after the others, to notice if they have too few or too many columns
+            atom.properties.insert("z".into(), (start - 1.0).into());
+            frame.add_atom(atom, [0.0; 3]);
+        }
+
+        let (content, read) = write_and_read(&frame);
+        assert_eq!(
+            content,
+            "2
+Properties=species:S:1:pos:R:3:matrix:R:9:vector:R:2:z:R:1
+H 0.0 0.0 0.0 0.0 1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 0.0 0.5 -1.0
+H 0.0 0.0 0.0 10.0 11.0 12.0 13.0 14.0 15.0 16.0 17.0 18.0 10.0 10.5 9.0
+"
+        );
+        assert_eq!(read[1].properties["matrix_8"], 18.0.into());
+        assert_eq!(read[1].properties["vector_1"], 10.5.into());
+        assert_eq!(read[1].properties["z"], 9.0.into());
     }
 }
