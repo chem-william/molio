@@ -177,13 +177,44 @@ impl Frame {
         self.topology.residue_mut(index)
     }
 
+    /// Removes the residue at `index` in [`Topology::residues`] and returns it, or
+    /// returns `None` if `index` is out of bounds.
+    ///
+    /// The atoms of the residue stay in the frame. The residues after it move
+    /// one index down.
+    pub fn remove_residue(&mut self, index: usize) -> Option<Residue> {
+        self.topology.remove_residue(index)
+    }
+
+    /// Removes all residues. Their atoms stay in the frame.
+    pub fn clear_residues(&mut self) {
+        self.topology.clear_residues();
+    }
+
     /// Resizes this frame to contain `size` atoms.
     ///
     /// New atoms are named "X", and their positions and velocities are zero.
     ///
     /// # Errors
     ///
-    /// Returns an error if any existing bond or residue contains an atom index >= `size`.
+    /// Returns an error if any existing bond or residue contains an atom index >= `size`,
+    /// and leaves the frame unchanged. Remove them first:
+    ///
+    /// ```
+    /// use molio::{Atom, Frame, Residue};
+    ///
+    /// let mut frame = Frame::new();
+    /// frame.add_atom(Atom::new("C"), [0.0; 3]);
+    /// frame.add_atom(Atom::new("O"), [1.0; 3]);
+    /// let mut water = Residue::new("HOH", 1);
+    /// water.add_atom(1);
+    /// frame.add_residue(water)?;
+    ///
+    /// assert!(frame.resize(1).is_err());
+    /// frame.remove_residue(0);
+    /// frame.resize(1)?;
+    /// # Ok::<(), molio::Error>(())
+    /// ```
     pub fn resize(&mut self, size: usize) -> Result<()> {
         self.topology.resize(size)?;
         self.positions.resize(size, [0.0; 3]);

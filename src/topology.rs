@@ -90,6 +90,7 @@ impl Topology {
     /// If `size` is larger than the current number of atoms, new atoms with element name "X" will be appended.
     /// # Errors
     /// Returns an error if any existing bond or residue contains an atom index >= `size`.
+    /// Remove them first with [`Self::remove_bond`] and [`Self::remove_residue`].
     pub fn resize(&mut self, size: usize) -> Result<()> {
         for bond in self.connect.bonds.keys() {
             if bond[0] >= size || bond[1] >= size {
@@ -190,6 +191,34 @@ impl Topology {
         }
 
         Ok(())
+    }
+
+    /// Removes the residue at `index` in [`Self::residues`] and returns it, or
+    /// returns `None` if `index` is out of bounds.
+    ///
+    /// The atoms of the residue stay in the topology. The residues after it
+    /// move one index down.
+    pub fn remove_residue(&mut self, index: usize) -> Option<Residue> {
+        if index >= self.residues.len() {
+            return None;
+        }
+        let removed = self.residues.remove(index);
+        self.residue_mapping.retain(|_, residue_index| {
+            if *residue_index == index {
+                return false;
+            }
+            if *residue_index > index {
+                *residue_index -= 1;
+            }
+            true
+        });
+        Some(removed)
+    }
+
+    /// Removes all residues. Their atoms stay in the topology.
+    pub fn clear_residues(&mut self) {
+        self.residues.clear();
+        self.residue_mapping.clear();
     }
 
     /// Checks that `i` and `j` can form a bond: both are in bounds, and they
@@ -433,6 +462,50 @@ mod tests {
         assert_eq!(topology.len(), 2);
         topology.resize(4).unwrap();
         assert_eq!(topology.residues()[0].iter().collect::<Vec<_>>(), [&1]);
+    }
+
+    #[test]
+    fn remove_residues() {
+        let mut topology = Topology::default();
+        topology.resize(6).unwrap();
+        for (name, first) in [("ALA", 0), ("GLY", 2), ("HOH", 4)] {
+            let mut residue = Residue::new_from_name(name);
+            residue.add_atom(first);
+            residue.add_atom(first + 1);
+            topology.add_residue(residue).unwrap();
+        }
+        let name = |topology: &Topology, atom| {
+            topology
+                .residue_for_atom(atom)
+                .map(|residue| residue.name.clone())
+        };
+
+        assert!(topology.remove_residue(3).is_none());
+        assert_eq!(topology.residues().len(), 3);
+
+        let mut removed = topology.remove_residue(1).unwrap();
+        assert_eq!(removed.name, "GLY");
+        assert_eq!(topology.len(), 6);
+        assert_eq!(topology.residues().len(), 2);
+        assert_eq!(name(&topology, 0).unwrap(), "ALA");
+        assert_eq!(name(&topology, 2), None);
+        assert_eq!(name(&topology, 4).unwrap(), "HOH");
+
+        // its atoms can be in another residue now
+        removed.name = "SER".into();
+        topology.add_residue(removed).unwrap();
+        assert_eq!(name(&topology, 3).unwrap(), "SER");
+
+        // the last atoms can be removed once they are not in a residue
+        assert!(topology.resize(4).is_err());
+        topology.remove_residue(1).unwrap();
+        topology.resize(4).unwrap();
+
+        topology.clear_residues();
+        assert!(topology.residues().is_empty());
+        assert_eq!(name(&topology, 0), None);
+        assert_eq!(topology.len(), 4);
+        topology.resize(0).unwrap();
     }
 
     #[test]
