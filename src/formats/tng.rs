@@ -524,7 +524,7 @@ mod tests {
         assert!(residue.contains(1));
         assert!(residue.contains(2));
 
-        let bonds = topology.bonds();
+        let bonds: Vec<_> = topology.bonds().map(|(bond, _)| bond).collect();
         let expected = vec![
             [0, 1],
             [0, 2],

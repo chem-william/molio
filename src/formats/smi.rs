@@ -571,7 +571,7 @@ impl Codec for SMIFormat {
 
         let mut adj_list: Vec<Vec<usize>> = Vec::with_capacity(frame.len());
         adj_list.extend((0..frame.len()).map(|_| Vec::new()));
-        for bond in frame.topology().bonds() {
+        for (bond, _) in frame.topology().bonds() {
             adj_list[bond[0]].push(bond[1]);
             adj_list[bond[1]].push(bond[0]);
         }
@@ -773,7 +773,7 @@ mod tests {
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4);
         let topology = frame.topology();
-        let bonds = topology.bonds();
+        let bonds: Vec<_> = topology.bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 3);
         assert!(bonds[0][0] == 0 && bonds[0][1] == 1);
         assert!(bonds[1][0] == 0 && bonds[1][1] == 2);
@@ -880,7 +880,7 @@ mod tests {
         // C1(CC1CC1CC1)
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 7);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 8);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
         assert!((bonds[1][0] == 0 && bonds[1][1] == 2));
@@ -894,7 +894,7 @@ mod tests {
         // C1.C1CC1CC1
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 6);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 6);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
         assert!((bonds[1][0] == 1 && bonds[1][1] == 2));
@@ -909,7 +909,7 @@ mod tests {
         // C1CC11CC1
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 5);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 6);
 
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
@@ -929,7 +929,7 @@ mod tests {
         // C1CC2C1CC2
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 6);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 7);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
         assert!((bonds[1][0] == 0 && bonds[1][1] == 3));
@@ -954,13 +954,13 @@ mod tests {
 
         // C1CC=1
         let frame = trajectory.read_at(8).unwrap().unwrap();
-        let bond_orders = frame.topology().bond_orders();
+        let bond_orders: Vec<_> = frame.topology().bonds().map(|(_, order)| order).collect();
         assert_eq!(bond_orders[0], BondOrder::Single);
         assert_eq!(bond_orders[1], BondOrder::Double);
 
         // C=1CC1
         let frame = trajectory.read_at(9).unwrap().unwrap();
-        let bond_orders = frame.topology().bond_orders();
+        let bond_orders: Vec<_> = frame.topology().bonds().map(|(_, order)| order).collect();
         assert_eq!(bond_orders[0], BondOrder::Single);
         assert_eq!(bond_orders[1], BondOrder::Double);
     }

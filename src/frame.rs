@@ -418,7 +418,10 @@ mod tests {
         assert_eq!(angles(&frame), [Angle::new(0, 1, 2)]);
 
         frame.remove_bond(1, 0).unwrap();
-        assert_eq!(frame.topology().bonds(), [Bond::new(1, 2)]);
+        assert_eq!(
+            frame.topology().bonds().collect::<Vec<_>>(),
+            [(Bond::new(1, 2), BondOrder::Single)]
+        );
         assert!(angles(&frame).is_empty());
 
         assert!(frame.remove_bond(0, 3).is_err());

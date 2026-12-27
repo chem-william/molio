@@ -260,12 +260,8 @@ impl Codec for SDFFormat {
             )?;
         }
 
-        for bond in topology.bonds() {
-            let bo = topology
-                .bond_order(bond[0], bond[1])
-                .unwrap_or_else(|_| panic!("a bond between {} and {}", bond[0], bond[1]));
-
-            let bond_order = match bo {
+        for (bond, order) in topology.bonds() {
+            let bond_order = match order {
                 BondOrder::Single => "  1".to_string(),
                 BondOrder::Double => "  2".to_string(),
                 BondOrder::Triple => "  3".to_string(),
@@ -563,7 +559,7 @@ mod tests {
         let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
         let topology = frame.topology();
 
-        let orders = topology.bond_orders();
+        let orders: Vec<_> = topology.bonds().map(|(_, order)| order).collect();
         let count = |order| orders.iter().filter(|&&o| o == order).count();
         assert_eq!(count(BondOrder::Single), 16);
         assert_eq!(count(BondOrder::Double), 5);

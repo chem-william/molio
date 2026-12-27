@@ -5,7 +5,7 @@
 // See LICENSE at the project root for full text.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, btree_map},
     ops::{Index, IndexMut},
 };
 
@@ -117,10 +117,31 @@ impl Topology {
         self.atoms.reserve(size);
     }
 
-    /// Returns a vector of all bonds present in the topology.
-    #[must_use]
-    pub fn bonds(&self) -> Vec<Bond> {
-        self.connect.bonds.keys().copied().collect()
+    /// Returns an iterator over the bonds in the topology and their orders,
+    /// sorted by bond.
+    ///
+    /// ```
+    /// use molio::{Atom, Bond, BondOrder, Frame};
+    ///
+    /// let mut frame = Frame::new();
+    /// for symbol in ["O", "C", "O"] {
+    ///     frame.add_atom(Atom::new(symbol), [0.0; 3]);
+    /// }
+    /// frame.add_bond(1, 2, BondOrder::Double)?;
+    /// frame.add_bond(1, 0, BondOrder::Double)?;
+    ///
+    /// let bonds: Vec<_> = frame.topology().bonds().collect();
+    /// assert_eq!(
+    ///     bonds,
+    ///     [
+    ///         (Bond::new(0, 1), BondOrder::Double),
+    ///         (Bond::new(1, 2), BondOrder::Double),
+    ///     ]
+    /// );
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    pub fn bonds(&self) -> Bonds<'_> {
+        Bonds(self.connect.bonds.iter())
     }
 
     /// Returns all angles formed by the bonds in the topology, sorted.
@@ -297,12 +318,32 @@ impl Topology {
         }
         false
     }
+}
 
-    #[must_use]
-    pub fn bond_orders(&self) -> Vec<BondOrder> {
-        self.connect.bonds.values().copied().collect()
+/// Iterator over the bonds of a [`Topology`] and their orders, sorted by bond.
+/// It is returned by [`Topology::bonds`].
+#[derive(Clone, Debug)]
+pub struct Bonds<'a>(btree_map::Iter<'a, Bond, BondOrder>);
+
+impl Iterator for Bonds<'_> {
+    type Item = (Bond, BondOrder);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|(&bond, &order)| (bond, order))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
     }
 }
+
+impl DoubleEndedIterator for Bonds<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back().map(|(&bond, &order)| (bond, order))
+    }
+}
+
+impl ExactSizeIterator for Bonds<'_> {}
 
 #[cfg(test)]
 mod tests {

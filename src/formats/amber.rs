@@ -1834,7 +1834,7 @@ mod tests {
         assert!(last.contains(4920));
         assert!(last.contains(4930));
 
-        let bonds = topology.bonds();
+        let bonds: Vec<_> = topology.bonds().map(|(bond, _)| bond).collect();
         // NBONH=2401 (bonds with H) + MBONA=2606 (bonds without H)
         assert_eq!(bonds.len(), 5007);
         // N-terminus: N(0) bonded to H1(1) and H2(2)

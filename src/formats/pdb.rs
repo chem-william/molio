@@ -1192,7 +1192,7 @@ impl Codec for PDBFormat {
         }
 
         let mut connect = vec![Vec::new(); frame.len()];
-        for bond in frame.topology().bonds() {
+        for (bond, _) in frame.topology().bonds() {
             if is_atom_record[bond[0]] && is_atom_record[bond[1]] {
                 // both must be standard residue atoms
                 continue;
@@ -1371,10 +1371,10 @@ mod tests {
 
         assert_eq!(topology.bonds().len(), 68);
 
-        assert!(topology.bonds().contains(&Bond::new(9, 38)));
-        assert!(topology.bonds().contains(&Bond::new(58, 62)));
-        assert!(topology.bonds().contains(&Bond::new(37, 24)));
-        assert!(topology.bonds().contains(&Bond::new(27, 31)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(9, 38)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(58, 62)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(37, 24)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(27, 31)));
 
         assert!(topology.angles().contains(&Angle::new(20, 21, 23)));
         assert!(topology.angles().contains(&Angle::new(9, 38, 44)));
