@@ -469,7 +469,7 @@ mod tests {
         let mut topology = Topology::default();
         topology.resize(6).unwrap();
         for (name, first) in [("ALA", 0), ("GLY", 2), ("HOH", 4)] {
-            let mut residue = Residue::new_from_name(name);
+            let mut residue = Residue::from_name(name);
             residue.add_atom(first);
             residue.add_atom(first + 1);
             topology.add_residue(residue).unwrap();

@@ -246,7 +246,7 @@ impl ASETrajFormat {
             .array(item, "cell")?
             .filter(|cell| cell.shape == [3, 3])
             .ok_or_else(|| error("expected a 3x3 matrix for the cell"))?;
-        UnitCell::new_from_matrix(Matrix3::from_row_slice(&cell.values))
+        UnitCell::from_matrix(Matrix3::from_row_slice(&cell.values))
     }
 
     fn read_results(&mut self, calculator: &Item, frame: &mut Frame) -> Result<()> {

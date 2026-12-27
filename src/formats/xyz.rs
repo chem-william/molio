@@ -40,7 +40,7 @@ impl XYZFormat {
                 .map_err(|e| Error::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
         }
 
-        UnitCell::new_from_matrix(Matrix3::from_row_slice(&matrix))
+        UnitCell::from_matrix(Matrix3::from_row_slice(&matrix))
     }
 
     fn read_atomic_properties(
@@ -583,7 +583,7 @@ mod tests {
         matrix[(2, 2)] = 14.910_009_640_5;
         assert_eq!(
             *frame.unit_cell(),
-            UnitCell::new_from_matrix(matrix).unwrap()
+            UnitCell::from_matrix(matrix).unwrap()
         );
 
         // Frame level properties
@@ -754,7 +754,7 @@ mod tests {
     fn parse_unitcell() {
         assert_eq!(
             super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 12").unwrap(),
-            UnitCell::new_from_matrix(Matrix3::from_diagonal(&[10.0, 11.0, 12.0].into())).unwrap()
+            UnitCell::from_matrix(Matrix3::from_diagonal(&[10.0, 11.0, 12.0].into())).unwrap()
         );
     }
 
@@ -904,7 +904,7 @@ F 4.0 5.0 6.0
 
         trajectory.write(&frame).unwrap();
 
-        frame.set_unit_cell(UnitCell::new_from_lengths([12.0, 13.0, 14.0].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0].into()));
         frame
             .properties
             .insert("is_open".to_string(), Property::Bool(false));
@@ -954,7 +954,7 @@ F 4.0 5.0 6.0
         matrix[(1, 2)] = -3.320_57;
         matrix[(2, 2)] = 7.283_6;
         let mut frame = Frame::new();
-        frame.set_unit_cell(UnitCell::new_from_matrix(matrix).unwrap());
+        frame.set_unit_cell(UnitCell::from_matrix(matrix).unwrap());
         frame.resize(1).unwrap();
 
         let named_tmpfile = Builder::new()

@@ -236,7 +236,7 @@ impl Eq for UnitCell {}
 impl UnitCell {
     #[must_use]
     pub fn new() -> Self {
-        UnitCell::new_from_lengths(Vec3D([0.0, 0.0, 0.0]))
+        UnitCell::from_lengths(Vec3D([0.0, 0.0, 0.0]))
     }
 
     /// Create a unit cell with the given lengths and 90° angles.
@@ -245,8 +245,8 @@ impl UnitCell {
     ///
     /// Panics if any length is negative, NaN or infinite.
     #[must_use]
-    pub fn new_from_lengths(lengths: Vec3D) -> Self {
-        UnitCell::new_from_lengths_angles(lengths, Vec3D([90.0, 90.0, 90.0])).unwrap()
+    pub fn from_lengths(lengths: Vec3D) -> Self {
+        UnitCell::from_lengths_angles(lengths, Vec3D([90.0, 90.0, 90.0])).unwrap()
     }
 
     /// # Errors
@@ -258,9 +258,9 @@ impl UnitCell {
     /// - Any angle is zero
     /// - Any angle is 180 degrees or greater
     /// - The angles do not define a valid triclinic cell
-    pub fn new_from_lengths_angles(lengths: Vec3D, angles: Vec3D) -> Result<Self> {
+    pub fn from_lengths_angles(lengths: Vec3D, angles: Vec3D) -> Result<Self> {
         let matrix = matrix::cell_matrix_from_lengths_angles(lengths, angles)?;
-        Self::new_from_matrix(matrix)
+        Self::from_matrix(matrix)
     }
 
     /// # Errors
@@ -271,7 +271,7 @@ impl UnitCell {
     ///
     /// Will return `Err` if the input matrix [`CellShape::Orthorhombic`], but
     /// not diagonal
-    pub fn new_from_matrix(matrix: Matrix3<f64>) -> Result<Self> {
+    pub fn from_matrix(matrix: Matrix3<f64>) -> Result<Self> {
         if matrix.iter().any(|x| !x.is_finite()) {
             return Err(Error::Generic(
                 "a unit cell matrix can not contain non-finite values".to_string(),
@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn test_unit_cell_from_lengths() {
         let lengths = [10.0, 20.0, 30.0];
-        let cell = UnitCell::new_from_lengths(lengths.into());
+        let cell = UnitCell::from_lengths(lengths.into());
         assert_approx_eq!(cell.matrix()[(0, 0)], 10.0);
         assert_approx_eq!(cell.matrix()[(1, 1)], 20.0);
         assert_approx_eq!(cell.matrix()[(2, 2)], 30.0);
@@ -376,7 +376,7 @@ mod tests {
     fn test_unit_cell_from_lengths_angles() {
         let lengths = [10.0, 20.0, 30.0];
         let angles = [90.0, 90.0, 90.0];
-        let cell = UnitCell::new_from_lengths_angles(lengths.into(), angles.into()).unwrap();
+        let cell = UnitCell::from_lengths_angles(lengths.into(), angles.into()).unwrap();
         assert_approx_eq!(cell.matrix()[(0, 0)], 10.0);
         assert_approx_eq!(cell.matrix()[(1, 1)], 20.0);
         assert_approx_eq!(cell.matrix()[(2, 2)], 30.0);
@@ -389,14 +389,14 @@ mod tests {
         matrix[(0, 0)] = 10.0;
         matrix[(1, 1)] = 20.0;
         matrix[(2, 2)] = 30.0;
-        let cell = UnitCell::new_from_matrix(matrix).unwrap();
+        let cell = UnitCell::from_matrix(matrix).unwrap();
         assert_eq!(cell.matrix(), matrix);
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
     }
 
     #[test]
     fn test_unit_cell_lengths() {
-        let cell = UnitCell::new_from_lengths([10.0, 20.0, 30.0].into());
+        let cell = UnitCell::from_lengths([10.0, 20.0, 30.0].into());
         let expected = [10.0, 20.0, 30.0];
         for (t, e) in expected.iter().zip(cell.lengths().as_ref().iter()) {
             assert_approx_eq!(t, e);
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn test_unit_cell_angles() {
-        let cell = UnitCell::new_from_lengths([10.0, 20.0, 30.0].into());
+        let cell = UnitCell::from_lengths([10.0, 20.0, 30.0].into());
         for i in 0..3 {
             assert_approx_eq!(cell.angles()[i], 90.0);
         }
@@ -413,14 +413,14 @@ mod tests {
 
     #[test]
     fn test_unit_cell_equality() {
-        let cell = UnitCell::new_from_lengths([10.0, 10.0, 10.0].into());
-        assert_eq!(cell, UnitCell::new_from_lengths([10.0, 10.0, 10.0].into()));
-        assert_ne!(cell, UnitCell::new_from_lengths([11.0, 10.0, 10.0].into()));
+        let cell = UnitCell::from_lengths([10.0, 10.0, 10.0].into());
+        assert_eq!(cell, UnitCell::from_lengths([10.0, 10.0, 10.0].into()));
+        assert_ne!(cell, UnitCell::from_lengths([11.0, 10.0, 10.0].into()));
 
         assert_ne!(cell, UnitCell::new());
         assert_ne!(
             cell,
-            UnitCell::new_from_lengths_angles(
+            UnitCell::from_lengths_angles(
                 [10.0, 10.0, 10.0].into(),
                 [120.0, 90.0, 90.0].into()
             )
@@ -436,7 +436,7 @@ mod tests {
             ([1.0, 1.0, f64::NEG_INFINITY], "-inf"),
         ] {
             let error =
-                UnitCell::new_from_lengths_angles(lengths.into(), [90.0, 90.0, 90.0].into())
+                UnitCell::from_lengths_angles(lengths.into(), [90.0, 90.0, 90.0].into())
                     .unwrap_err();
             assert_eq!(
                 error.to_string(),
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn test_unit_cell_invalid_angles() {
-        let error = UnitCell::new_from_lengths_angles(
+        let error = UnitCell::from_lengths_angles(
             [10.0, 10.0, 10.0].into(),
             [10.0, 10.0, 170.0].into(),
         )
@@ -462,7 +462,7 @@ mod tests {
     fn test_unit_cell_non_finite_matrix() {
         for value in [f64::NAN, f64::INFINITY] {
             let matrix = Matrix3::new(value, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0);
-            let error = UnitCell::new_from_matrix(matrix).unwrap_err();
+            let error = UnitCell::from_matrix(matrix).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 "generic error: a unit cell matrix can not contain non-finite values"
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn from_lengths_angles() {
-        let expected = UnitCell::new_from_lengths_angles(
+        let expected = UnitCell::from_lengths_angles(
             [8.431_160_35, 14.505_106_13, 15.609_114_68].into(),
             [73.316_992_12, 85.702_005_82, 89.375_015_29].into(),
         )

@@ -864,7 +864,7 @@ impl AMBERTrajFormat {
             .expect("we just checked for None");
         let angles = read_triplet(reader, index, convention, cell_angles)?;
 
-        Ok(Some(UnitCell::new_from_lengths_angles(
+        Ok(Some(UnitCell::from_lengths_angles(
             lengths.into(),
             angles.into(),
         )?))
@@ -1539,7 +1539,7 @@ impl AMBERTrajFormat {
                     .get(i + 1)
                     .copied()
                     .unwrap_or(pointers.NATOM + 1);
-                let mut residue = Residue::new_from_name(label);
+                let mut residue = Residue::from_name(label);
                 residue.id = Some(i as i64 + 1);
                 for id in start..end {
                     residue.add_atom((id - 1) as usize);
@@ -1999,8 +1999,8 @@ mod tests {
     }
 
     fn generate_frame() -> Frame {
-        let mut frame = Frame::from_unitcell(
-            UnitCell::new_from_lengths_angles([2.0, 3.0, 4.0].into(), [80.0, 90.0, 120.0].into())
+        let mut frame = Frame::from_unit_cell(
+            UnitCell::from_lengths_angles([2.0, 3.0, 4.0].into(), [80.0, 90.0, 120.0].into())
                 .unwrap(),
         );
         frame.properties.insert(

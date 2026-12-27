@@ -41,7 +41,7 @@ impl Frame {
     }
 
     #[must_use]
-    pub fn from_unitcell(unit_cell: UnitCell) -> Self {
+    pub fn from_unit_cell(unit_cell: UnitCell) -> Self {
         Self {
             unit_cell,
             ..Self::default()
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn test_frame_clone() {
-        let mut frame = Frame::from_unitcell(UnitCell::new_from_lengths([10.0, 10.0, 10.0].into()));
+        let mut frame = Frame::from_unit_cell(UnitCell::from_lengths([10.0, 10.0, 10.0].into()));
         frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
         frame.properties.insert("name".into(), "water".into());
 

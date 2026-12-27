@@ -228,7 +228,7 @@ impl TNGFormat {
                         .residue_name_get(tng_residue, 32)
                         .map_err(|e| Error::Generic(e.to_string()))?;
 
-                    let mut residue = crate::residue::Residue::new_from_name(resname);
+                    let mut residue = crate::residue::Residue::from_name(resname);
 
                     // And finally get all the atoms in the residue
                     let n_atoms = self.tng.traj.residue_num_atoms_get(tng_residue) as usize;
@@ -297,7 +297,7 @@ impl TNGFormat {
         let (box_shape, _stride) = result.expect("we should've returned if it was Err");
         let mut matrix: nalgebra::Matrix3<f64> = nalgebra::Matrix3::from_row_slice(&box_shape);
         matrix *= self.distance_scale_factor;
-        frame.set_unit_cell(UnitCell::new_from_matrix(matrix)?);
+        frame.set_unit_cell(UnitCell::from_matrix(matrix)?);
 
         Ok(())
     }
