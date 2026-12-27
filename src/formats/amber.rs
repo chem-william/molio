@@ -129,8 +129,8 @@ impl RecordWriter {
             _ => {}
         }
         if let (Some(lengths), Some(angles)) = (&variables.cell_lengths, &variables.cell_angles) {
-            self.set(&mut record, lengths, cell.lengths().as_ref())?;
-            self.set(&mut record, angles, cell.angles().as_ref())?;
+            self.set(&mut record, lengths, &cell.lengths())?;
+            self.set(&mut record, angles, &cell.angles())?;
         } else if cell.shape() != CellShape::Infinite {
             warn!("this file has no variables for the unit cell, it will not be saved");
         }
@@ -864,10 +864,7 @@ impl AMBERTrajFormat {
             .expect("we just checked for None");
         let angles = read_triplet(reader, index, convention, cell_angles)?;
 
-        Ok(Some(UnitCell::from_lengths_angles(
-            lengths.into(),
-            angles.into(),
-        )?))
+        Ok(Some(UnitCell::from_lengths_angles(lengths, angles)?))
     }
 
     pub(crate) fn open(path: &Path, mode: FileMode, convention: Convention) -> Result<Self> {
@@ -2000,8 +1997,7 @@ mod tests {
 
     fn generate_frame() -> Frame {
         let mut frame = Frame::from_unit_cell(
-            UnitCell::from_lengths_angles([2.0, 3.0, 4.0].into(), [80.0, 90.0, 120.0].into())
-                .unwrap(),
+            UnitCell::from_lengths_angles([2.0, 3.0, 4.0], [80.0, 90.0, 120.0]).unwrap(),
         );
         frame.properties.insert(
             "name".to_string(),
@@ -2129,8 +2125,8 @@ mod tests {
                 expected.positions().as_flattened(),
             );
             assert_same_values(&velocities(&frame), &velocities(&expected));
-            assert_same_values(cell.lengths().as_ref(), expected_cell.lengths().as_ref());
-            assert_same_values(cell.angles().as_ref(), expected_cell.angles().as_ref());
+            assert_same_values(&cell.lengths(), &expected_cell.lengths());
+            assert_same_values(&cell.angles(), &expected_cell.angles());
             assert_approx_eq!(time(&frame), time(&expected), 1e-9);
         }
     }

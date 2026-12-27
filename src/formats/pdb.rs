@@ -12,7 +12,7 @@ use crate::format::Codec;
 use crate::frame::Frame;
 use crate::property::Property;
 use crate::residue::{FullResidueId, Residue};
-use crate::unit_cell::{UnitCell, Vec3D};
+use crate::unit_cell::UnitCell;
 use log::warn;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
@@ -484,8 +484,7 @@ impl PDBFormat {
         let beta = parse_val(&line[40..47])?;
         let gamma = parse_val(&line[47..54])?;
 
-        let unit_cell =
-            UnitCell::from_lengths_angles([a, b, c].into(), [alpha, beta, gamma].into())?;
+        let unit_cell = UnitCell::from_lengths_angles([a, b, c], [alpha, beta, gamma])?;
         frame.set_unit_cell(unit_cell);
 
         if line.len() >= 55 {
@@ -813,7 +812,7 @@ impl PDBFormat {
     // Check the number of digits before the decimal separator to be sure than we
     // can represent them. In case of error, use the given `context` in the error
     // message
-    fn check_values_size(values: Vec3D, width: i32, context: &str) -> Result<()> {
+    fn check_values_size(values: [f64; 3], width: i32, context: &str) -> Result<()> {
         let max_pos = f64::powi(10.0, width) - 1.0;
         let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
@@ -1167,7 +1166,7 @@ impl Codec for PDBFormat {
                 ter_count += 1;
             }
 
-            PDBFormat::check_values_size((*pos).into(), 8, "atomic position")?;
+            PDBFormat::check_values_size(*pos, 8, "atomic position")?;
             writeln!(
                 writer,
                 "{:<6}{:>5} {:<4}{:1}{:3} {:1}{:>4}{:1}   {:8.3}{:8.3}{:8.3}{:6.2}{:6.2}      {: <4}{: >2}",
@@ -2296,7 +2295,7 @@ END
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
-        frame.set_unit_cell(UnitCell::from_lengths([22.0, 22.0, 22.0].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([22.0, 22.0, 22.0]));
         let atom = Atom::new("A");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -2391,13 +2390,13 @@ END
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
-        frame.set_unit_cell(UnitCell::from_lengths([1_234_567_890.0; 3].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([1_234_567_890.0; 3]));
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in cell lengths is too big for representation in PDB format"
         );
 
-        frame.set_unit_cell(UnitCell::from_lengths([12.0; 3].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([12.0; 3]));
         frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),

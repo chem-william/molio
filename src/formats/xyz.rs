@@ -581,10 +581,7 @@ mod tests {
         matrix[(2, 0)] = 1.169_806_636_24;
         matrix[(2, 1)] = 4.468_514_985_5;
         matrix[(2, 2)] = 14.910_009_640_5;
-        assert_eq!(
-            *frame.unit_cell(),
-            UnitCell::from_matrix(matrix).unwrap()
-        );
+        assert_eq!(*frame.unit_cell(), UnitCell::from_matrix(matrix).unwrap());
 
         // Frame level properties
         assert_approx_eq!(
@@ -904,7 +901,7 @@ F 4.0 5.0 6.0
 
         trajectory.write(&frame).unwrap();
 
-        frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0]));
         frame
             .properties
             .insert("is_open".to_string(), Property::Bool(false));

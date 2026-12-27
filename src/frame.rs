@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn test_frame_clone() {
-        let mut frame = Frame::from_unit_cell(UnitCell::from_lengths([10.0, 10.0, 10.0].into()));
+        let mut frame = Frame::from_unit_cell(UnitCell::from_lengths([10.0, 10.0, 10.0]));
         frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
         frame.properties.insert("name".into(), "water".into());
 
