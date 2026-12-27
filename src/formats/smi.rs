@@ -45,6 +45,25 @@ enum WriteStep {
     EndBranch,
 }
 
+/// The SMILES symbol of a bond. Bond orders that SMILES can not represent are
+/// written like single bonds, without a symbol.
+fn bond_symbol(order: BondOrder) -> &'static str {
+    match order {
+        BondOrder::Unknown => "~",
+        BondOrder::Double => "=",
+        BondOrder::Triple => "#",
+        BondOrder::Quadruple => "$",
+        BondOrder::Down => "\\",
+        BondOrder::Up => "/",
+        BondOrder::Single
+        | BondOrder::DativeR
+        | BondOrder::DativeL
+        | BondOrder::Amide
+        | BondOrder::Quintuple => "",
+        BondOrder::Aromatic => ":",
+    }
+}
+
 impl From<BondKind> for BondOrder {
     fn from(value: BondKind) -> Self {
         match value {
@@ -607,8 +626,8 @@ impl Codec for SMIFormat {
 
                 // Print the bond symbol unless this is the very first atom in this chain
                 if current_atom != previous_atom {
-                    let bo = frame.topology().bond_order(previous_atom, current_atom)?;
-                    write!(writer, "{bo}")?;
+                    let order = frame.topology().bond_order(previous_atom, current_atom)?;
+                    write!(writer, "{}", bond_symbol(order))?;
                 }
                 SMIFormat::write_atom_smiles(writer, &frame[current_atom])?;
 
@@ -644,11 +663,8 @@ impl Codec for SMIFormat {
                         // Remove the first element
                         let ring_num = rings.remove(0);
 
-                        write!(
-                            writer,
-                            "{}",
-                            frame.topology().bond_order(current_atom, neighbor)?
-                        )?;
+                        let order = frame.topology().bond_order(current_atom, neighbor)?;
+                        write!(writer, "{}", bond_symbol(order))?;
 
                         // Print the ring index (with "%" if ≥10)
                         if ring_num >= 10 {
