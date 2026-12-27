@@ -40,6 +40,10 @@ use std::path::Path;
 ///
 /// `FormatKind` is only responsible for format selection and guessing. The
 /// actual format machinery lives in `FormatReader` and `FormatWriter`.
+///
+/// The variants depend on which cargo features are enabled, and new formats can be
+/// added in minor releases, so `FormatKind` is non-exhaustive.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum FormatKind {
     /// XYZ file format.
