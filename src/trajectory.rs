@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
@@ -50,26 +50,6 @@ impl fmt::Debug for TrajectoryWriter {
     }
 }
 
-/// Index of a frame that exists in a trajectory.
-///
-/// It is returned by [`TrajectoryReader::frame_index`], and is only meant to be
-/// used with the reader it came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FrameIndex(usize);
-
-impl FrameIndex {
-    /// Creates a new frame index if it is within the valid range.
-    fn new(index: usize, max: usize) -> Option<Self> {
-        if index < max { Some(Self(index)) } else { None }
-    }
-
-    /// Get the underlying index value.
-    #[must_use]
-    pub fn value(self) -> usize {
-        self.0
-    }
-}
-
 /// Factory functions for creating trajectory readers and writers.
 pub struct Trajectory;
 
@@ -80,7 +60,8 @@ impl Trajectory {
     ///
     /// Returns an error if the file cannot be opened or the format is unknown.
     pub fn open(path: impl AsRef<Path>) -> Result<TrajectoryReader> {
-        Self::open_with_format(path, FormatKind::Guess)
+        let path = path.as_ref();
+        Self::open_with_format(path, FormatKind::from_path(path)?)
     }
 
     /// Opens a trajectory file for reading with an explicit format.
@@ -93,9 +74,7 @@ impl Trajectory {
         path: impl AsRef<Path>,
         format: FormatKind,
     ) -> Result<TrajectoryReader> {
-        let kind = format.resolve(path.as_ref())?;
-
-        let strategy = FormatReader::open(path.as_ref(), kind)?;
+        let strategy = FormatReader::open(path.as_ref(), format)?;
         let size = strategy.len()?;
 
         Ok(TrajectoryReader {
@@ -115,7 +94,8 @@ impl Trajectory {
     /// Returns an error if the format is unknown or does not support
     /// appending, or if the file is not empty and not a valid AMBER trajectory.
     pub fn append(path: impl AsRef<Path>) -> Result<TrajectoryWriter> {
-        Self::append_with_format(path, FormatKind::Guess)
+        let path = path.as_ref();
+        Self::append_with_format(path, FormatKind::from_path(path)?)
     }
 
     /// Opens a trajectory file for appending with an explicit format.
@@ -131,9 +111,7 @@ impl Trajectory {
         path: impl AsRef<Path>,
         format: FormatKind,
     ) -> Result<TrajectoryWriter> {
-        let kind = format.resolve(path.as_ref())?;
-
-        let strategy = FormatWriter::open(path.as_ref(), kind)?;
+        let strategy = FormatWriter::open(path.as_ref(), format)?;
 
         Ok(TrajectoryWriter {
             strategy,
@@ -149,7 +127,8 @@ impl Trajectory {
     /// Returns an error if the output file cannot be created or the format is
     /// unknown.
     pub fn create(path: impl AsRef<Path>) -> Result<TrajectoryWriter> {
-        Self::create_with_format(path, FormatKind::Guess)
+        let path = path.as_ref();
+        Self::create_with_format(path, FormatKind::from_path(path)?)
     }
 
     /// Creates a new trajectory file for writing with an explicit format.
@@ -162,9 +141,7 @@ impl Trajectory {
         path: impl AsRef<Path>,
         format: FormatKind,
     ) -> Result<TrajectoryWriter> {
-        let kind = format.resolve(path.as_ref())?;
-
-        let strategy = FormatWriter::create(path.as_ref(), kind)?;
+        let strategy = FormatWriter::create(path.as_ref(), format)?;
 
         Ok(TrajectoryWriter {
             strategy,
@@ -191,27 +168,8 @@ impl TrajectoryReader {
         Ok(Some(frame))
     }
 
-    /// Reads a specific frame from the trajectory.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the frame cannot be read, or if `index` came from
-    /// another reader and is out of bounds in this one.
-    pub fn read_frame(&mut self, index: FrameIndex) -> Result<Frame> {
-        let index = index.value();
-        if index >= self.size {
-            return Err(Error::Generic(format!(
-                "frame index {index} is out of bounds for a trajectory with {} frames",
-                self.size
-            )));
-        }
-        let mut frame = self.strategy.read_at(index)?;
-        frame.set_frame_index(index);
-        self.index = index + 1;
-        Ok(frame)
-    }
-
-    /// Reads a specific frame by index.
+    /// Reads a specific frame by index. The next call to [`Self::read`]
+    /// returns the frame after it.
     ///
     /// Returns `Ok(None)` when the index is out of bounds.
     ///
@@ -219,22 +177,20 @@ impl TrajectoryReader {
     ///
     /// Returns an error if the frame cannot be read.
     pub fn read_at(&mut self, index: usize) -> Result<Option<Frame>> {
-        match self.frame_index(index) {
-            Some(index) => self.read_frame(index).map(Some),
-            None => Ok(None),
+        if index >= self.size {
+            return Ok(None);
         }
-    }
 
-    /// Gets a frame index if it is valid for this trajectory.
-    #[must_use]
-    pub fn frame_index(&self, index: usize) -> Option<FrameIndex> {
-        FrameIndex::new(index, self.size)
+        let mut frame = self.strategy.read_at(index)?;
+        frame.set_frame_index(index);
+        self.index = index + 1;
+        Ok(Some(frame))
     }
 
     /// Returns an iterator over all frames in the trajectory.
     pub fn frames(&mut self) -> impl Iterator<Item = Result<Frame>> + '_ {
         let indices = 0..self.size;
-        indices.filter_map(move |i| self.frame_index(i).map(|index| self.read_frame(index)))
+        indices.filter_map(move |index| self.read_at(index).transpose())
     }
 
     /// Returns the number of frames in [`Self`].
@@ -304,6 +260,7 @@ impl Drop for TrajectoryWriter {
 #[cfg(all(test, feature = "xyz"))]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use std::path::PathBuf;
 
     const TEST_XYZ_PATH: &str = "./src/tests-data/xyz/extended.xyz";
@@ -332,31 +289,24 @@ mod tests {
     }
 
     #[test]
-    fn test_read_frame() {
-        let path = PathBuf::from(TEST_XYZ_PATH);
-        let mut reader = Trajectory::open(&path).unwrap();
+    fn test_format_errors() {
+        let error = Trajectory::open("file.unknown").unwrap_err();
+        assert!(matches!(error, Error::UnknownExtension(_)));
+        assert_eq!(
+            error.to_string(),
+            "can not guess the format of `file.unknown` from its extension"
+        );
 
-        // Read first frame
-        let idx0 = reader.frame_index(0).unwrap();
-        let frame0 = reader.read_frame(idx0).unwrap();
-        assert_eq!(frame0.len(), 192);
-
-        // Read second frame
-        let idx1 = reader.frame_index(1).unwrap();
-        let frame1 = reader.read_frame(idx1).unwrap();
-        assert_eq!(frame1.len(), 62);
+        let error = Trajectory::append("file.xyz").unwrap_err();
+        assert!(matches!(error, Error::UnsupportedOperation { .. }));
+        assert_eq!(
+            error.to_string(),
+            "the XYZ format does not support appending"
+        );
     }
 
     #[test]
-    fn test_invalid_frame_index() {
-        let path = PathBuf::from(TEST_XYZ_PATH);
-        let reader = Trajectory::open(&path).unwrap();
-        assert!(reader.frame_index(4).is_none());
-    }
-
-    #[test]
-    fn read_frame_with_index_of_a_longer_trajectory() {
-        let index = FrameIndex(1000);
+    fn read_at_out_of_bounds() {
         for path in [
             #[cfg(feature = "xyz")]
             "xyz/extended.xyz",
@@ -366,12 +316,10 @@ mod tests {
             "amber/7OAP_BA4_dry_no_atomic_number.nc",
         ] {
             let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
-            assert!(reader.len() < 1000);
-            let error = reader.read_frame(index).unwrap_err().to_string();
-            assert!(
-                error.contains("frame index 1000 is out of bounds"),
-                "{path}: {error}"
-            );
+            let len = reader.len();
+            assert!(reader.read_at(len).unwrap().is_none(), "{path}");
+            assert!(reader.read_at(1000).unwrap().is_none(), "{path}");
+            assert!(reader.read_at(len - 1).unwrap().is_some(), "{path}");
         }
     }
 

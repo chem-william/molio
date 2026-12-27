@@ -41,7 +41,7 @@ echo "Set environment variables for optimal profiling"
 
 # Build and run flamegraph with RUSTFLAGS for better profiling
 echo "Running flamegraph..."
-RUSTFLAGS="-C force-frame-pointers=yes" cargo flamegraph --bin molio -- --profile "$data_file"
+RUSTFLAGS="-C force-frame-pointers=yes" cargo flamegraph --example read_trajectory -- --profile "$data_file"
 
 # Move the flamegraph.svg file to the benchmark directory
 if [ -f "flamegraph.svg" ]; then

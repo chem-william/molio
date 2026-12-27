@@ -7,8 +7,9 @@
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("unsupported file format: `{0}`")]
-    UnsupportedFileFormat(String),
+    /// The format does not support an operation, such as writing or appending.
+    #[error("the {format} format does not support {operation}")]
+    UnsupportedOperation { format: String, operation: String },
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("generic error: {0}")]
@@ -19,8 +20,10 @@ pub enum Error {
         expected: usize,
         got: usize,
     },
-    #[error("unknown format: {0}")]
-    UnknownFormat(String),
+    /// The format of a file could not be guessed from its extension. Holds
+    /// the path of the file.
+    #[error("can not guess the format of `{0}` from its extension")]
+    UnknownExtension(String),
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
     #[error("failed to parse float: {0}")]
@@ -45,14 +48,17 @@ pub enum Error {
     #[cfg(feature = "amber")]
     #[error("invalid netcdf data set: {0}")]
     NetcdfDataSet(String),
+    /// Writing a `NetCDF` file failed. Holds the debug representation of the
+    /// [`netcdf3::WriteError`], which has no other message.
     #[cfg(feature = "amber")]
-    #[error("netcdf write error: {0:?}")]
-    NetcdfWrite(netcdf3::WriteError),
+    #[error("netcdf write error: {0}")]
+    NetcdfWrite(String),
 }
 
 // `netcdf3::ReadError` and `InvalidDataSet` contain `Rc`s, so they are neither
 // `Send` nor `Sync`. Storing them would make `Error` lose both, so only their
-// message is kept.
+// message is kept. This also keeps the types of `netcdf3` out of the public
+// API, which is why `WriteError` is stored the same way.
 #[cfg(feature = "amber")]
 impl From<netcdf3::ReadError> for Error {
     fn from(err: netcdf3::ReadError) -> Self {
@@ -70,7 +76,7 @@ impl From<netcdf3::error::InvalidDataSet> for Error {
 #[cfg(feature = "amber")]
 impl From<netcdf3::WriteError> for Error {
     fn from(err: netcdf3::WriteError) -> Self {
-        Self::NetcdfWrite(err)
+        Self::NetcdfWrite(format!("{err:?}"))
     }
 }
 
@@ -114,6 +120,19 @@ mod tests {
         assert_eq!(
             error.to_string(),
             format!("invalid netcdf data set: {message}")
+        );
+        assert!(std::error::Error::source(&error).is_none());
+    }
+
+    #[cfg(feature = "amber")]
+    #[test]
+    fn netcdf_write_error_keeps_message() {
+        let netcdf_error = netcdf3::WriteError::VariableNotDefined("coordinates".to_string());
+
+        let error = Error::from(netcdf_error);
+        assert_eq!(
+            error.to_string(),
+            "netcdf write error: VariableNotDefined(\"coordinates\")"
         );
         assert!(std::error::Error::source(&error).is_none());
     }

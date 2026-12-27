@@ -8,6 +8,7 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 
+use crate::property::matrix_to_columns;
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
     error::{Error, Result},
@@ -297,7 +298,7 @@ impl Codec for SDFFormat {
                 Property::Double(value) => writeln!(writer, "{value:?}\n")?,
                 Property::Bool(value) => writeln!(writer, "{value}\n")?,
                 Property::Vector3D(values) => write_values(writer, values)?,
-                Property::Matrix3x3(matrix) => write_values(writer, matrix.as_slice())?,
+                Property::Matrix3x3(matrix) => write_values(writer, &matrix_to_columns(matrix))?,
                 Property::VectorXD(values) => write_values(writer, values)?,
             }
         }
@@ -390,7 +391,6 @@ mod tests {
     use std::path::Path;
 
     use assert_approx_eq::assert_approx_eq;
-    use nalgebra::Matrix3;
     use tempfile::Builder;
 
     use crate::{
@@ -788,7 +788,7 @@ $$$$
 
     #[test]
     fn write_matrix_and_vector_properties() {
-        let matrix = Property::Matrix3x3(Matrix3::new(1., 2., 3., 4., 5., 6., 7., 8., 9.5));
+        let matrix = Property::Matrix3x3([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.5]]);
         let vector = Property::VectorXD(vec![1.0, 2.5, 3.0, 4.0]);
         let mut frame = Frame::new();
         frame

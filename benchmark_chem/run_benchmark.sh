@@ -23,11 +23,11 @@ fi
 (cd cpp && ./compile.sh)
 
 # Build Rust program
-(cd .. && cargo build --release)
+(cd .. && cargo build --release --example read_trajectory)
 
 # Run benchmarks
 hyperfine \
-    "../target/release/molio $data_file" \
+    "../target/release/examples/read_trajectory $data_file" \
     "./cpp/read_chem $data_file" \
     --export-markdown ./output.md \
     --warmup 10

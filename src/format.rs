@@ -74,8 +74,6 @@ pub enum FormatKind {
     /// Atomic Simulation Environment (ASE) trajectory binary format.
     #[cfg(feature = "ase")]
     ASETraj,
-    /// Automatically detect format from file extension.
-    Guess,
 }
 
 impl FormatKind {
@@ -85,10 +83,11 @@ impl FormatKind {
     ///
     /// Returns an error if the extension is unknown.
     pub fn from_path(path: &Path) -> Result<Self> {
+        let unknown = || Error::UnknownExtension(path.display().to_string());
         let ext = path
             .extension()
             .and_then(|value| value.to_str())
-            .ok_or_else(|| Error::UnknownFormat(path.display().to_string()))?;
+            .ok_or_else(unknown)?;
 
         match ext.to_ascii_lowercase().as_str() {
             #[cfg(feature = "xyz")]
@@ -107,15 +106,7 @@ impl FormatKind {
             "tng" => Ok(Self::TNG),
             #[cfg(feature = "ase")]
             "traj" => Ok(Self::ASETraj),
-            _ => Err(Error::UnknownFormat(ext.to_string())),
-        }
-    }
-
-    pub(crate) fn resolve(self, path: &Path) -> Result<Self> {
-        if self == Self::Guess {
-            Self::from_path(path)
-        } else {
-            Ok(self)
+            _ => Err(unknown()),
         }
     }
 }
@@ -304,9 +295,6 @@ impl FormatReader {
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::open(path)?)),
             #[cfg(feature = "ase")]
             FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::open(path)?)),
-            FormatKind::Guess => {
-                unreachable!("Guess should be resolved before reaching FormatReader")
-            }
         }
     }
 
@@ -343,35 +331,35 @@ pub(crate) enum FormatWriter {
 }
 
 fn unsupported(kind: FormatKind, operation: &str) -> Error {
-    Error::UnsupportedFileFormat(format!("{kind:?} ({operation} not supported)"))
+    Error::UnsupportedOperation {
+        format: format!("{kind:?}"),
+        operation: operation.to_string(),
+    }
 }
 
 impl FormatWriter {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
         match kind {
             #[cfg(feature = "xyz")]
-            FormatKind::XYZ => Err(unsupported(kind, "append")),
+            FormatKind::XYZ => Err(unsupported(kind, "appending")),
             #[cfg(feature = "pdb")]
-            FormatKind::PDB => Err(unsupported(kind, "append")),
+            FormatKind::PDB => Err(unsupported(kind, "appending")),
             #[cfg(feature = "smi")]
-            FormatKind::SMI => Err(unsupported(kind, "append")),
+            FormatKind::SMI => Err(unsupported(kind, "appending")),
             #[cfg(feature = "sdf")]
-            FormatKind::SDF => Err(unsupported(kind, "append")),
+            FormatKind::SDF => Err(unsupported(kind, "appending")),
             #[cfg(feature = "amber")]
-            FormatKind::AMBERRestart => Err(unsupported(kind, "append")),
+            FormatKind::AMBERRestart => Err(unsupported(kind, "appending")),
             #[cfg(feature = "tng")]
-            FormatKind::TNG => Err(unsupported(kind, "append")),
+            FormatKind::TNG => Err(unsupported(kind, "appending")),
             #[cfg(feature = "ase")]
-            FormatKind::ASETraj => Err(unsupported(kind, "append")),
+            FormatKind::ASETraj => Err(unsupported(kind, "appending")),
             #[cfg(feature = "amber")]
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
                 FileMode::Append,
                 Convention::Amber,
             )?)),
-            FormatKind::Guess => {
-                unreachable!("Guess should be resolved before reaching FormatWriter")
-            }
         }
     }
     pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
@@ -387,14 +375,11 @@ impl FormatWriter {
             #[cfg(feature = "amber")]
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::create(path)?)),
             #[cfg(feature = "amber")]
-            FormatKind::AMBERRestart => Err(unsupported(kind, "create")),
+            FormatKind::AMBERRestart => Err(unsupported(kind, "writing")),
             #[cfg(feature = "tng")]
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::create(path)?)),
             #[cfg(feature = "ase")]
             FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::create(path)?)),
-            FormatKind::Guess => {
-                unreachable!("Guess should be resolved before reaching FormatWriter")
-            }
         }
     }
 

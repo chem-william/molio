@@ -41,7 +41,7 @@ impl Frame {
     }
 
     #[must_use]
-    pub fn from_unitcell(unit_cell: UnitCell) -> Self {
+    pub fn from_unit_cell(unit_cell: UnitCell) -> Self {
         Self {
             unit_cell,
             ..Self::default()
@@ -50,7 +50,7 @@ impl Frame {
 
     /// Index of the frame in the file.
     ///
-    /// This is set by [`TrajectoryReader`](crate::trajectory::TrajectoryReader) when reading.
+    /// This is set by [`TrajectoryReader`](crate::TrajectoryReader) when reading.
     pub fn frame_index(&self) -> usize {
         self.index
     }
@@ -168,7 +168,7 @@ impl Frame {
     ///
     /// if let Some(residue) = frame.residue_mut(0) {
     ///     *residue.name = "GLY".into();
-    ///     residue.properties.insert("chainid".into(), "A".into());
+    ///     residue.properties.insert("chainid", "A");
     /// }
     /// assert_eq!(frame.topology().residues()[0].name, "GLY");
     /// # Ok::<(), molio::Error>(())
@@ -366,9 +366,9 @@ mod tests {
 
     #[test]
     fn test_frame_clone() {
-        let mut frame = Frame::from_unitcell(UnitCell::new_from_lengths([10.0, 10.0, 10.0].into()));
+        let mut frame = Frame::from_unit_cell(UnitCell::from_lengths([10.0, 10.0, 10.0]));
         frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
-        frame.properties.insert("name".into(), "water".into());
+        frame.properties.insert("name", "water");
 
         let mut clone = frame.clone();
         clone.positions_mut()[0] = [0.0; 3];

@@ -4,10 +4,8 @@
 //
 // See LICENSE at the project root for full text.
 
-use std::collections::HashMap;
-use std::ops::{Deref, DerefMut};
-
-use nalgebra::Matrix3;
+use std::collections::{HashMap, hash_map};
+use std::ops::Index;
 
 use crate::error::{Error, Result};
 
@@ -29,10 +27,12 @@ pub enum PropertyKind {
 /// ```
 /// use molio::{Properties, Property};
 ///
-/// let mut properties = Properties::new();
-/// properties.insert("energy".into(), 1.5.into());
-/// properties.insert("name".into(), "water".into());
+/// assert_eq!(Property::from(1.5), Property::Double(1.5));
+/// assert_eq!(Property::from("water"), Property::String("water".to_string()));
 ///
+/// // `Properties::insert` does the conversion
+/// let mut properties = Properties::new();
+/// properties.insert("energy", 1.5);
 /// assert_eq!(properties["energy"], Property::Double(1.5));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +42,8 @@ pub enum Property {
     Double(f64),
     String(String),
     Vector3D([f64; 3]),
-    Matrix3x3(Matrix3<f64>),
+    /// A 3×3 matrix, as an array of its rows.
+    Matrix3x3([[f64; 3]; 3]),
     VectorXD(Vec<f64>),
 }
 
@@ -88,8 +89,8 @@ impl From<[f64; 3]> for Property {
     }
 }
 
-impl From<Matrix3<f64>> for Property {
-    fn from(value: Matrix3<f64>) -> Self {
+impl From<[[f64; 3]; 3]> for Property {
+    fn from(value: [[f64; 3]; 3]) -> Self {
         Property::Matrix3x3(value)
     }
 }
@@ -100,6 +101,19 @@ impl From<Vec<f64>> for Property {
     }
 }
 
+/// The named [`Property`] values of a frame, an atom or a residue.
+///
+/// ```
+/// use molio::{Properties, Property};
+///
+/// let mut properties = Properties::new();
+/// properties.insert("energy", 1.5);
+/// properties.insert("name", "water");
+///
+/// assert_eq!(properties["energy"], Property::Double(1.5));
+/// assert_eq!(properties.get("name"), Some(&Property::from("water")));
+/// assert_eq!(properties.get("missing"), None);
+/// ```
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Properties(HashMap<String, Property>);
 
@@ -108,39 +122,155 @@ impl Properties {
     pub fn new() -> Self {
         Properties(HashMap::new())
     }
-}
 
-impl Deref for Properties {
-    type Target = HashMap<String, Property>;
+    /// Returns the number of properties.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
+    /// Returns `true` if there are no properties.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Returns the property called `name`, if any.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&Property> {
+        self.0.get(name)
+    }
+
+    /// Returns a mutable reference to the property called `name`, if any.
+    pub fn get_mut(&mut self, name: &str) -> Option<&mut Property> {
+        self.0.get_mut(name)
+    }
+
+    /// Returns `true` if there is a property called `name`.
+    #[must_use]
+    pub fn contains_key(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    /// Sets the property called `name` to `value`, and returns the value it
+    /// had before, if any.
+    pub fn insert(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<Property>,
+    ) -> Option<Property> {
+        self.0.insert(name.into(), value.into())
+    }
+
+    /// Removes the property called `name` and returns it, if any.
+    pub fn remove(&mut self, name: &str) -> Option<Property> {
+        self.0.remove(name)
+    }
+
+    /// Removes all properties.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Returns an iterator over the names and values of the properties, in
+    /// no particular order.
+    pub fn iter(&self) -> PropertiesIter<'_> {
+        PropertiesIter(self.0.iter())
+    }
+
+    /// Returns an iterator over the names of the properties and mutable
+    /// references to their values, in no particular order.
+    pub fn iter_mut(&mut self) -> PropertiesIterMut<'_> {
+        PropertiesIterMut(self.0.iter_mut())
     }
 }
 
-impl DerefMut for Properties {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+impl Index<&str> for Properties {
+    type Output = Property;
+
+    /// Returns the property called `name`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no property called `name`.
+    fn index(&self, name: &str) -> &Self::Output {
+        self.get(name)
+            .unwrap_or_else(|| panic!("there is no property called '{name}'"))
+    }
+}
+
+impl<K: Into<String>, V: Into<Property>> Extend<(K, V)> for Properties {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
+        self.0.extend(
+            iter.into_iter()
+                .map(|(name, value)| (name.into(), value.into())),
+        );
+    }
+}
+
+impl<K: Into<String>, V: Into<Property>> FromIterator<(K, V)> for Properties {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
+        let mut properties = Properties::new();
+        properties.extend(iter);
+        properties
     }
 }
 
 impl<'a> IntoIterator for &'a Properties {
-    type Item = (&'a String, &'a Property);
-    type IntoIter = <&'a HashMap<String, Property> as IntoIterator>::IntoIter;
+    type Item = (&'a str, &'a Property);
+    type IntoIter = PropertiesIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.iter()
     }
 }
 
 impl<'a> IntoIterator for &'a mut Properties {
-    type Item = (&'a String, &'a mut Property);
-    type IntoIter = <&'a mut HashMap<String, Property> as IntoIterator>::IntoIter;
+    type Item = (&'a str, &'a mut Property);
+    type IntoIter = PropertiesIterMut<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter_mut()
+        self.iter_mut()
     }
 }
+
+/// Iterator over the names and values of [`Properties`], returned by
+/// [`Properties::iter`].
+#[derive(Clone, Debug)]
+pub struct PropertiesIter<'a>(hash_map::Iter<'a, String, Property>);
+
+impl<'a> Iterator for PropertiesIter<'a> {
+    type Item = (&'a str, &'a Property);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|(name, value)| (name.as_str(), value))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl ExactSizeIterator for PropertiesIter<'_> {}
+
+/// Iterator over the names of [`Properties`] and mutable references to their
+/// values, returned by [`Properties::iter_mut`].
+#[derive(Debug)]
+pub struct PropertiesIterMut<'a>(hash_map::IterMut<'a, String, Property>);
+
+impl<'a> Iterator for PropertiesIterMut<'a> {
+    type Item = (&'a str, &'a mut Property);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|(name, value)| (name.as_str(), value))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl ExactSizeIterator for PropertiesIterMut<'_> {}
 
 impl Property {
     /// Returns the kind of this property.
@@ -272,31 +402,25 @@ impl Property {
         }
     }
 
-    /// Returns the 3×3 matrix array if this is a [`Property::Matrix3x3`] property, or `None` otherwise.
+    /// Returns the rows of the 3×3 matrix if this is a [`Property::Matrix3x3`] property, or `None` otherwise.
     #[must_use]
-    pub fn as_matrix3x3(&self) -> Option<[f64; 9]> {
+    pub fn as_matrix3x3(&self) -> Option<[[f64; 3]; 3]> {
         if let Property::Matrix3x3(m) = *self {
-            let mut array = [0.0; 9];
-            array.copy_from_slice(m.as_slice());
-            Some(array)
+            Some(m)
         } else {
             None
         }
     }
 
-    /// Returns the 3×3 matrix array.
+    /// Returns the rows of the 3×3 matrix.
     ///
     /// # Panics
     ///
     /// Panics if the property is not [`Property::Matrix3x3`].
     #[must_use]
-    pub fn expect_matrix3x3(&self) -> [f64; 9] {
+    pub fn expect_matrix3x3(&self) -> [[f64; 3]; 3] {
         match *self {
-            Property::Matrix3x3(m) => {
-                let mut array = [0.0; 9];
-                array.copy_from_slice(m.as_slice());
-                array
-            }
+            Property::Matrix3x3(m) => m,
             ref other => panic!("expected Matrix3x3, found {other:?}"),
         }
     }
@@ -341,6 +465,19 @@ impl Property {
         }
     }
 }
+/// Builds a matrix from its nine values in column-major order, which is how
+/// the text formats store a matrix.
+fn matrix_from_columns(values: &[f64]) -> [[f64; 3]; 3] {
+    std::array::from_fn(|row| std::array::from_fn(|column| values[3 * column + row]))
+}
+
+/// Returns the nine values of `matrix` in column-major order, which is how the
+/// text formats store a matrix.
+#[cfg(any(test, feature = "xyz", feature = "sdf"))]
+pub(crate) fn matrix_to_columns(matrix: &[[f64; 3]; 3]) -> [f64; 9] {
+    std::array::from_fn(|i| matrix[i % 3][i / 3])
+}
+
 /// Helper trait for parsing values into Property
 trait ValueParser {
     fn parse(value: &str) -> Result<Property>;
@@ -420,7 +557,7 @@ impl ValueParser for Matrix3x3Parser {
             )));
         }
         let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
-        nums.map(|n| Property::Matrix3x3(Matrix3::from_iterator(n)))
+        nums.map(|n| Property::Matrix3x3(matrix_from_columns(&n)))
             .map_err(|e| Error::Generic(format!("failed to parse matrix components: {e}")))
     }
 }
@@ -491,18 +628,11 @@ mod tests {
 
     #[test]
     fn test_matrix3x3_property() {
-        let matrix = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+        let matrix = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]];
         let prop = Property::Matrix3x3(matrix);
-        let expected = [1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0];
 
-        assert_eq!(
-            prop.as_matrix3x3(),
-            Some([1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0])
-        );
-
-        for (v, e) in expected.iter().zip(prop.expect_matrix3x3()) {
-            assert_approx_eq!(v, e);
-        }
+        assert_eq!(prop.as_matrix3x3(), Some(matrix));
+        assert_eq!(prop.expect_matrix3x3(), matrix);
         assert_eq!(prop.as_double(), None);
     }
 
@@ -643,10 +773,10 @@ mod tests {
         assert!(properties.get("string_prop").is_none());
 
         // Test iteration
-        let keys: Vec<_> = properties.keys().cloned().collect();
+        let keys: Vec<_> = properties.iter().map(|(name, _)| name).collect();
         assert_eq!(keys.len(), 2);
-        assert!(keys.contains(&"bool_prop".to_string()));
-        assert!(keys.contains(&"double_prop".to_string()));
+        assert!(keys.contains(&"bool_prop"));
+        assert!(keys.contains(&"double_prop"));
     }
 
     #[test]
@@ -666,8 +796,8 @@ mod tests {
             Property::Vector3D([1.0, 2.0, 3.0])
         );
         assert_eq!(
-            Property::from(Matrix3::identity()),
-            Property::Matrix3x3(Matrix3::identity())
+            Property::from([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+            Property::Matrix3x3([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
         );
         assert_eq!(
             Property::from(vec![1.0, 2.0]),
@@ -728,15 +858,12 @@ mod tests {
         let result = Matrix3x3Parser::parse("1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0").unwrap();
         let matrix = result.as_matrix3x3().unwrap();
 
-        assert_approx_eq!(matrix[0], 1.0);
-        assert_approx_eq!(matrix[1], 2.0);
-        assert_approx_eq!(matrix[2], 3.0);
-        assert_approx_eq!(matrix[3], 4.0);
-        assert_approx_eq!(matrix[4], 5.0);
-        assert_approx_eq!(matrix[5], 6.0);
-        assert_approx_eq!(matrix[6], 7.0);
-        assert_approx_eq!(matrix[7], 8.0);
-        assert_approx_eq!(matrix[8], 9.0);
+        // the values are the columns of the matrix, one after the other
+        assert_eq!(matrix, [[1.0, 4.0, 7.0], [2.0, 5.0, 8.0], [3.0, 6.0, 9.0]]);
+        assert_eq!(
+            matrix_to_columns(&matrix),
+            [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+        );
 
         // Not enough components
         assert!(Matrix3x3Parser::parse("1.0 2.0 3.0 4.0").is_err());
@@ -803,8 +930,8 @@ mod tests {
 
     #[test]
     fn test_matrix_direct_comparison() {
-        let matrix1 = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
-        let matrix2 = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+        let matrix1 = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]];
+        let matrix2 = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]];
 
         let prop1 = Property::Matrix3x3(matrix1);
         let prop2 = Property::Matrix3x3(matrix2);
@@ -813,11 +940,52 @@ mod tests {
         assert_eq!(prop1, prop2);
 
         // Create a slightly different matrix
-        let matrix3 = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.1, 6.0, 7.0, 8.0, 9.0);
+        let matrix3 = [[1.0, 2.0, 3.0], [4.0, 5.1, 6.0], [7.0, 8.0, 9.0]];
         let prop3 = Property::Matrix3x3(matrix3);
 
         // Should not be equal
         assert_ne!(prop1, prop3);
+    }
+
+    #[test]
+    fn test_properties_insert_converts() {
+        let mut properties = Properties::new();
+        assert_eq!(properties.insert("energy", 1.5), None);
+        assert_eq!(
+            properties.insert(String::from("energy"), 2),
+            Some(Property::Double(1.5))
+        );
+        assert_eq!(properties["energy"], Property::Integer(2));
+        assert!(properties.contains_key("energy"));
+        assert_eq!(properties.len(), 1);
+
+        properties.clear();
+        assert!(properties.is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "there is no property called 'missing'")]
+    fn test_properties_index_panic() {
+        let _ = &Properties::new()["missing"];
+    }
+
+    #[test]
+    fn test_properties_mutation() {
+        let mut properties: Properties = [("a", 1), ("b", 2)].into_iter().collect();
+        properties.extend([("c", 3.0)]);
+        assert_eq!(properties.len(), 3);
+
+        *properties.get_mut("a").unwrap() = true.into();
+        assert_eq!(properties["a"], Property::Bool(true));
+        assert!(properties.get_mut("missing").is_none());
+
+        assert_eq!(properties.iter_mut().len(), 3);
+        for (name, value) in &mut properties {
+            *value = name.into();
+        }
+        for (name, value) in properties.iter() {
+            assert_eq!(value.expect_string(), name);
+        }
     }
 
     #[test]
@@ -833,7 +1001,7 @@ mod tests {
         let mut prop_count = 0;
         for (key, prop) in &properties {
             prop_count += 1;
-            match key.as_str() {
+            match key {
                 "bool_prop" => assert_eq!(prop.as_bool(), Some(true)),
                 "double_prop" => assert_approx_eq!(prop.expect_double(), std::f64::consts::PI),
                 _ => panic!("Unexpected property key: {key}"),

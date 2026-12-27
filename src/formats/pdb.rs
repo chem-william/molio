@@ -12,7 +12,7 @@ use crate::format::Codec;
 use crate::frame::Frame;
 use crate::property::Property;
 use crate::residue::{FullResidueId, Residue};
-use crate::unit_cell::{UnitCell, Vec3D};
+use crate::unit_cell::UnitCell;
 use log::warn;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
@@ -319,10 +319,8 @@ impl PDBFormat {
 
         let altloc = &line[16..17];
         if altloc != b" " {
-            atom.properties.insert(
-                "altloc".into(),
-                Property::String(as_str(altloc).to_string()),
-            );
+            atom.properties
+                .insert("altloc", Property::String(as_str(altloc).to_string()));
         }
 
         let x = as_str(line[30..38].trim_ascii())
@@ -371,7 +369,7 @@ impl PDBFormat {
 
             if insertion_code != ' ' {
                 residue.properties.insert(
-                    "insertion_code".into(),
+                    "insertion_code",
                     Property::String(insertion_code.to_string()),
                 );
             }
@@ -379,18 +377,17 @@ impl PDBFormat {
             // Set whether or not the residue is standardized
             residue
                 .properties
-                .insert("is_standard_pdb".into(), Property::Bool(!is_hetatm));
+                .insert("is_standard_pdb", Property::Bool(!is_hetatm));
 
             // This is saved as a string (instead of a number) on purpose
             // to match MMTF format
-            residue.properties.insert(
-                "chainid".into(),
-                Property::String((line[21] as char).to_string()),
-            );
+            residue
+                .properties
+                .insert("chainid", Property::String((line[21] as char).to_string()));
 
             // PDB format makes no distinction between chainid and chainname
             residue.properties.insert(
-                "chainname".into(),
+                "chainname",
                 Property::String((line[21] as char).to_string()),
             );
 
@@ -399,17 +396,16 @@ impl PDBFormat {
             if line.len() > 72 {
                 let segname = line[72..76].trim_ascii();
                 if !segname.is_empty() {
-                    residue.properties.insert(
-                        "segname".into(),
-                        Property::String(as_str(segname).to_string()),
-                    );
+                    residue
+                        .properties
+                        .insert("segname", Property::String(as_str(segname).to_string()));
                 }
             }
 
             // Are we within a secondary information sequence?
             if let Some((end_residue_id, description)) = self.current_secinfo.as_ref() {
                 residue.properties.insert(
-                    "secondary_structure".into(),
+                    "secondary_structure",
                     Property::String((*description).to_string()),
                 );
 
@@ -424,7 +420,7 @@ impl PDBFormat {
             if let Some(secinfo_for_residue) = self.secinfo.get(&full_residue_id) {
                 self.current_secinfo = Some(secinfo_for_residue.clone());
                 residue.properties.insert(
-                    "secondary_structure".into(),
+                    "secondary_structure",
                     Property::String(secinfo_for_residue.1.to_string()),
                 );
             }
@@ -484,8 +480,7 @@ impl PDBFormat {
         let beta = parse_val(&line[40..47])?;
         let gamma = parse_val(&line[47..54])?;
 
-        let unit_cell =
-            UnitCell::new_from_lengths_angles([a, b, c].into(), [alpha, beta, gamma].into())?;
+        let unit_cell = UnitCell::from_lengths_angles([a, b, c], [alpha, beta, gamma])?;
         frame.set_unit_cell(unit_cell);
 
         if line.len() >= 55 {
@@ -813,7 +808,7 @@ impl PDBFormat {
     // Check the number of digits before the decimal separator to be sure than we
     // can represent them. In case of error, use the given `context` in the error
     // message
-    fn check_values_size(values: Vec3D, width: i32, context: &str) -> Result<()> {
+    fn check_values_size(values: [f64; 3], width: i32, context: &str) -> Result<()> {
         let max_pos = f64::powi(10.0, width) - 1.0;
         let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
@@ -961,19 +956,19 @@ impl Codec for PDBFormat {
                 Record::HEADER => {
                     if line.len() >= 50 {
                         frame.properties.insert(
-                            "classification".into(),
+                            "classification",
                             Property::String(as_str(line[10..50].trim_ascii()).to_string()),
                         );
                     }
                     if line.len() >= 59 {
                         frame.properties.insert(
-                            "deposition_date".into(),
+                            "deposition_date",
                             Property::String(as_str(line[50..59].trim_ascii()).to_string()),
                         );
                     }
                     if line.len() >= 66 {
                         frame.properties.insert(
-                            "pdb_idcode".into(),
+                            "pdb_idcode",
                             Property::String(as_str(line[62..66].trim_ascii()).to_string()),
                         );
                     }
@@ -995,9 +990,7 @@ impl Codec for PDBFormat {
                     } else {
                         format!("{current} {}", as_str(title))
                     };
-                    frame
-                        .properties
-                        .insert("name".into(), Property::String(new_title));
+                    frame.properties.insert("name", Property::String(new_title));
                 }
                 Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line).unwrap(),
                 Record::ATOM => self.parse_atom(&mut frame, line, false).unwrap(),
@@ -1167,7 +1160,7 @@ impl Codec for PDBFormat {
                 ter_count += 1;
             }
 
-            PDBFormat::check_values_size((*pos).into(), 8, "atomic position")?;
+            PDBFormat::check_values_size(*pos, 8, "atomic position")?;
             writeln!(
                 writer,
                 "{:<6}{:>5} {:<4}{:1}{:3} {:1}{:>4}{:1}   {:8.3}{:8.3}{:8.3}{:6.2}{:6.2}      {: <4}{: >2}",
@@ -2296,7 +2289,7 @@ END
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
-        frame.set_unit_cell(UnitCell::new_from_lengths([22.0, 22.0, 22.0].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([22.0, 22.0, 22.0]));
         let atom = Atom::new("A");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -2308,10 +2301,10 @@ END
         frame.add_bond(0, 1, BondOrder::Unknown).unwrap();
         frame[0]
             .properties
-            .insert("altloc".into(), Property::String("A".into()));
+            .insert("altloc", Property::String("A".into()));
         frame[1]
             .properties
-            .insert("altloc".into(), Property::String("BB".into()));
+            .insert("altloc", Property::String("BB".into()));
 
         trajectory.write(&frame).unwrap();
 
@@ -2336,27 +2329,27 @@ END
         residue.add_atom(2);
         residue
             .properties
-            .insert("chainid".into(), Property::String("A".into()));
+            .insert("chainid", Property::String("A".into()));
         residue
             .properties
-            .insert("is_standard_pdb".into(), Property::Bool(true));
+            .insert("is_standard_pdb", Property::Bool(true));
         residue.properties.insert(
-            "composition_type".into(),
+            "composition_type",
             Property::String("L-PEPTIDE LINKING".into()),
         );
         frame.add_residue(residue).unwrap();
 
-        residue = Residue::new_from_name("barbar"); // Name will be truncated in output
+        residue = Residue::from_name("barbar"); // Name will be truncated in output
         residue.add_atom(3);
         residue
             .properties
-            .insert("chainid".into(), Property::String("CB".into()));
+            .insert("chainid", Property::String("CB".into()));
         residue
             .properties
-            .insert("insertion_code".into(), Property::String("BB".into()));
+            .insert("insertion_code", Property::String("BB".into()));
         residue
             .properties
-            .insert("segname".into(), Property::String("SEGMENT".into()));
+            .insert("segname", Property::String("SEGMENT".into()));
         frame.add_residue(residue).unwrap();
 
         residue = Residue::new("baz", -2);
@@ -2391,13 +2384,13 @@ END
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
-        frame.set_unit_cell(UnitCell::new_from_lengths([1_234_567_890.0; 3].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([1_234_567_890.0; 3]));
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in cell lengths is too big for representation in PDB format"
         );
 
-        frame.set_unit_cell(UnitCell::new_from_lengths([12.0; 3].into()));
+        frame.set_unit_cell(UnitCell::from_lengths([12.0; 3]));
         frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),

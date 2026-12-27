@@ -469,7 +469,7 @@ mod tests {
         let mut topology = Topology::default();
         topology.resize(6).unwrap();
         for (name, first) in [("ALA", 0), ("GLY", 2), ("HOH", 4)] {
-            let mut residue = Residue::new_from_name(name);
+            let mut residue = Residue::from_name(name);
             residue.add_atom(first);
             residue.add_atom(first + 1);
             topology.add_residue(residue).unwrap();
@@ -541,7 +541,7 @@ mod tests {
         let residue = topology.residue_mut(0).unwrap();
         *residue.name = "GLY".into();
         *residue.id = Some(7);
-        residue.properties.insert("chainid".into(), "A".into());
+        residue.properties.insert("chainid", "A");
 
         let residue = topology.residue_for_atom(0).unwrap();
         assert_eq!(residue.name, "GLY");

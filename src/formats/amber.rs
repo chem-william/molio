@@ -129,8 +129,8 @@ impl RecordWriter {
             _ => {}
         }
         if let (Some(lengths), Some(angles)) = (&variables.cell_lengths, &variables.cell_angles) {
-            self.set(&mut record, lengths, cell.lengths().as_ref())?;
-            self.set(&mut record, angles, cell.angles().as_ref())?;
+            self.set(&mut record, lengths, &cell.lengths())?;
+            self.set(&mut record, angles, &cell.angles())?;
         } else if cell.shape() != CellShape::Infinite {
             warn!("this file has no variables for the unit cell, it will not be saved");
         }
@@ -864,10 +864,7 @@ impl AMBERTrajFormat {
             .expect("we just checked for None");
         let angles = read_triplet(reader, index, convention, cell_angles)?;
 
-        Ok(Some(UnitCell::new_from_lengths_angles(
-            lengths.into(),
-            angles.into(),
-        )?))
+        Ok(Some(UnitCell::from_lengths_angles(lengths, angles)?))
     }
 
     pub(crate) fn open(path: &Path, mode: FileMode, convention: Convention) -> Result<Self> {
@@ -1539,7 +1536,7 @@ impl AMBERTrajFormat {
                     .get(i + 1)
                     .copied()
                     .unwrap_or(pointers.NATOM + 1);
-                let mut residue = Residue::new_from_name(label);
+                let mut residue = Residue::from_name(label);
                 residue.id = Some(i as i64 + 1);
                 for id in start..end {
                     residue.add_atom((id - 1) as usize);
@@ -1999,9 +1996,8 @@ mod tests {
     }
 
     fn generate_frame() -> Frame {
-        let mut frame = Frame::from_unitcell(
-            UnitCell::new_from_lengths_angles([2.0, 3.0, 4.0].into(), [80.0, 90.0, 120.0].into())
-                .unwrap(),
+        let mut frame = Frame::from_unit_cell(
+            UnitCell::from_lengths_angles([2.0, 3.0, 4.0], [80.0, 90.0, 120.0]).unwrap(),
         );
         frame.properties.insert(
             "name".to_string(),
@@ -2025,7 +2021,7 @@ mod tests {
     #[test]
     fn write_integer_time() {
         let mut frame = generate_frame();
-        frame.properties.insert("time".to_string(), 3.into());
+        frame.properties.insert("time".to_string(), 3);
         let file = Builder::new().suffix(".nc").tempfile().unwrap();
         let mut trajectory = Trajectory::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();
@@ -2129,8 +2125,8 @@ mod tests {
                 expected.positions().as_flattened(),
             );
             assert_same_values(&velocities(&frame), &velocities(&expected));
-            assert_same_values(cell.lengths().as_ref(), expected_cell.lengths().as_ref());
-            assert_same_values(cell.angles().as_ref(), expected_cell.angles().as_ref());
+            assert_same_values(&cell.lengths(), &expected_cell.lengths());
+            assert_same_values(&cell.angles(), &expected_cell.angles());
             assert_approx_eq!(time(&frame), time(&expected), 1e-9);
         }
     }

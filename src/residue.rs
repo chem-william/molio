@@ -71,7 +71,7 @@ impl Residue {
     }
 
     #[must_use]
-    pub fn new_from_name(name: impl Into<String>) -> Self {
+    pub fn from_name(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             ..Default::default()
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn iter_yields_atoms_in_order() {
-        let mut residue = Residue::new_from_name("ALA");
+        let mut residue = Residue::from_name("ALA");
         residue.add_atom(3);
         residue.add_atom(1);
         residue.add_atom(2);

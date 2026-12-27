@@ -135,18 +135,18 @@ impl TNGFormat {
     }
 
     pub fn create(_path: &Path) -> Result<Self> {
-        Err(Error::UnsupportedFileFormat(
-            "TNG (writing not supported)".to_string(),
-        ))
+        Err(Error::UnsupportedOperation {
+            format: "TNG".to_string(),
+            operation: "writing".to_string(),
+        })
     }
 
     pub fn read(&mut self) -> Result<Frame> {
         let mut frame = Frame::new();
 
-        frame.properties.insert(
-            "simulation_step".into(),
-            self.simulation_steps[self.index].into(),
-        );
+        frame
+            .properties
+            .insert("simulation_step", self.simulation_steps[self.index]);
         let natoms = self.tng.traj.num_particles_get() as usize;
         debug_assert!(natoms > 0);
         self.natoms = Some(natoms);
@@ -159,14 +159,13 @@ impl TNGFormat {
         {
             // TNG stores time in seconds
             // convert to picoseconds
-            frame.properties.insert(
-                "time".into(),
-                crate::property::Property::Double(time * 1e12),
-            );
+            frame
+                .properties
+                .insert("time", crate::property::Property::Double(time * 1e12));
         } else {
             frame
                 .properties
-                .insert("time".into(), crate::property::Property::Double(0.0));
+                .insert("time", crate::property::Property::Double(0.0));
         }
 
         self.read_positions(&mut frame)?;
@@ -228,7 +227,7 @@ impl TNGFormat {
                         .residue_name_get(tng_residue, 32)
                         .map_err(|e| Error::Generic(e.to_string()))?;
 
-                    let mut residue = crate::residue::Residue::new_from_name(resname);
+                    let mut residue = crate::residue::Residue::from_name(resname);
 
                     // And finally get all the atoms in the residue
                     let n_atoms = self.tng.traj.residue_num_atoms_get(tng_residue) as usize;
@@ -295,9 +294,10 @@ impl TNGFormat {
         }
 
         let (box_shape, _stride) = result.expect("we should've returned if it was Err");
-        let mut matrix: nalgebra::Matrix3<f64> = nalgebra::Matrix3::from_row_slice(&box_shape);
-        matrix *= self.distance_scale_factor;
-        frame.set_unit_cell(UnitCell::new_from_matrix(matrix)?);
+        let matrix = std::array::from_fn(|row| {
+            std::array::from_fn(|column| box_shape[3 * row + column] * self.distance_scale_factor)
+        });
+        frame.set_unit_cell(UnitCell::from_matrix(matrix)?);
 
         Ok(())
     }
