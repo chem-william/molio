@@ -644,6 +644,23 @@ mod tests {
         let frame = trajectory.read().unwrap().unwrap();
         assert!(!frame.properties.contains_key("energy"));
         assert_eq!(frame[0].properties["forces"], [1.0, 2.0, 3.0].into());
+
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(
+            frame.properties["dielectric_tensor"],
+            Matrix3::new(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0).into()
+        );
+        assert_eq!(frame.properties["polarization"], [1.0, 2.0, 3.0].into());
+        let properties = &frame[1].properties;
+        assert_eq!(properties["energies"], 2.0.into());
+        assert_eq!(
+            properties["stresses"],
+            vec![6.0, 7.0, 8.0, 9.0, 10.0, 11.0].into()
+        );
+        assert_eq!(
+            properties["born_effective_charges"],
+            Matrix3::new(9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0).into()
+        );
     }
 
     #[test]
@@ -716,6 +733,28 @@ mod tests {
 
         let mut trajectory = Trajectory::open_with_format(file.path(), FormatKind::ASETraj)?;
         trajectory.read().map(|frame| frame.expect("has one frame"))
+    }
+
+    #[test]
+    fn default_masses() {
+        // From `ase.data.atomic_masses`, which is not the same as the current IUPAC values: for
+        // example, Yb is now 173.045.
+        for (number, symbol, mass) in [
+            (0, "X", 1.0),
+            (70, "Yb", 173.054),
+            (84, "Po", 208.98243),
+            (118, "Og", 294.214),
+        ] {
+            let frame = json!({
+                "pbc": [false, false, false],
+                "numbers": [number],
+                "positions": [[0, 0, 0]],
+                "cell": [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
+            });
+            let frame = read_json("ASE-Trajectory", &frame).unwrap();
+            assert_eq!(frame[0].symbol, symbol);
+            assert_eq!(frame[0].mass, mass);
+        }
     }
 
     #[test]

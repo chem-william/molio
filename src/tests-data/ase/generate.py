@@ -6,6 +6,7 @@ import numpy as np
 from ase import Atoms
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.constraints import FixAtoms
+from ase.data import atomic_masses, chemical_symbols
 from ase.io.trajectory import Trajectory
 
 HERE = Path(__file__).parent
@@ -95,7 +96,22 @@ with Trajectory(HERE / "headers.traj", "w") as traj:
     traj.write(atoms)
     traj.write(original)
 
-# Only some of the calculator results. The forces are a list, so they are stored as JSON.
+# Only some of the calculator results. The forces are a list, so they are stored as JSON. The last
+# frame has the results that are not in water.traj.
 with Trajectory(HERE / "results.traj", "w") as traj:
     traj.write(Atoms("H"), energy=-42.0)
     traj.write(Atoms("H"), forces=[[1, 2, 3]])
+    traj.write(
+        Atoms("H2"),
+        energies=np.array([1.0, 2.0]),
+        stresses=np.arange(12.0).reshape(2, 6),
+        born_effective_charges=np.arange(18.0).reshape(2, 3, 3),
+        dielectric_tensor=np.arange(9.0).reshape(3, 3),
+        polarization=np.array([1.0, 2.0, 3.0]),
+    )
+
+# One atom of every element. The default masses are not written, so `info` has a copy of them.
+with Trajectory(HERE / "elements.traj", "w") as traj:
+    atoms = Atoms(numbers=range(len(chemical_symbols)))
+    atoms.info = {"symbols": " ".join(chemical_symbols), "masses": atomic_masses.tolist()}
+    traj.write(atoms)
