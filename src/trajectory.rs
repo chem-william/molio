@@ -12,6 +12,37 @@ use std::fmt;
 use std::path::Path;
 
 /// A handle to a trajectory file for reading.
+///
+/// The reader keeps a position in the file. [`read`](Self::read) returns the
+/// frame at this position and moves to the next one,
+/// [`read_at`](Self::read_at) moves the position to the frame after the one it
+/// returns, and [`rewind`](Self::rewind) moves it back to the first frame.
+///
+/// The reader is also an [`Iterator`] over the frames. It starts at the
+/// current position, not at the first frame, so it only yields the frames that
+/// were not read yet:
+///
+#[cfg_attr(feature = "xyz", doc = "```")]
+#[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
+/// use molio::Trajectory;
+///
+/// let mut reader = Trajectory::open("./src/tests-data/xyz/extended.xyz")?;
+/// assert_eq!(reader.len(), 3);
+///
+/// // the first frame is read here, so the loop gets the other two
+/// reader.read()?;
+/// let mut count = 0;
+/// for frame in &mut reader {
+///     frame?;
+///     count += 1;
+/// }
+/// assert_eq!(count, 2);
+///
+/// // go back to the first frame to iterate over all of them
+/// reader.rewind();
+/// assert_eq!(reader.count(), 3);
+/// # Ok::<(), molio::Error>(())
+/// ```
 pub struct TrajectoryReader {
     /// Number of frames in the file
     size: usize,
@@ -19,6 +50,8 @@ pub struct TrajectoryReader {
     strategy: FormatReader,
     /// Next index that will be read.
     index: usize,
+    /// Whether `strategy` is at another frame than `index`, after a rewind.
+    rewound: bool,
 }
 
 impl fmt::Debug for TrajectoryReader {
@@ -81,6 +114,7 @@ impl Trajectory {
             size,
             strategy,
             index: 0,
+            rewound: false,
         })
     }
 
@@ -162,10 +196,22 @@ impl TrajectoryReader {
             return Ok(None);
         }
 
+        if self.rewound {
+            return self.read_at(self.index).map(Some);
+        }
+
         let mut frame = self.strategy.read()?;
         frame.set_frame_index(self.index);
         self.index += 1;
         Ok(Some(frame))
+    }
+
+    /// Moves the reader back to the first frame, so that the next call to
+    /// [`Self::read`] returns it, and iterating over the reader yields all
+    /// frames again.
+    pub fn rewind(&mut self) {
+        self.index = 0;
+        self.rewound = true;
     }
 
     /// Reads a specific frame by index. The next call to [`Self::read`]
@@ -199,13 +245,8 @@ impl TrajectoryReader {
         let mut frame = self.strategy.read_at(index)?;
         frame.set_frame_index(index);
         self.index = index + 1;
+        self.rewound = false;
         Ok(frame)
-    }
-
-    /// Returns an iterator over all frames in the trajectory.
-    pub fn frames(&mut self) -> impl Iterator<Item = Result<Frame>> + '_ {
-        let indices = 0..self.size;
-        indices.map(move |index| self.read_at(index))
     }
 
     /// Returns the number of frames in [`Self`].
@@ -221,6 +262,8 @@ impl TrajectoryReader {
     }
 }
 
+/// Iterates over the frames from the current position of the reader, like
+/// repeated calls to [`TrajectoryReader::read`].
 impl Iterator for TrajectoryReader {
     type Item = Result<Frame>;
 
@@ -343,6 +386,44 @@ mod tests {
     }
 
     #[test]
+    // the other files depend on the enabled features
+    #[allow(clippy::single_element_loop)]
+    fn rewind_goes_back_to_the_first_frame() {
+        for path in [
+            #[cfg(feature = "xyz")]
+            "xyz/extended.xyz",
+            #[cfg(feature = "tng")]
+            "tng/example.tng",
+            #[cfg(feature = "amber")]
+            "amber/7OAP_BA4_dry_no_atomic_number.nc",
+        ] {
+            let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
+            let first = reader.read().unwrap().unwrap();
+            let second = reader.read().unwrap();
+
+            // twice in a row, and before anything else is read
+            reader.rewind();
+            reader.rewind();
+            let frame = reader.read().unwrap().unwrap();
+            assert_eq!(frame.frame_index(), 0, "{path}");
+            assert_eq!(frame.positions(), first.positions(), "{path}");
+
+            // the frames after the first one follow
+            let frame = reader.read().unwrap();
+            assert_eq!(
+                frame.as_ref().map(Frame::positions),
+                second.as_ref().map(Frame::positions),
+                "{path}"
+            );
+
+            // `read_at` still decides where the reader continues
+            reader.rewind();
+            reader.read_at(reader.len() - 1).unwrap();
+            assert!(reader.read().unwrap().is_none(), "{path}");
+        }
+    }
+
+    #[test]
     fn test_read_at() {
         let path = PathBuf::from(TEST_XYZ_PATH);
         let mut reader = Trajectory::open(&path).unwrap();
@@ -364,18 +445,27 @@ mod tests {
     }
 
     #[test]
-    fn test_frames() {
+    fn test_iteration_starts_at_the_current_position() {
         let path = PathBuf::from(TEST_XYZ_PATH);
         let mut reader = Trajectory::open(&path).unwrap();
         assert!(!reader.is_empty());
 
-        let sizes: Vec<usize> = reader.frames().map(|frame| frame.unwrap().len()).collect();
-        assert_eq!(sizes, [192, 62, 8]);
+        let sizes = |reader: &mut TrajectoryReader| -> Vec<usize> {
+            reader.map(|frame| frame.unwrap().len()).collect()
+        };
+        assert_eq!(sizes(&mut reader), [192, 62, 8]);
+        assert!(sizes(&mut reader).is_empty());
+
+        reader.read_at(0).unwrap();
+        assert_eq!(sizes(&mut reader), [62, 8]);
+
+        reader.rewind();
+        assert_eq!(sizes(&mut reader), [192, 62, 8]);
 
         let empty = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
         let mut reader = Trajectory::open(empty.path()).unwrap();
         assert!(reader.is_empty());
-        assert!(reader.frames().next().is_none());
+        assert!(reader.next().is_none());
     }
 
     #[test]
