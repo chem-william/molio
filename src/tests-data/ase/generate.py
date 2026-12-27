@@ -74,3 +74,28 @@ with Trajectory(HERE / "many.traj", "w") as traj:
 
 with Trajectory(HERE / "no-frames.traj", "w"):
     pass
+
+# The number of atoms is constant, but something else in the header changes in every frame from the
+# third on. The first two share a header.
+with Trajectory(HERE / "headers.traj", "w") as traj:
+    original = Atoms("CO", positions=[[0.0] * 3, [0.0, 0.0, 1.2]])
+    traj.write(original)
+    traj.write(original)
+    atoms = original.copy()
+    atoms.numbers[0] = 7
+    traj.write(atoms)
+    atoms = original.copy()
+    atoms.pbc = True
+    traj.write(atoms)
+    atoms = original.copy()
+    atoms.set_masses([13.0, 18.0])
+    traj.write(atoms)
+    atoms = original.copy()
+    atoms.set_constraint(FixAtoms([0]))
+    traj.write(atoms)
+    traj.write(original)
+
+# Only some of the calculator results. The forces are a list, so they are stored as JSON.
+with Trajectory(HERE / "results.traj", "w") as traj:
+    traj.write(Atoms("H"), energy=-42.0)
+    traj.write(Atoms("H"), forces=[[1, 2, 3]])

@@ -606,6 +606,73 @@ mod tests {
     }
 
     #[test]
+    fn read_changing_headers() {
+        let mut trajectory = Trajectory::open("./src/tests-data/ase/headers.traj").unwrap();
+        assert_eq!(trajectory.len(), 7);
+
+        let original = ("C", [12.011, 15.999], "F F F");
+        let expected = [
+            original,
+            original,
+            ("N", [14.007, 15.999], "F F F"),
+            ("C", [12.011, 15.999], "T T T"),
+            ("C", [13.0, 18.0], "F F F"),
+            // only the constraints are different
+            original,
+            original,
+        ];
+        // Backwards as well, since a frame must not depend on the one that was read before it.
+        for i in (0..7).chain((0..7).rev()) {
+            let (symbol, masses, pbc) = expected[i];
+            let frame = trajectory.read_at(i).unwrap().unwrap();
+            assert_eq!(frame.len(), 2, "frame {i}");
+            assert_eq!(frame[0].symbol, symbol, "frame {i}");
+            assert_eq!(frame[1].symbol, "O", "frame {i}");
+            assert_eq!([frame[0].mass, frame[1].mass], masses, "frame {i}");
+            assert_eq!(frame.properties["pbc"], pbc.into(), "frame {i}");
+        }
+    }
+
+    #[test]
+    fn read_partial_calculator_results() {
+        let mut trajectory = Trajectory::open("./src/tests-data/ase/results.traj").unwrap();
+
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.properties["energy"], (-42.0).into());
+        assert!(!frame[0].properties.contains_key("forces"));
+
+        let frame = trajectory.read().unwrap().unwrap();
+        assert!(!frame.properties.contains_key("energy"));
+        assert_eq!(frame[0].properties["forces"], [1.0, 2.0, 3.0].into());
+    }
+
+    #[test]
+    fn read_files_from_old_versions() {
+        for (version, magic) in [("3.10.0", b"AFFormat"), ("3.18.1", b"- of Ulm")] {
+            let path = format!("./src/tests-data/ase/ase-{version}.traj");
+            assert!(std::fs::read(&path).unwrap().starts_with(magic));
+
+            let mut trajectory = Trajectory::open(&path).unwrap();
+            assert_eq!(trajectory.len(), 1);
+            let frame = trajectory.read().unwrap().unwrap();
+
+            assert_eq!(frame[0].symbol, "H");
+            assert_eq!(frame[1].symbol, "Li");
+            assert_eq!(frame.positions(), [[0.0; 3], [0.0, 0.0, 1.5]]);
+            assert_eq!(
+                frame.unit_cell().matrix(),
+                Matrix3::new(4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 1.0, 6.0)
+            );
+            assert_eq!(frame.properties["pbc"], "T T T".into());
+            assert_eq!(frame.properties["energy"], (-1.5).into());
+            assert_eq!(frame[1].properties["forces"], [3.0, 4.0, 5.0].into());
+            let velocities = frame.velocities().unwrap();
+            assert_approx_eq!(velocities[0][0], VELOCITY_SCALE / 1.008, 1e-12);
+            assert_approx_eq!(velocities[1][1], 2.0 * VELOCITY_SCALE / 6.94, 1e-12);
+        }
+    }
+
+    #[test]
     fn read_many_frames() {
         let trajectory = Trajectory::open("./src/tests-data/ase/many.traj").unwrap();
         assert_eq!(trajectory.len(), 45);
