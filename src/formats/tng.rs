@@ -144,10 +144,9 @@ impl TNGFormat {
     pub fn read(&mut self) -> Result<Frame> {
         let mut frame = Frame::new();
 
-        frame.properties.insert(
-            "simulation_step".into(),
-            self.simulation_steps[self.index].into(),
-        );
+        frame
+            .properties
+            .insert("simulation_step", self.simulation_steps[self.index]);
         let natoms = self.tng.traj.num_particles_get() as usize;
         debug_assert!(natoms > 0);
         self.natoms = Some(natoms);
@@ -160,14 +159,13 @@ impl TNGFormat {
         {
             // TNG stores time in seconds
             // convert to picoseconds
-            frame.properties.insert(
-                "time".into(),
-                crate::property::Property::Double(time * 1e12),
-            );
+            frame
+                .properties
+                .insert("time", crate::property::Property::Double(time * 1e12));
         } else {
             frame
                 .properties
-                .insert("time".into(), crate::property::Property::Double(0.0));
+                .insert("time", crate::property::Property::Double(0.0));
         }
 
         self.read_positions(&mut frame)?;

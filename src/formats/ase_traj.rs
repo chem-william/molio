@@ -180,7 +180,7 @@ impl ASETrajFormat {
             }
         }
         // These come after `info`, as they have the final say if a name is used by both.
-        frame.properties.insert("pbc".into(), header.pbc.into());
+        frame.properties.insert("pbc", header.pbc);
         if let Some(calculator) = item.child("calculator") {
             self.read_results(&calculator, &mut frame)?;
         }
@@ -231,7 +231,7 @@ impl ASETrajFormat {
             if integer as f64 != tag {
                 return Err(error(format!("invalid tag {tag}, expected an integer")));
             }
-            frame[i].properties.insert("tags".into(), integer.into());
+            frame[i].properties.insert("tags", integer);
         }
         // `magmoms` is the name of the magnetic moments from the calculator
         self.read_atom_property(item, "magmoms", "initial_magmoms", &mut frame)?;
@@ -252,7 +252,7 @@ impl ASETrajFormat {
         for name in FRAME_RESULTS {
             if let Some(Array { shape, values }) = self.ulm.array(calculator, name)? {
                 let property = property_from_values(&shape, &values);
-                frame.properties.insert(name.into(), property);
+                frame.properties.insert(name, property);
             }
         }
         for name in ATOM_RESULTS {
@@ -279,7 +279,7 @@ impl ASETrajFormat {
         let count = values.len().checked_div(frame.len()).unwrap_or(0);
         for i in 0..frame.len() {
             let value = property_from_values(&shape[1..], &values[i * count..(i + 1) * count]);
-            frame[i].properties.insert(property.into(), value);
+            frame[i].properties.insert(property, value);
         }
         Ok(())
     }

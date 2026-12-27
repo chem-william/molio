@@ -2021,7 +2021,7 @@ mod tests {
     #[test]
     fn write_integer_time() {
         let mut frame = generate_frame();
-        frame.properties.insert("time".to_string(), 3.into());
+        frame.properties.insert("time".to_string(), 3);
         let file = Builder::new().suffix(".nc").tempfile().unwrap();
         let mut trajectory = Trajectory::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();

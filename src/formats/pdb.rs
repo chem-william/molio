@@ -319,10 +319,8 @@ impl PDBFormat {
 
         let altloc = &line[16..17];
         if altloc != b" " {
-            atom.properties.insert(
-                "altloc".into(),
-                Property::String(as_str(altloc).to_string()),
-            );
+            atom.properties
+                .insert("altloc", Property::String(as_str(altloc).to_string()));
         }
 
         let x = as_str(line[30..38].trim_ascii())
@@ -371,7 +369,7 @@ impl PDBFormat {
 
             if insertion_code != ' ' {
                 residue.properties.insert(
-                    "insertion_code".into(),
+                    "insertion_code",
                     Property::String(insertion_code.to_string()),
                 );
             }
@@ -379,18 +377,17 @@ impl PDBFormat {
             // Set whether or not the residue is standardized
             residue
                 .properties
-                .insert("is_standard_pdb".into(), Property::Bool(!is_hetatm));
+                .insert("is_standard_pdb", Property::Bool(!is_hetatm));
 
             // This is saved as a string (instead of a number) on purpose
             // to match MMTF format
-            residue.properties.insert(
-                "chainid".into(),
-                Property::String((line[21] as char).to_string()),
-            );
+            residue
+                .properties
+                .insert("chainid", Property::String((line[21] as char).to_string()));
 
             // PDB format makes no distinction between chainid and chainname
             residue.properties.insert(
-                "chainname".into(),
+                "chainname",
                 Property::String((line[21] as char).to_string()),
             );
 
@@ -399,17 +396,16 @@ impl PDBFormat {
             if line.len() > 72 {
                 let segname = line[72..76].trim_ascii();
                 if !segname.is_empty() {
-                    residue.properties.insert(
-                        "segname".into(),
-                        Property::String(as_str(segname).to_string()),
-                    );
+                    residue
+                        .properties
+                        .insert("segname", Property::String(as_str(segname).to_string()));
                 }
             }
 
             // Are we within a secondary information sequence?
             if let Some((end_residue_id, description)) = self.current_secinfo.as_ref() {
                 residue.properties.insert(
-                    "secondary_structure".into(),
+                    "secondary_structure",
                     Property::String((*description).to_string()),
                 );
 
@@ -424,7 +420,7 @@ impl PDBFormat {
             if let Some(secinfo_for_residue) = self.secinfo.get(&full_residue_id) {
                 self.current_secinfo = Some(secinfo_for_residue.clone());
                 residue.properties.insert(
-                    "secondary_structure".into(),
+                    "secondary_structure",
                     Property::String(secinfo_for_residue.1.to_string()),
                 );
             }
@@ -960,19 +956,19 @@ impl Codec for PDBFormat {
                 Record::HEADER => {
                     if line.len() >= 50 {
                         frame.properties.insert(
-                            "classification".into(),
+                            "classification",
                             Property::String(as_str(line[10..50].trim_ascii()).to_string()),
                         );
                     }
                     if line.len() >= 59 {
                         frame.properties.insert(
-                            "deposition_date".into(),
+                            "deposition_date",
                             Property::String(as_str(line[50..59].trim_ascii()).to_string()),
                         );
                     }
                     if line.len() >= 66 {
                         frame.properties.insert(
-                            "pdb_idcode".into(),
+                            "pdb_idcode",
                             Property::String(as_str(line[62..66].trim_ascii()).to_string()),
                         );
                     }
@@ -994,9 +990,7 @@ impl Codec for PDBFormat {
                     } else {
                         format!("{current} {}", as_str(title))
                     };
-                    frame
-                        .properties
-                        .insert("name".into(), Property::String(new_title));
+                    frame.properties.insert("name", Property::String(new_title));
                 }
                 Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line).unwrap(),
                 Record::ATOM => self.parse_atom(&mut frame, line, false).unwrap(),
@@ -2307,10 +2301,10 @@ END
         frame.add_bond(0, 1, BondOrder::Unknown).unwrap();
         frame[0]
             .properties
-            .insert("altloc".into(), Property::String("A".into()));
+            .insert("altloc", Property::String("A".into()));
         frame[1]
             .properties
-            .insert("altloc".into(), Property::String("BB".into()));
+            .insert("altloc", Property::String("BB".into()));
 
         trajectory.write(&frame).unwrap();
 
@@ -2335,12 +2329,12 @@ END
         residue.add_atom(2);
         residue
             .properties
-            .insert("chainid".into(), Property::String("A".into()));
+            .insert("chainid", Property::String("A".into()));
         residue
             .properties
-            .insert("is_standard_pdb".into(), Property::Bool(true));
+            .insert("is_standard_pdb", Property::Bool(true));
         residue.properties.insert(
-            "composition_type".into(),
+            "composition_type",
             Property::String("L-PEPTIDE LINKING".into()),
         );
         frame.add_residue(residue).unwrap();
@@ -2349,13 +2343,13 @@ END
         residue.add_atom(3);
         residue
             .properties
-            .insert("chainid".into(), Property::String("CB".into()));
+            .insert("chainid", Property::String("CB".into()));
         residue
             .properties
-            .insert("insertion_code".into(), Property::String("BB".into()));
+            .insert("insertion_code", Property::String("BB".into()));
         residue
             .properties
-            .insert("segname".into(), Property::String("SEGMENT".into()));
+            .insert("segname", Property::String("SEGMENT".into()));
         frame.add_residue(residue).unwrap();
 
         residue = Residue::new("baz", -2);

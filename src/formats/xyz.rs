@@ -230,7 +230,7 @@ impl XYZFormat {
                     warn!(
                         "'{name}' is not a valid property name for extended XYZ. it will not be saved"
                     );
-                    partially_defined_already_warned.insert(name.clone());
+                    partially_defined_already_warned.insert(name.to_string());
                     continue;
                 }
 
@@ -245,10 +245,10 @@ impl XYZFormat {
 
                 if property.as_vectorxd().is_some_and(<[f64]>::is_empty) {
                     warn!("property '{name}' is an empty vector on atom 0. it will not be saved");
-                    partially_defined_already_warned.insert(name.clone());
+                    partially_defined_already_warned.insert(name.to_string());
                     continue;
                 }
-                all_properties.insert(name.clone(), property.kind());
+                all_properties.insert(name.to_string(), property.kind());
             }
         }
 
@@ -297,7 +297,7 @@ impl XYZFormat {
                     warn!(
                         "property '{prop_name}' is only defined for a subset of atoms. it will not be saved",
                     );
-                    partially_defined_already_warned.insert(prop_name.clone());
+                    partially_defined_already_warned.insert(prop_name.to_string());
                 }
             }
         }
@@ -399,7 +399,7 @@ impl XYZFormat {
                     .unwrap();
                 }
                 Property::VectorXD(vector) => {
-                    let values = match (item.0.as_str(), vector.as_slice()) {
+                    let values = match (item.0, vector.as_slice()) {
                         // ASE uses these six components for the stress, but in extended XYZ it
                         // only accepts the full matrix.
                         ("stress", &[xx, yy, zz, yz, xz, xy]) => {
@@ -1095,7 +1095,7 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
             ("stress", voigt.clone()),
             ("voigt", voigt.clone()),
         ] {
-            frame.properties.insert(name.into(), values.into());
+            frame.properties.insert(name, values);
         }
 
         let (content, read) = write_and_read(&frame);
@@ -1121,16 +1121,14 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
             let matrix: [[f64; 3]; 3] = std::array::from_fn(|row| {
                 std::array::from_fn(|column| start + (3 * column + row) as f64)
             });
-            atom.properties.insert("matrix".into(), matrix.into());
-            atom.properties
-                .insert("vector".into(), vec![start, start + 0.5].into());
+            atom.properties.insert("matrix", matrix);
+            atom.properties.insert("vector", vec![start, start + 0.5]);
             // not possible to save
-            atom.properties.insert("empty".into(), vec![].into());
+            atom.properties.insert("empty", vec![]);
             let different_length = vec![0.0; 4 + i as usize];
-            atom.properties
-                .insert("different".into(), different_length.into());
+            atom.properties.insert("different", different_length);
             // after the others, to notice if they have too few or too many columns
-            atom.properties.insert("z".into(), (start - 1.0).into());
+            atom.properties.insert("z", start - 1.0);
             frame.add_atom(atom, [0.0; 3]);
         }
 
@@ -1170,7 +1168,7 @@ O 0.0 0.0 0.0 9007199254740993 0 -1 2 7 -8
         // the comment line does not have types
         assert_eq!(frame.properties["step"], Property::Double(5.0));
 
-        frame.properties.insert("step".into(), 5.into());
+        frame.properties.insert("step", 5);
         let (content, _) = write_and_read(&frame);
         assert_eq!(
             content,

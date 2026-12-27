@@ -31,7 +31,7 @@ pub use crate::error::{Error, Result};
 pub use crate::format::FormatKind;
 pub use crate::frame::Frame;
 pub use crate::improper::Improper;
-pub use crate::property::{Properties, Property, PropertyKind};
+pub use crate::property::{Properties, PropertiesIter, PropertiesIterMut, Property, PropertyKind};
 pub use crate::residue::{Residue, ResidueMut};
 pub use crate::topology::Topology;
 pub use crate::trajectory::{FrameIndex, Trajectory, TrajectoryReader, TrajectoryWriter};
