@@ -1592,10 +1592,6 @@ impl AMBERTrajFormat {
         }
     }
 
-    pub fn is_empty(&self) -> Result<bool> {
-        self.len().map(|n| n == 0)
-    }
-
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
         if self.writer.is_none() {
             let path = self.file_path.clone().expect("the path is always set");

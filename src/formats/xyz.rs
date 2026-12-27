@@ -28,17 +28,7 @@ impl XYZFormat {
     /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
     ///
     /// The nine numbers are the cell vectors a, b and c, one after the other.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the lattice has fewer than nine numbers, or if they do not
-    /// describe a valid unit cell.
-    #[must_use]
-    pub fn parse_unitcell(lattice: &str) -> UnitCell {
-        Self::try_parse_unitcell(lattice).expect("failed to convert lattice to unit cell")
-    }
-
-    fn try_parse_unitcell(lattice: &str) -> Result<UnitCell> {
+    fn parse_unitcell(lattice: &str) -> Result<UnitCell> {
         let mut matrix = [0.0; 9];
         let mut values = lattice.split_whitespace();
         for entry in &mut matrix {
@@ -193,7 +183,7 @@ impl XYZFormat {
         }
 
         if let Some(lattice) = properties.get("Lattice") {
-            frame.set_unit_cell(XYZFormat::try_parse_unitcell(lattice)?);
+            frame.set_unit_cell(XYZFormat::parse_unitcell(lattice)?);
         }
 
         if let Some(prop_string) = properties.get("Properties") {
@@ -754,15 +744,9 @@ mod tests {
     #[test]
     fn parse_unitcell() {
         assert_eq!(
-            super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 12"),
+            super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 12").unwrap(),
             UnitCell::new_from_matrix(Matrix3::from_diagonal(&[10.0, 11.0, 12.0].into())).unwrap()
         );
-    }
-
-    #[test]
-    #[should_panic(expected = "failed to convert lattice to unit cell")]
-    fn parse_unitcell_panics_on_bad_lattice() {
-        let _ = super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 abc");
     }
 
     #[test]

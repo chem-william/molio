@@ -196,10 +196,6 @@ impl TNGFormat {
         Ok(self.simulation_steps.len())
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.len().expect("should always be available") == 0
-    }
-
     fn read_topology(&self, frame: &mut Frame) -> Result<()> {
         let mut topology = Topology::default();
         topology.reserve(self.natoms.expect("Some atoms to be present"));

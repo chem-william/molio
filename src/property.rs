@@ -309,16 +309,16 @@ impl Property {
     }
 }
 /// Helper trait for parsing values into Property
-pub trait ValueParser {
+trait ValueParser {
     fn parse(value: &str) -> Result<Property>;
 }
 
-pub struct StringParser;
-pub struct BoolParser;
-pub struct DoubleParser;
-pub struct Vector3DParser;
-pub struct Matrix3x3Parser;
-pub struct VectorXDParser;
+struct StringParser;
+struct BoolParser;
+struct DoubleParser;
+struct Vector3DParser;
+struct Matrix3x3Parser;
+struct VectorXDParser;
 
 impl ValueParser for StringParser {
     fn parse(value: &str) -> Result<Property> {
@@ -389,12 +389,6 @@ impl ValueParser for VectorXDParser {
         nums.map(Property::VectorXD)
             .map_err(|e| Error::Generic(format!("failed to parse vector components: {e}")))
     }
-}
-
-#[derive(Debug)]
-pub struct ExtendedProperty {
-    pub name: String,
-    pub kind: PropertyKind,
 }
 
 #[cfg(test)]
