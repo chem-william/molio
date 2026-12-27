@@ -111,7 +111,7 @@ impl RecordWriter {
     fn write(&mut self, frame: &Frame, variables: &Variables) -> Result<()> {
         let mut record = self.empty_record.clone();
         let cell = frame.unit_cell();
-        let time = frame.properties.get("time").and_then(Property::as_double);
+        let time = frame_time(frame);
 
         if let Some(variable) = &variables.coordinates {
             self.set(&mut record, variable, frame.positions().as_flattened())?;
@@ -1592,10 +1592,6 @@ impl AMBERTrajFormat {
         }
     }
 
-    pub fn is_empty(&self) -> Result<bool> {
-        self.len().map(|n| n == 0)
-    }
-
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
         if self.writer.is_none() {
             let path = self.file_path.clone().expect("the path is always set");
@@ -1619,6 +1615,15 @@ impl AMBERTrajFormat {
 
     pub fn finish(&mut self) -> Result<()> {
         self.writer.as_mut().map_or(Ok(()), RecordWriter::finish)
+    }
+}
+
+/// The "time" property of `frame`, if it is a number.
+fn frame_time(frame: &Frame) -> Option<f64> {
+    match *frame.properties.get("time")? {
+        Property::Double(time) => Some(time),
+        Property::Integer(time) => Some(time as f64),
+        _ => None,
     }
 }
 
@@ -1647,7 +1652,7 @@ fn create_file(path: &Path, frame: &Frame) -> Result<()> {
     data_set.add_var_u8("cell_spatial", &["cell_spatial"])?;
     data_set.add_var_u8("cell_angular", &["cell_angular", "label"])?;
 
-    if let Some(Property::Double(_)) = frame.properties.get("time") {
+    if frame_time(frame).is_some() {
         data_set.add_var_f32("time", &["frame"])?;
         data_set.add_var_attr_string("time", "units", "picosecond")?;
     }
@@ -2015,6 +2020,20 @@ mod tests {
         }
 
         frame
+    }
+
+    #[test]
+    fn write_integer_time() {
+        let mut frame = generate_frame();
+        frame.properties.insert("time".to_string(), 3.into());
+        let file = Builder::new().suffix(".nc").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.properties["time"], 3.0.into());
     }
 
     #[test]

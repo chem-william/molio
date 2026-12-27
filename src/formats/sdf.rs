@@ -293,6 +293,7 @@ impl Codec for SDFFormat {
 
             match prop.1 {
                 Property::String(value) => writeln!(writer, "{value}\n")?,
+                Property::Integer(value) => writeln!(writer, "{value}\n")?,
                 Property::Double(value) => writeln!(writer, "{value:?}\n")?,
                 Property::Bool(value) => writeln!(writer, "{value}\n")?,
                 Property::Vector3D(values) => write_values(writer, values)?,
@@ -736,6 +737,9 @@ $$$$
             .insert("float property".to_string(), Property::Double(1.23));
         frame
             .properties
+            .insert("integer property".to_string(), Property::Integer(-7));
+        frame
+            .properties
             .insert("bool property".to_string(), Property::Bool(false));
         frame.properties.insert(
             "vector property".to_string(),
@@ -755,6 +759,14 @@ $$$$
                 .unwrap()
                 .expect_string(),
             "1.23"
+        );
+        assert_eq!(
+            last_frame
+                .properties
+                .get("integer property")
+                .unwrap()
+                .expect_string(),
+            "-7"
         );
         assert_eq!(
             last_frame

@@ -8,12 +8,13 @@
 pub mod angle;
 pub mod atom;
 pub mod bond;
-pub mod connectivity;
+mod connectivity;
 pub mod dihedral;
 pub mod error;
-pub mod extendedxyzparser;
+#[cfg(feature = "xyz")]
+mod extendedxyzparser;
 pub mod format;
-pub mod formats;
+mod formats;
 pub mod frame;
 pub mod improper;
 pub mod property;
@@ -25,7 +26,6 @@ pub mod unit_cell;
 pub use crate::angle::Angle;
 pub use crate::atom::Atom;
 pub use crate::bond::{Bond, BondOrder};
-pub use crate::connectivity::Connectivity;
 pub use crate::dihedral::Dihedral;
 pub use crate::error::{Error, Result};
 pub use crate::format::FormatKind;

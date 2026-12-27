@@ -25,6 +25,8 @@ const MAX_HYBRID36_W4_NUMBER: i64 = 2_436_111;
 const MAX_HYBRID36_W5_NUMBER: i64 = 87_440_031;
 
 #[derive(Debug, PartialEq, Eq)]
+// the variants are spelled like the record names in the files
+#[allow(clippy::upper_case_acronyms)]
 pub enum Record {
     // Records containing summary data
     HEADER,
@@ -52,37 +54,23 @@ pub enum Record {
     UNKNOWN_,
 }
 
+/// Returns the description of the helix type `n`, counting from 0.
+///
 /// See <http://www.wwpdb.org/documentation/file-format-content/format23/sect5.html>
 /// for definitions of helix types
-pub enum HelixType {
-    RightHandedAlphaHelix,
-    RightHandedOmegaHelix,
-    RightHandedPiHelix,
-    RightHandedGammaHelix,
-    RightHanded3_10Helix,
-    LeftHandedAlphaHelix,
-    LeftHandedOmegaHelix,
-    LeftHandedGammaHelix,
-    Two7RibbonHelix,
-    Polyproline,
-}
-
-impl HelixType {
-    #[must_use]
-    pub fn nth(n: usize) -> Option<&'static str> {
-        match n {
-            0 => Some("right-handed alpha helix"),
-            1 => Some("right-handed omega helix"),
-            2 => Some("right-handed pi helix"),
-            3 => Some("right-handed gamma helix"),
-            4 => Some("right-handed 3-10 helix"),
-            5 => Some("left-handed alpha helix"),
-            6 => Some("left-handed omega helix"),
-            7 => Some("left-handed gamma helix"),
-            8 => Some("two 7 ribbon helix"),
-            9 => Some("polyproline"),
-            _ => None,
-        }
+fn helix_type_name(n: usize) -> Option<&'static str> {
+    match n {
+        0 => Some("right-handed alpha helix"),
+        1 => Some("right-handed omega helix"),
+        2 => Some("right-handed pi helix"),
+        3 => Some("right-handed gamma helix"),
+        4 => Some("right-handed 3-10 helix"),
+        5 => Some("left-handed alpha helix"),
+        6 => Some("left-handed omega helix"),
+        7 => Some("left-handed gamma helix"),
+        8 => Some("two 7 ribbon helix"),
+        9 => Some("polyproline"),
+        _ => None,
     }
 }
 
@@ -619,7 +607,7 @@ impl PDBFormat {
             return;
         };
 
-        match helix_type.checked_sub(1).and_then(HelixType::nth) {
+        match helix_type.checked_sub(1).and_then(helix_type_name) {
             Some(helix) => {
                 self.secinfo.insert(start, (end, helix));
             }

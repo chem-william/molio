@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
@@ -50,14 +50,16 @@ impl fmt::Debug for TrajectoryWriter {
     }
 }
 
-/// Index type that guarantees the frame exists in a trajectory.
+/// Index of a frame that exists in a trajectory.
+///
+/// It is returned by [`TrajectoryReader::frame_index`], and is only meant to be
+/// used with the reader it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FrameIndex(usize);
 
 impl FrameIndex {
     /// Creates a new frame index if it is within the valid range.
-    #[must_use]
-    pub fn new(index: usize, max: usize) -> Option<Self> {
+    fn new(index: usize, max: usize) -> Option<Self> {
         if index < max { Some(Self(index)) } else { None }
     }
 
@@ -193,9 +195,16 @@ impl TrajectoryReader {
     ///
     /// # Errors
     ///
-    /// Returns an error if the frame cannot be read.
+    /// Returns an error if the frame cannot be read, or if `index` came from
+    /// another reader and is out of bounds in this one.
     pub fn read_frame(&mut self, index: FrameIndex) -> Result<Frame> {
         let index = index.value();
+        if index >= self.size {
+            return Err(Error::Generic(format!(
+                "frame index {index} is out of bounds for a trajectory with {} frames",
+                self.size
+            )));
+        }
         let mut frame = self.strategy.read_at(index)?;
         frame.set_frame_index(index);
         self.index = index + 1;
@@ -343,6 +352,27 @@ mod tests {
         let path = PathBuf::from(TEST_XYZ_PATH);
         let reader = Trajectory::open(&path).unwrap();
         assert!(reader.frame_index(4).is_none());
+    }
+
+    #[test]
+    fn read_frame_with_index_of_a_longer_trajectory() {
+        let index = FrameIndex(1000);
+        for path in [
+            #[cfg(feature = "xyz")]
+            "xyz/extended.xyz",
+            #[cfg(feature = "tng")]
+            "tng/example.tng",
+            #[cfg(feature = "amber")]
+            "amber/7OAP_BA4_dry_no_atomic_number.nc",
+        ] {
+            let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
+            assert!(reader.len() < 1000);
+            let error = reader.read_frame(index).unwrap_err().to_string();
+            assert!(
+                error.contains("frame index 1000 is out of bounds"),
+                "{path}: {error}"
+            );
+        }
     }
 
     #[test]

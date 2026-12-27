@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PropertyKind {
     Bool,
+    Integer,
     Double,
     String,
     Vector3D,
@@ -37,6 +38,7 @@ pub enum PropertyKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Property {
     Bool(bool),
+    Integer(i64),
     Double(f64),
     String(String),
     Vector3D([f64; 3]),
@@ -53,6 +55,12 @@ impl Default for Property {
 impl From<bool> for Property {
     fn from(value: bool) -> Self {
         Property::Bool(value)
+    }
+}
+
+impl From<i64> for Property {
+    fn from(value: i64) -> Self {
+        Property::Integer(value)
     }
 }
 
@@ -140,6 +148,7 @@ impl Property {
     pub fn kind(&self) -> PropertyKind {
         match self {
             Property::Bool(_) => PropertyKind::Bool,
+            Property::Integer(_) => PropertyKind::Integer,
             Property::Double(_) => PropertyKind::Double,
             Property::String(_) => PropertyKind::String,
             Property::Vector3D(_) => PropertyKind::Vector3D,
@@ -168,6 +177,29 @@ impl Property {
         match *self {
             Property::Bool(b) => b,
             ref other => panic!("expected Bool, found {other:?}"),
+        }
+    }
+
+    /// Returns the integer value if this is a [`Property::Integer`] property, or `None` otherwise.
+    #[must_use]
+    pub fn as_integer(&self) -> Option<i64> {
+        if let Property::Integer(i) = *self {
+            Some(i)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the integer value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the property is not [`Property::Integer`].
+    #[must_use]
+    pub fn expect_integer(&self) -> i64 {
+        match *self {
+            Property::Integer(i) => i,
+            ref other => panic!("expected Integer, found {other:?}"),
         }
     }
 
@@ -301,6 +333,7 @@ impl Property {
         match kind {
             PropertyKind::String => StringParser::parse(value),
             PropertyKind::Bool => BoolParser::parse(value),
+            PropertyKind::Integer => IntegerParser::parse(value),
             PropertyKind::Double => DoubleParser::parse(value),
             PropertyKind::Vector3D => Vector3DParser::parse(value),
             PropertyKind::Matrix3x3 => Matrix3x3Parser::parse(value),
@@ -309,16 +342,17 @@ impl Property {
     }
 }
 /// Helper trait for parsing values into Property
-pub trait ValueParser {
+trait ValueParser {
     fn parse(value: &str) -> Result<Property>;
 }
 
-pub struct StringParser;
-pub struct BoolParser;
-pub struct DoubleParser;
-pub struct Vector3DParser;
-pub struct Matrix3x3Parser;
-pub struct VectorXDParser;
+struct StringParser;
+struct BoolParser;
+struct IntegerParser;
+struct DoubleParser;
+struct Vector3DParser;
+struct Matrix3x3Parser;
+struct VectorXDParser;
 
 impl ValueParser for StringParser {
     fn parse(value: &str) -> Result<Property> {
@@ -333,6 +367,15 @@ impl ValueParser for BoolParser {
             "f" | "false" => Ok(Property::Bool(false)),
             _ => Err(Error::Generic(format!("invalid boolean value: {value}"))),
         }
+    }
+}
+
+impl ValueParser for IntegerParser {
+    fn parse(value: &str) -> Result<Property> {
+        value
+            .parse::<i64>()
+            .map(Property::Integer)
+            .map_err(|e| Error::Generic(format!("failed to parse integer '{value}': {e}")))
     }
 }
 
@@ -391,12 +434,6 @@ impl ValueParser for VectorXDParser {
     }
 }
 
-#[derive(Debug)]
-pub struct ExtendedProperty {
-    pub name: String,
-    pub kind: PropertyKind,
-}
-
 #[cfg(test)]
 mod tests {
     use assert_approx_eq::assert_approx_eq;
@@ -409,6 +446,22 @@ mod tests {
         assert_eq!(prop.as_bool(), Some(true));
         assert!(prop.expect_bool());
         assert_eq!(prop.as_double(), None);
+    }
+
+    #[test]
+    fn test_integer_property() {
+        let prop = Property::from(-7);
+        assert_eq!(prop.kind(), PropertyKind::Integer);
+        assert_eq!(prop.as_integer(), Some(-7));
+        assert_eq!(prop.expect_integer(), -7);
+        // no conversion between integers and doubles
+        assert_eq!(prop.as_double(), None);
+        assert_eq!(Property::Double(-7.0).as_integer(), None);
+
+        let parse = |value| Property::parse_value(value, PropertyKind::Integer);
+        assert_eq!(parse("-7").unwrap(), prop);
+        assert!(parse("7.0").is_err());
+        assert!(parse("9223372036854775808").is_err());
     }
 
     #[test]

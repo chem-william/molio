@@ -40,6 +40,10 @@ use std::path::Path;
 ///
 /// `FormatKind` is only responsible for format selection and guessing. The
 /// actual format machinery lives in `FormatReader` and `FormatWriter`.
+///
+/// The variants depend on which cargo features are enabled, and new formats can be
+/// added in minor releases, so `FormatKind` is non-exhaustive.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum FormatKind {
     /// XYZ file format.
@@ -113,7 +117,7 @@ impl FormatKind {
 /// Text formats implement this trait with the minimal hooks needed to
 /// parse/write individual frames. `TextReader` and `TextWriter` handle
 /// frame indexing, seeking, and buffered I/O on top of this.
-pub trait Codec {
+pub(crate) trait Codec {
     /// Reads the next [`Frame`] from `reader`.
     ///
     /// # Errors
