@@ -23,11 +23,11 @@ pub enum BondOrder {
     /// Triple bond
     Triple,
 
-    /// Quadruplet bond
+    /// Quadruple bond
     Quadruple,
 
-    /// Quintuplet bond
-    Quintuplet,
+    /// Quintuple bond
+    Quintuple,
 
     /// Single bond direction from first atom to second is 'down'. Used for cis-trans isomers
     Down,
@@ -61,7 +61,7 @@ impl fmt::Display for BondOrder {
             | BondOrder::DativeR
             | BondOrder::DativeL
             | BondOrder::Amide
-            | BondOrder::Quintuplet => "",
+            | BondOrder::Quintuple => "",
             BondOrder::Aromatic => ":",
         };
         write!(f, "{s}")
