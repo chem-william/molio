@@ -295,8 +295,9 @@ impl TNGFormat {
         }
 
         let (box_shape, _stride) = result.expect("we should've returned if it was Err");
-        let mut matrix: nalgebra::Matrix3<f64> = nalgebra::Matrix3::from_row_slice(&box_shape);
-        matrix *= self.distance_scale_factor;
+        let matrix = std::array::from_fn(|row| {
+            std::array::from_fn(|column| box_shape[3 * row + column] * self.distance_scale_factor)
+        });
         frame.set_unit_cell(UnitCell::from_matrix(matrix)?);
 
         Ok(())

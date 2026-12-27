@@ -12,7 +12,6 @@
 use std::path::Path;
 
 use log::warn;
-use nalgebra::Matrix3;
 use serde_json::Value;
 
 use crate::{
@@ -246,7 +245,7 @@ impl ASETrajFormat {
             .array(item, "cell")?
             .filter(|cell| cell.shape == [3, 3])
             .ok_or_else(|| error("expected a 3x3 matrix for the cell"))?;
-        UnitCell::from_matrix(Matrix3::from_row_slice(&cell.values))
+        UnitCell::from_matrix(matrix_from_rows(&cell.values))
     }
 
     fn read_results(&mut self, calculator: &Item, frame: &mut Frame) -> Result<()> {
@@ -337,12 +336,17 @@ fn property_from_json(value: &Value) -> Option<Property> {
     }
 }
 
+/// Builds a matrix from its nine values in row-major order.
+fn matrix_from_rows(values: &[f64]) -> [[f64; 3]; 3] {
+    std::array::from_fn(|row| std::array::from_fn(|column| values[3 * row + column]))
+}
+
 /// Arrays that are not a vector or a matrix in 3D are flattened in row-major order.
 fn property_from_values(shape: &[usize], values: &[f64]) -> Property {
     match (shape, values) {
         ([], &[value]) => value.into(),
         ([3], &[x, y, z]) => [x, y, z].into(),
-        ([3, 3], values) => Matrix3::from_row_slice(values).into(),
+        ([3, 3], values) => matrix_from_rows(values).into(),
         _ => values.to_vec().into(),
     }
 }
@@ -474,7 +478,6 @@ const ELEMENTS: [(&str, f64); 119] = [
 #[cfg(test)]
 mod tests {
     use assert_approx_eq::assert_approx_eq;
-    use nalgebra::Matrix3;
     use serde_json::json;
 
     use super::*;
@@ -526,7 +529,7 @@ mod tests {
         assert_eq!(cell.shape(), CellShape::Triclinic);
         assert_eq!(
             cell.matrix(),
-            Matrix3::new(10.0, 0.0, 0.0, 1.0, 11.0, 0.0, 2.0, 3.0, 12.0)
+            [[10.0, 0.0, 0.0], [1.0, 11.0, 0.0], [2.0, 3.0, 12.0]]
         );
         assert_eq!(frame.properties["pbc"], "T T F".into());
     }
@@ -570,7 +573,7 @@ mod tests {
         assert_eq!(properties["field"], [0.1, 0.2, 0.3].into());
         assert_eq!(
             properties["rotation"],
-            Matrix3::new(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0).into()
+            [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]].into()
         );
         assert_eq!(properties["weights"], vec![1.0, 2.0, 3.0, 4.0].into());
         assert!(properties["gap"].expect_double().is_nan());
@@ -656,7 +659,7 @@ mod tests {
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(
             frame.properties["dielectric_tensor"],
-            Matrix3::new(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0).into()
+            [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]].into()
         );
         assert_eq!(frame.properties["polarization"], [1.0, 2.0, 3.0].into());
         let properties = &frame[1].properties;
@@ -667,7 +670,7 @@ mod tests {
         );
         assert_eq!(
             properties["born_effective_charges"],
-            Matrix3::new(9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0).into()
+            [[9.0, 10.0, 11.0], [12.0, 13.0, 14.0], [15.0, 16.0, 17.0]].into()
         );
     }
 
@@ -686,7 +689,7 @@ mod tests {
             assert_eq!(frame.positions(), [[0.0; 3], [0.0, 0.0, 1.5]]);
             assert_eq!(
                 frame.unit_cell().matrix(),
-                Matrix3::new(4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 1.0, 6.0)
+                [[4.0, 0.0, 0.0], [1.0, 5.0, 0.0], [0.0, 1.0, 6.0]]
             );
             assert_eq!(frame.properties["pbc"], "T T T".into());
             assert_eq!(frame.properties["energy"], (-1.5).into());

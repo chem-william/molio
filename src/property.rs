@@ -7,8 +7,6 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 
-use nalgebra::Matrix3;
-
 use crate::error::{Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,7 +40,8 @@ pub enum Property {
     Double(f64),
     String(String),
     Vector3D([f64; 3]),
-    Matrix3x3(Matrix3<f64>),
+    /// A 3×3 matrix, as an array of its rows.
+    Matrix3x3([[f64; 3]; 3]),
     VectorXD(Vec<f64>),
 }
 
@@ -88,8 +87,8 @@ impl From<[f64; 3]> for Property {
     }
 }
 
-impl From<Matrix3<f64>> for Property {
-    fn from(value: Matrix3<f64>) -> Self {
+impl From<[[f64; 3]; 3]> for Property {
+    fn from(value: [[f64; 3]; 3]) -> Self {
         Property::Matrix3x3(value)
     }
 }
@@ -272,31 +271,25 @@ impl Property {
         }
     }
 
-    /// Returns the 3×3 matrix array if this is a [`Property::Matrix3x3`] property, or `None` otherwise.
+    /// Returns the rows of the 3×3 matrix if this is a [`Property::Matrix3x3`] property, or `None` otherwise.
     #[must_use]
-    pub fn as_matrix3x3(&self) -> Option<[f64; 9]> {
+    pub fn as_matrix3x3(&self) -> Option<[[f64; 3]; 3]> {
         if let Property::Matrix3x3(m) = *self {
-            let mut array = [0.0; 9];
-            array.copy_from_slice(m.as_slice());
-            Some(array)
+            Some(m)
         } else {
             None
         }
     }
 
-    /// Returns the 3×3 matrix array.
+    /// Returns the rows of the 3×3 matrix.
     ///
     /// # Panics
     ///
     /// Panics if the property is not [`Property::Matrix3x3`].
     #[must_use]
-    pub fn expect_matrix3x3(&self) -> [f64; 9] {
+    pub fn expect_matrix3x3(&self) -> [[f64; 3]; 3] {
         match *self {
-            Property::Matrix3x3(m) => {
-                let mut array = [0.0; 9];
-                array.copy_from_slice(m.as_slice());
-                array
-            }
+            Property::Matrix3x3(m) => m,
             ref other => panic!("expected Matrix3x3, found {other:?}"),
         }
     }
@@ -341,6 +334,19 @@ impl Property {
         }
     }
 }
+/// Builds a matrix from its nine values in column-major order, which is how
+/// the text formats store a matrix.
+fn matrix_from_columns(values: &[f64]) -> [[f64; 3]; 3] {
+    std::array::from_fn(|row| std::array::from_fn(|column| values[3 * column + row]))
+}
+
+/// Returns the nine values of `matrix` in column-major order, which is how the
+/// text formats store a matrix.
+#[cfg(any(test, feature = "xyz", feature = "sdf"))]
+pub(crate) fn matrix_to_columns(matrix: &[[f64; 3]; 3]) -> [f64; 9] {
+    std::array::from_fn(|i| matrix[i % 3][i / 3])
+}
+
 /// Helper trait for parsing values into Property
 trait ValueParser {
     fn parse(value: &str) -> Result<Property>;
@@ -420,7 +426,7 @@ impl ValueParser for Matrix3x3Parser {
             )));
         }
         let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
-        nums.map(|n| Property::Matrix3x3(Matrix3::from_iterator(n)))
+        nums.map(|n| Property::Matrix3x3(matrix_from_columns(&n)))
             .map_err(|e| Error::Generic(format!("failed to parse matrix components: {e}")))
     }
 }
@@ -491,18 +497,11 @@ mod tests {
 
     #[test]
     fn test_matrix3x3_property() {
-        let matrix = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+        let matrix = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]];
         let prop = Property::Matrix3x3(matrix);
-        let expected = [1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0];
 
-        assert_eq!(
-            prop.as_matrix3x3(),
-            Some([1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0])
-        );
-
-        for (v, e) in expected.iter().zip(prop.expect_matrix3x3()) {
-            assert_approx_eq!(v, e);
-        }
+        assert_eq!(prop.as_matrix3x3(), Some(matrix));
+        assert_eq!(prop.expect_matrix3x3(), matrix);
         assert_eq!(prop.as_double(), None);
     }
 
@@ -666,8 +665,8 @@ mod tests {
             Property::Vector3D([1.0, 2.0, 3.0])
         );
         assert_eq!(
-            Property::from(Matrix3::identity()),
-            Property::Matrix3x3(Matrix3::identity())
+            Property::from([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+            Property::Matrix3x3([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
         );
         assert_eq!(
             Property::from(vec![1.0, 2.0]),
@@ -728,15 +727,12 @@ mod tests {
         let result = Matrix3x3Parser::parse("1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0").unwrap();
         let matrix = result.as_matrix3x3().unwrap();
 
-        assert_approx_eq!(matrix[0], 1.0);
-        assert_approx_eq!(matrix[1], 2.0);
-        assert_approx_eq!(matrix[2], 3.0);
-        assert_approx_eq!(matrix[3], 4.0);
-        assert_approx_eq!(matrix[4], 5.0);
-        assert_approx_eq!(matrix[5], 6.0);
-        assert_approx_eq!(matrix[6], 7.0);
-        assert_approx_eq!(matrix[7], 8.0);
-        assert_approx_eq!(matrix[8], 9.0);
+        // the values are the columns of the matrix, one after the other
+        assert_eq!(matrix, [[1.0, 4.0, 7.0], [2.0, 5.0, 8.0], [3.0, 6.0, 9.0]]);
+        assert_eq!(
+            matrix_to_columns(&matrix),
+            [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+        );
 
         // Not enough components
         assert!(Matrix3x3Parser::parse("1.0 2.0 3.0 4.0").is_err());
@@ -803,8 +799,8 @@ mod tests {
 
     #[test]
     fn test_matrix_direct_comparison() {
-        let matrix1 = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
-        let matrix2 = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+        let matrix1 = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]];
+        let matrix2 = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]];
 
         let prop1 = Property::Matrix3x3(matrix1);
         let prop2 = Property::Matrix3x3(matrix2);
@@ -813,7 +809,7 @@ mod tests {
         assert_eq!(prop1, prop2);
 
         // Create a slightly different matrix
-        let matrix3 = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.1, 6.0, 7.0, 8.0, 9.0);
+        let matrix3 = [[1.0, 2.0, 3.0], [4.0, 5.1, 6.0], [7.0, 8.0, 9.0]];
         let prop3 = Property::Matrix3x3(matrix3);
 
         // Should not be equal

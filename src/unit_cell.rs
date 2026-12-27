@@ -5,7 +5,6 @@
 // See LICENSE at the project root for full text.
 
 use crate::error::{Error, Result};
-use nalgebra::Matrix3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum CellShape {
@@ -16,8 +15,6 @@ pub enum CellShape {
 }
 
 mod utils {
-    use nalgebra::Matrix3;
-
     /// Check if a value is approximately zero (within 1e-5)
     pub fn is_roughly_zero(x: f64) -> bool {
         x.abs() < 1e-5
@@ -28,26 +25,32 @@ mod utils {
         (value - 90.0).abs() < 1e-3
     }
 
-    /// Calculate the lengths of the cell vectors from the matrix
-    pub fn calc_lengths_from_matrix(matrix: Matrix3<f64>) -> [f64; 3] {
-        let v1 = matrix.row(0);
-        let v2 = matrix.row(1);
-        let v3 = matrix.row(2);
+    fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
 
-        [v1.norm(), v2.norm(), v3.norm()]
+    fn norm(vector: [f64; 3]) -> f64 {
+        dot(vector, vector).sqrt()
+    }
+
+    /// Calculate the determinant of the matrix
+    pub fn determinant(m: [[f64; 3]; 3]) -> f64 {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    }
+
+    /// Calculate the lengths of the cell vectors from the matrix
+    pub fn calc_lengths_from_matrix(matrix: [[f64; 3]; 3]) -> [f64; 3] {
+        matrix.map(norm)
     }
 
     /// Calculate the angles between cell vectors from the matrix
-    pub fn calc_angles_from_matrix(matrix: Matrix3<f64>) -> [f64; 3] {
-        let v1 = matrix.row(0);
-        let v2 = matrix.row(1);
-        let v3 = matrix.row(2);
+    pub fn calc_angles_from_matrix(matrix: [[f64; 3]; 3]) -> [f64; 3] {
+        let [v1, v2, v3] = matrix;
+        let angle = |a, b| (dot(a, b) / (norm(a) * norm(b))).acos().to_degrees();
 
-        [
-            (v2.dot(&v3) / (v2.norm() * v3.norm())).acos().to_degrees(),
-            (v1.dot(&v3) / (v1.norm() * v3.norm())).acos().to_degrees(),
-            (v1.dot(&v2) / (v1.norm() * v2.norm())).acos().to_degrees(),
-        ]
+        [angle(v2, v3), angle(v1, v3), angle(v1, v2)]
     }
 
     /// Calculate cosine of an angle in degrees
@@ -78,12 +81,8 @@ mod utils {
     }
 
     /// Check if a matrix is diagonal (all off-diagonal elements are zero)
-    pub fn is_diagonal(matrix: Matrix3<f64>) -> bool {
-        matrix
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| i % 4 != 0) // Skip diagonal elements
-            .all(|(_, &x)| is_roughly_zero(x))
+    pub fn is_diagonal(matrix: [[f64; 3]; 3]) -> bool {
+        (0..3).all(|i| (0..3).all(|j| i == j || is_roughly_zero(matrix[i][j])))
     }
 }
 
@@ -135,7 +134,7 @@ mod validation {
 }
 
 mod matrix {
-    use super::{Error, Matrix3, Result, utils, validation};
+    use super::{Error, Result, utils, validation};
 
     /// Create a cell matrix from lengths and angles
     ///
@@ -145,7 +144,7 @@ mod matrix {
     pub fn cell_matrix_from_lengths_angles(
         lengths: [f64; 3],
         angles: [f64; 3],
-    ) -> Result<Matrix3<f64>> {
+    ) -> Result<[[f64; 3]; 3]> {
         validation::check_lengths(lengths)?;
         validation::check_angles(angles)?;
         let mut angles = angles;
@@ -157,29 +156,29 @@ mod matrix {
             }
         }
 
-        let mut cell_matrix = Matrix3::zeros();
-        cell_matrix[(0, 0)] = lengths[0];
+        let mut cell_matrix = [[0.0; 3]; 3];
+        cell_matrix[0][0] = lengths[0];
 
         let cos_gamma = utils::cos_degree(angles[2]);
         let sin_gamma = utils::sin_degree(angles[2]);
-        cell_matrix[(1, 0)] = cos_gamma * lengths[1];
-        cell_matrix[(1, 1)] = sin_gamma * lengths[1];
+        cell_matrix[1][0] = cos_gamma * lengths[1];
+        cell_matrix[1][1] = sin_gamma * lengths[1];
 
         let cos_beta = utils::cos_degree(angles[1]);
         let cos_alpha = utils::cos_degree(angles[0]);
 
-        cell_matrix[(2, 0)] = cos_beta;
-        cell_matrix[(2, 1)] = (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
-        let cz_squared = 1.0 - cell_matrix[(2, 0)].powi(2) - cell_matrix[(2, 1)].powi(2);
+        cell_matrix[2][0] = cos_beta;
+        cell_matrix[2][1] = (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
+        let cz_squared = 1.0 - cell_matrix[2][0].powi(2) - cell_matrix[2][1].powi(2);
         if cz_squared <= 0.0 || !cz_squared.is_finite() {
             return Err(Error::Generic(
                 "unit cell angles do not define a valid triclinic cell".to_string(),
             ));
         }
-        cell_matrix[(2, 2)] = cz_squared.sqrt();
-        cell_matrix[(2, 0)] *= lengths[2];
-        cell_matrix[(2, 1)] *= lengths[2];
-        cell_matrix[(2, 2)] *= lengths[2];
+        cell_matrix[2][2] = cz_squared.sqrt();
+        cell_matrix[2][0] *= lengths[2];
+        cell_matrix[2][1] *= lengths[2];
+        cell_matrix[2][2] *= lengths[2];
 
         Ok(cell_matrix)
     }
@@ -191,7 +190,7 @@ mod matrix {
 /// `UnitCell` is created, so the cell is immutable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitCell {
-    matrix: Matrix3<f64>,
+    matrix: [[f64; 3]; 3],
     shape: CellShape,
 }
 
@@ -243,15 +242,15 @@ impl UnitCell {
     ///
     /// Will return `Err` if the input matrix [`CellShape::Orthorhombic`], but
     /// not diagonal
-    pub fn from_matrix(matrix: Matrix3<f64>) -> Result<Self> {
-        if matrix.iter().any(|x| !x.is_finite()) {
+    pub fn from_matrix(matrix: [[f64; 3]; 3]) -> Result<Self> {
+        if matrix.as_flattened().iter().any(|x| !x.is_finite()) {
             return Err(Error::Generic(
                 "a unit cell matrix can not contain non-finite values".to_string(),
             ));
         }
 
         let mut matrix = matrix;
-        if matrix.determinant() < 0.0 {
+        if utils::determinant(matrix) < 0.0 {
             return Err(Error::Generic(
                 "invalid unit cell matrix with negative determinant".to_string(),
             ));
@@ -266,8 +265,8 @@ impl UnitCell {
         }
 
         let shape = if is_diagonal_matrix {
-            if matrix.diagonal().iter().all(|&x| utils::is_roughly_zero(x)) {
-                matrix = Matrix3::zeros();
+            if (0..3).all(|i| utils::is_roughly_zero(matrix[i][i])) {
+                matrix = [[0.0; 3]; 3];
                 CellShape::Infinite
             } else {
                 CellShape::Orthorhombic
@@ -283,7 +282,7 @@ impl UnitCell {
     ///
     /// The matrix of an infinite cell is all zeros.
     #[must_use]
-    pub fn matrix(&self) -> Matrix3<f64> {
+    pub fn matrix(&self) -> [[f64; 3]; 3] {
         self.matrix
     }
 
@@ -298,11 +297,7 @@ impl UnitCell {
     pub fn lengths(&self) -> [f64; 3] {
         match self.shape {
             CellShape::Infinite => [0.0, 0.0, 0.0],
-            CellShape::Orthorhombic => [
-                self.matrix[(0, 0)],
-                self.matrix[(1, 1)],
-                self.matrix[(2, 2)],
-            ],
+            CellShape::Orthorhombic => [self.matrix[0][0], self.matrix[1][1], self.matrix[2][2]],
             CellShape::Triclinic => utils::calc_lengths_from_matrix(self.matrix),
         }
     }
@@ -320,12 +315,11 @@ impl UnitCell {
 mod tests {
     use super::*;
     use assert_approx_eq::assert_approx_eq;
-    use nalgebra::{Matrix3, RowVector3};
 
     #[test]
     fn test_unit_cell_new() {
         let cell = UnitCell::new();
-        assert_eq!(cell.matrix(), Matrix3::zeros());
+        assert_eq!(cell.matrix(), [[0.0; 3]; 3]);
         assert_eq!(cell.shape(), CellShape::Infinite);
     }
 
@@ -338,9 +332,9 @@ mod tests {
     fn test_unit_cell_from_lengths() {
         let lengths = [10.0, 20.0, 30.0];
         let cell = UnitCell::from_lengths(lengths);
-        assert_approx_eq!(cell.matrix()[(0, 0)], 10.0);
-        assert_approx_eq!(cell.matrix()[(1, 1)], 20.0);
-        assert_approx_eq!(cell.matrix()[(2, 2)], 30.0);
+        assert_approx_eq!(cell.matrix()[0][0], 10.0);
+        assert_approx_eq!(cell.matrix()[1][1], 20.0);
+        assert_approx_eq!(cell.matrix()[2][2], 30.0);
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
     }
 
@@ -349,18 +343,18 @@ mod tests {
         let lengths = [10.0, 20.0, 30.0];
         let angles = [90.0, 90.0, 90.0];
         let cell = UnitCell::from_lengths_angles(lengths, angles).unwrap();
-        assert_approx_eq!(cell.matrix()[(0, 0)], 10.0);
-        assert_approx_eq!(cell.matrix()[(1, 1)], 20.0);
-        assert_approx_eq!(cell.matrix()[(2, 2)], 30.0);
+        assert_approx_eq!(cell.matrix()[0][0], 10.0);
+        assert_approx_eq!(cell.matrix()[1][1], 20.0);
+        assert_approx_eq!(cell.matrix()[2][2], 30.0);
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
     }
 
     #[test]
     fn test_unit_cell_from_matrix() {
-        let mut matrix = Matrix3::zeros();
-        matrix[(0, 0)] = 10.0;
-        matrix[(1, 1)] = 20.0;
-        matrix[(2, 2)] = 30.0;
+        let mut matrix = [[0.0; 3]; 3];
+        matrix[0][0] = 10.0;
+        matrix[1][1] = 20.0;
+        matrix[2][2] = 30.0;
         let cell = UnitCell::from_matrix(matrix).unwrap();
         assert_eq!(cell.matrix(), matrix);
         assert_eq!(cell.shape(), CellShape::Orthorhombic);
@@ -424,7 +418,7 @@ mod tests {
     #[test]
     fn test_unit_cell_non_finite_matrix() {
         for value in [f64::NAN, f64::INFINITY] {
-            let matrix = Matrix3::new(value, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0);
+            let matrix = [[value, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]];
             let error = UnitCell::from_matrix(matrix).unwrap_err();
             assert_eq!(
                 error.to_string(),
@@ -486,9 +480,9 @@ mod tests {
         let lengths = [10.0, 20.0, 30.0];
         let angles = [90.0, 90.0, 90.0];
         let matrix = matrix::cell_matrix_from_lengths_angles(lengths, angles).unwrap();
-        assert_approx_eq!(matrix[(0, 0)], 10.0);
-        assert_approx_eq!(matrix[(1, 1)], 20.0);
-        assert_approx_eq!(matrix[(2, 2)], 30.0);
+        assert_approx_eq!(matrix[0][0], 10.0);
+        assert_approx_eq!(matrix[1][1], 20.0);
+        assert_approx_eq!(matrix[2][2], 30.0);
     }
 
     #[test]
@@ -521,20 +515,20 @@ mod tests {
 
     #[test]
     fn test_is_diagonal() {
-        let mut matrix = Matrix3::zeros();
-        matrix[(0, 0)] = 1.0;
-        matrix[(1, 1)] = 2.0;
-        matrix[(2, 2)] = 3.0;
+        let mut matrix = [[0.0; 3]; 3];
+        matrix[0][0] = 1.0;
+        matrix[1][1] = 2.0;
+        matrix[2][2] = 3.0;
         assert!(utils::is_diagonal(matrix));
     }
 
     #[test]
     fn test_is_not_diagonal() {
-        let mut matrix = Matrix3::zeros();
-        matrix[(0, 0)] = 1.0;
-        matrix[(1, 1)] = 2.0;
-        matrix[(2, 2)] = 3.0;
-        matrix[(0, 1)] = 0.1;
+        let mut matrix = [[0.0; 3]; 3];
+        matrix[0][0] = 1.0;
+        matrix[1][1] = 2.0;
+        matrix[2][2] = 3.0;
+        matrix[0][1] = 0.1;
         assert!(!utils::is_diagonal(matrix));
     }
 
@@ -545,12 +539,14 @@ mod tests {
             [73.316_992_12, 85.702_005_82, 89.375_015_29],
         )
         .unwrap();
-        let true_matrix = Matrix3::from_rows(&[
-            RowVector3::new(8.431_160_35, 0.0, 0.0),
-            RowVector3::new(0.158_219_155_128, 14.504_243_186_3, 0.0),
-            RowVector3::new(1.169_806_636_24, 4.468_514_985_5, 14.910_009_640_5),
-        ]);
-        let diff = expected.matrix() - true_matrix;
-        assert!((diff).iter().all(|&x| x.abs() < 1e-6), "diff: {diff}");
+        let true_matrix = [
+            [8.431_160_35, 0.0, 0.0],
+            [0.158_219_155_128, 14.504_243_186_3, 0.0],
+            [1.169_806_636_24, 4.468_514_985_5, 14.910_009_640_5],
+        ];
+        let matrix = expected.matrix();
+        for (value, true_value) in matrix.as_flattened().iter().zip(true_matrix.as_flattened()) {
+            assert_approx_eq!(value, true_value, 1e-6);
+        }
     }
 }

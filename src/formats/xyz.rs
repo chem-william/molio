@@ -9,10 +9,9 @@ use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::Codec;
 use crate::frame::Frame;
-use crate::property::{Property, PropertyKind};
+use crate::property::{Property, PropertyKind, matrix_to_columns};
 use crate::unit_cell::{self, UnitCell};
 use log::warn;
-use nalgebra::Matrix3;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -29,9 +28,9 @@ impl XYZFormat {
     ///
     /// The nine numbers are the cell vectors a, b and c, one after the other.
     fn parse_unitcell(lattice: &str) -> Result<UnitCell> {
-        let mut matrix = [0.0; 9];
+        let mut matrix = [[0.0; 3]; 3];
         let mut values = lattice.split_whitespace();
-        for entry in &mut matrix {
+        for entry in matrix.as_flattened_mut() {
             let value = values.next().ok_or_else(|| {
                 Error::Generic(format!("expected 9 values in Lattice, got '{lattice}'"))
             })?;
@@ -40,7 +39,7 @@ impl XYZFormat {
                 .map_err(|e| Error::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
         }
 
-        UnitCell::from_matrix(Matrix3::from_row_slice(&matrix))
+        UnitCell::from_matrix(matrix)
     }
 
     fn read_atomic_properties(
@@ -340,19 +339,11 @@ impl XYZFormat {
             let m = frame
                 .unit_cell()
                 .matrix()
-                .map(|m| if m.abs() < 1e-12 { 0.0 } else { m });
+                .map(|row| row.map(|m| if m.abs() < 1e-12 { 0.0 } else { m }));
             write!(
                 result,
                 " Lattice=\"{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\"",
-                m[(0, 0)],
-                m[(0, 1)],
-                m[(0, 2)],
-                m[(1, 0)],
-                m[(1, 1)],
-                m[(1, 2)],
-                m[(2, 0)],
-                m[(2, 1)],
-                m[(2, 2)]
+                m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]
             )
             .unwrap();
         }
@@ -400,7 +391,12 @@ impl XYZFormat {
                     write!(result, "\"{}\"", Self::join_values(vector)).unwrap();
                 }
                 Property::Matrix3x3(matrix) => {
-                    write!(result, "\"{}\"", Self::join_values(matrix.as_slice())).unwrap();
+                    write!(
+                        result,
+                        "\"{}\"",
+                        Self::join_values(&matrix_to_columns(matrix))
+                    )
+                    .unwrap();
                 }
                 Property::VectorXD(vector) => {
                     let values = match (item.0.as_str(), vector.as_slice()) {
@@ -500,6 +496,7 @@ impl Codec for XYZFormat {
             write!(writer, "{name} {:?} {:?} {:?}", pos[0], pos[1], pos[2])?;
 
             for property in &properties {
+                let columns;
                 let values = match &atom.properties[&property.0] {
                     Property::String(value) => {
                         write!(writer, " {value}")?;
@@ -515,7 +512,10 @@ impl Codec for XYZFormat {
                     }
                     Property::Double(value) => std::slice::from_ref(value),
                     Property::Vector3D(vector) => vector.as_slice(),
-                    Property::Matrix3x3(matrix) => matrix.as_slice(),
+                    Property::Matrix3x3(matrix) => {
+                        columns = matrix_to_columns(matrix);
+                        columns.as_slice()
+                    }
                     Property::VectorXD(vector) => vector.as_slice(),
                 };
                 for value in values {
@@ -542,7 +542,6 @@ mod tests {
         atom::Atom, frame::Frame, property::Property, trajectory::Trajectory, unit_cell::UnitCell,
     };
     use assert_approx_eq::assert_approx_eq;
-    use nalgebra::Matrix3;
     use tempfile::Builder;
 
     #[test]
@@ -574,13 +573,13 @@ mod tests {
         assert_eq!(frame.len(), 192);
 
         // Reading the unit cell
-        let mut matrix = Matrix3::zeros();
-        matrix[(0, 0)] = 8.431_160_35;
-        matrix[(1, 0)] = 0.158_219_155_128;
-        matrix[(1, 1)] = 14.504_243_186_3;
-        matrix[(2, 0)] = 1.169_806_636_24;
-        matrix[(2, 1)] = 4.468_514_985_5;
-        matrix[(2, 2)] = 14.910_009_640_5;
+        let mut matrix = [[0.0; 3]; 3];
+        matrix[0][0] = 8.431_160_35;
+        matrix[1][0] = 0.158_219_155_128;
+        matrix[1][1] = 14.504_243_186_3;
+        matrix[2][0] = 1.169_806_636_24;
+        matrix[2][1] = 4.468_514_985_5;
+        matrix[2][2] = 14.910_009_640_5;
         assert_eq!(*frame.unit_cell(), UnitCell::from_matrix(matrix).unwrap());
 
         // Frame level properties
@@ -592,33 +591,33 @@ mod tests {
         assert_eq!(frame.properties["NAME"].expect_string(), "COBHUW");
         let virial = frame.properties["virial"].expect_matrix3x3();
         let true_virial = [
-            222.648_079_066_063_16,
-            21.561_432_674_983_322,
-            57.085_706_999_957_25,
-            21.561_432_674_983_322,
-            247.825_519_969_486_78,
-            -13.553_549_356_442_273,
-            57.085_706_999_957_25,
-            -13.553_549_356_442_273,
-            156.876_361_039_040_26,
+            [
+                222.648_079_066_063_16,
+                21.561_432_674_983_322,
+                57.085_706_999_957_25,
+            ],
+            [
+                21.561_432_674_983_322,
+                247.825_519_969_486_78,
+                -13.553_549_356_442_273,
+            ],
+            [
+                57.085_706_999_957_25,
+                -13.553_549_356_442_273,
+                156.876_361_039_040_26,
+            ],
         ];
-        for i in 0..9 {
-            assert_approx_eq!(virial[i], true_virial[i], 1e-12);
+        for (value, true_value) in virial.as_flattened().iter().zip(true_virial.as_flattened()) {
+            assert_approx_eq!(value, true_value, 1e-12);
         }
         let stress = frame.properties["stress"].expect_matrix3x3();
         let true_stress = [
-            -0.000_256_410_789_598_558_1,
-            0.0,
-            0.0,
-            0.0,
-            -1.221_130_654_549_481e-5,
-            0.0,
-            0.0,
-            0.0,
-            -0.000_266_232_001_924_254_63,
+            [-0.000_256_410_789_598_558_1, 0.0, 0.0],
+            [0.0, -1.221_130_654_549_481e-5, 0.0],
+            [0.0, 0.0, -0.000_266_232_001_924_254_63],
         ];
-        for i in 0..9 {
-            assert_approx_eq!(stress[i], true_stress[i], 1e-12);
+        for (value, true_value) in stress.as_flattened().iter().zip(true_stress.as_flattened()) {
+            assert_approx_eq!(value, true_value, 1e-12);
         }
         assert!(frame.properties["IsStrange"].expect_bool());
 
@@ -751,7 +750,7 @@ mod tests {
     fn parse_unitcell() {
         assert_eq!(
             super::XYZFormat::parse_unitcell("10 0 0 0 11 0 0 0 12").unwrap(),
-            UnitCell::from_matrix(Matrix3::from_diagonal(&[10.0, 11.0, 12.0].into())).unwrap()
+            UnitCell::from_matrix([[10.0, 0.0, 0.0], [0.0, 11.0, 0.0], [0.0, 0.0, 12.0]]).unwrap()
         );
     }
 
@@ -808,7 +807,7 @@ F 4.0 5.0 6.0
             .insert("name".to_string(), Property::String("Test".to_string()));
         frame
             .properties
-            .insert("stress".to_string(), Property::Matrix3x3(Matrix3::zeros()));
+            .insert("stress".to_string(), Property::Matrix3x3([[0.0; 3]; 3]));
         let atom = Atom::with_symbol("A", "O");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -940,16 +939,16 @@ F 4.0 5.0 6.0
 
     #[test]
     fn triclinic_cell_with_negative_values() {
-        let mut matrix = Matrix3::zeros();
-        matrix[(0, 0)] = 6.923_95;
-        matrix[(1, 0)] = -3.224_55;
-        matrix[(2, 0)] = 0.000_0;
-        matrix[(0, 1)] = 0.000_00;
-        matrix[(1, 1)] = 5.453_55;
-        matrix[(2, 1)] = 0.000_0;
-        matrix[(0, 2)] = 0.100_667;
-        matrix[(1, 2)] = -3.320_57;
-        matrix[(2, 2)] = 7.283_6;
+        let mut matrix = [[0.0; 3]; 3];
+        matrix[0][0] = 6.923_95;
+        matrix[1][0] = -3.224_55;
+        matrix[2][0] = 0.000_0;
+        matrix[0][1] = 0.000_00;
+        matrix[1][1] = 5.453_55;
+        matrix[2][1] = 0.000_0;
+        matrix[0][2] = 0.100_667;
+        matrix[1][2] = -3.320_57;
+        matrix[2][2] = 7.283_6;
         let mut frame = Frame::new();
         frame.set_unit_cell(UnitCell::from_matrix(matrix).unwrap());
         frame.resize(1).unwrap();
@@ -1109,7 +1108,7 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
             assert_eq!(read.properties[name], frame.properties[name], "{name}");
         }
         // xx, yy, zz, yz, xz, xy
-        let stress = Matrix3::new(1.0, 6.0, 5.0, 6.0, 2.0, 4.0, 5.0, 4.0, 3.0);
+        let stress = [[1.0, 6.0, 5.0], [6.0, 2.0, 4.0], [5.0, 4.0, 3.0]];
         assert_eq!(read.properties["stress"], stress.into());
     }
 
@@ -1119,7 +1118,9 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
         for i in 0..2 {
             let start = f64::from(i) * 10.0;
             let mut atom = Atom::new("H");
-            let matrix = Matrix3::from_fn(|row, column| start + (3 * column + row) as f64);
+            let matrix: [[f64; 3]; 3] = std::array::from_fn(|row| {
+                std::array::from_fn(|column| start + (3 * column + row) as f64)
+            });
             atom.properties.insert("matrix".into(), matrix.into());
             atom.properties
                 .insert("vector".into(), vec![start, start + 0.5].into());
