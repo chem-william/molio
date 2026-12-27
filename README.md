@@ -17,6 +17,7 @@ Currently supports
 | AMBER Trajectories  | .nc       | `amber`         |
 | AMBER Traj          | .ncrst    | `amber`         |
 | TNG (read-only)     | .tng      | `tng`           |
+| ASE Trajectories (read-only) | .traj | `ase`      |
 
 Each format is behind a cargo feature, so you only compile the formats you need. Only `xyz` is enabled by default. For example, to add support for PDB and SDF files:
 
@@ -89,6 +90,12 @@ This also means that we can only read AMBER trajectories based on NetCDF-3 files
 When reading the topology, we assume that the topology file has the name as the `.nc` file. For example, if the trajectory file is titled `trajectory.nc`, the topology must exist in `trajectory.parm7`. Otherwise, topology data won't be read.
 
 - TNG: reading is supported through [tng-rs](https://docs.rs/tng-rs/latest/tng_rs/). Writing TNG files is not yet supported.
+
+- ASE trajectories: reads `.traj` files of [ASE](https://ase-lib.org/), but not the old ones based on Python pickles. Writing is not yet supported.
+
+Velocities are converted to Å/ps, and all other values keep the units of ASE (eV, Å and elementary charges). Calculator results are stored as properties with the same names as in ASE: for example `energy` and `stress` in the frame, and `forces` in the atoms. The entries of `atoms.info` are also frame properties, except for those that do not fit in a `Property`, such as nested dictionaries. Constraints and the calculator's name and parameters are not read.
+
+As for the other formats, it is an error if a unit cell is left-handed, or if it is orthorhombic but not aligned with the axes.
 
 ## Contributions
 [Contributions](https://github.com/chem-william/molio/edit/main/CONTRIBUTING.md) are very welcome! Please open an [issue](https://github.com/chem-william/molio/issues/new) to discuss bugs or new features.
