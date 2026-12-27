@@ -74,8 +74,6 @@ pub enum FormatKind {
     /// Atomic Simulation Environment (ASE) trajectory binary format.
     #[cfg(feature = "ase")]
     ASETraj,
-    /// Automatically detect format from file extension.
-    Guess,
 }
 
 impl FormatKind {
@@ -109,14 +107,6 @@ impl FormatKind {
             #[cfg(feature = "ase")]
             "traj" => Ok(Self::ASETraj),
             _ => Err(unknown()),
-        }
-    }
-
-    pub(crate) fn resolve(self, path: &Path) -> Result<Self> {
-        if self == Self::Guess {
-            Self::from_path(path)
-        } else {
-            Ok(self)
         }
     }
 }
@@ -305,9 +295,6 @@ impl FormatReader {
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::open(path)?)),
             #[cfg(feature = "ase")]
             FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::open(path)?)),
-            FormatKind::Guess => {
-                unreachable!("Guess should be resolved before reaching FormatReader")
-            }
         }
     }
 
@@ -373,9 +360,6 @@ impl FormatWriter {
                 FileMode::Append,
                 Convention::Amber,
             )?)),
-            FormatKind::Guess => {
-                unreachable!("Guess should be resolved before reaching FormatWriter")
-            }
         }
     }
     pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
@@ -396,9 +380,6 @@ impl FormatWriter {
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::create(path)?)),
             #[cfg(feature = "ase")]
             FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::create(path)?)),
-            FormatKind::Guess => {
-                unreachable!("Guess should be resolved before reaching FormatWriter")
-            }
         }
     }
 
