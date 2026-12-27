@@ -205,19 +205,22 @@ impl Default for UnitCell {
 impl Eq for UnitCell {}
 
 impl UnitCell {
+    /// Create an infinite unit cell.
     #[must_use]
     pub fn new() -> Self {
-        UnitCell::from_lengths([0.0, 0.0, 0.0])
+        UnitCell {
+            matrix: [[0.0; 3]; 3],
+            shape: CellShape::Infinite,
+        }
     }
 
     /// Create a unit cell with the given lengths and 90° angles.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if any length is negative, NaN or infinite.
-    #[must_use]
-    pub fn from_lengths(lengths: [f64; 3]) -> Self {
-        UnitCell::from_lengths_angles(lengths, [90.0, 90.0, 90.0]).unwrap()
+    /// Returns an error if any length is negative, NaN or infinite.
+    pub fn from_lengths(lengths: [f64; 3]) -> Result<Self> {
+        UnitCell::from_lengths_angles(lengths, [90.0, 90.0, 90.0])
     }
 
     /// # Errors
@@ -331,7 +334,7 @@ mod tests {
     #[test]
     fn test_unit_cell_from_lengths() {
         let lengths = [10.0, 20.0, 30.0];
-        let cell = UnitCell::from_lengths(lengths);
+        let cell = UnitCell::from_lengths(lengths).unwrap();
         assert_approx_eq!(cell.matrix()[0][0], 10.0);
         assert_approx_eq!(cell.matrix()[1][1], 20.0);
         assert_approx_eq!(cell.matrix()[2][2], 30.0);
@@ -362,7 +365,7 @@ mod tests {
 
     #[test]
     fn test_unit_cell_lengths() {
-        let cell = UnitCell::from_lengths([10.0, 20.0, 30.0]);
+        let cell = UnitCell::from_lengths([10.0, 20.0, 30.0]).unwrap();
         let expected = [10.0, 20.0, 30.0];
         for (t, e) in expected.iter().zip(cell.lengths().iter()) {
             assert_approx_eq!(t, e);
@@ -371,7 +374,7 @@ mod tests {
 
     #[test]
     fn test_unit_cell_angles() {
-        let cell = UnitCell::from_lengths([10.0, 20.0, 30.0]);
+        let cell = UnitCell::from_lengths([10.0, 20.0, 30.0]).unwrap();
         for i in 0..3 {
             assert_approx_eq!(cell.angles()[i], 90.0);
         }
@@ -379,9 +382,9 @@ mod tests {
 
     #[test]
     fn test_unit_cell_equality() {
-        let cell = UnitCell::from_lengths([10.0, 10.0, 10.0]);
-        assert_eq!(cell, UnitCell::from_lengths([10.0, 10.0, 10.0]));
-        assert_ne!(cell, UnitCell::from_lengths([11.0, 10.0, 10.0]));
+        let cell = UnitCell::from_lengths([10.0, 10.0, 10.0]).unwrap();
+        assert_eq!(cell, UnitCell::from_lengths([10.0, 10.0, 10.0]).unwrap());
+        assert_ne!(cell, UnitCell::from_lengths([11.0, 10.0, 10.0]).unwrap());
 
         assert_ne!(cell, UnitCell::new());
         assert_ne!(
@@ -397,7 +400,7 @@ mod tests {
             ([1.0, f64::INFINITY, 1.0], "inf"),
             ([1.0, 1.0, f64::NEG_INFINITY], "-inf"),
         ] {
-            let error = UnitCell::from_lengths_angles(lengths, [90.0, 90.0, 90.0]).unwrap_err();
+            let error = UnitCell::from_lengths(lengths).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 format!("generic error: non-finite length found: {value}")
