@@ -332,6 +332,23 @@ mod tests {
     }
 
     #[test]
+    fn test_format_errors() {
+        let error = Trajectory::open("file.unknown").unwrap_err();
+        assert!(matches!(error, Error::UnknownExtension(_)));
+        assert_eq!(
+            error.to_string(),
+            "can not guess the format of `file.unknown` from its extension"
+        );
+
+        let error = Trajectory::append("file.xyz").unwrap_err();
+        assert!(matches!(error, Error::UnsupportedOperation { .. }));
+        assert_eq!(
+            error.to_string(),
+            "the XYZ format does not support appending"
+        );
+    }
+
+    #[test]
     fn test_read_frame() {
         let path = PathBuf::from(TEST_XYZ_PATH);
         let mut reader = Trajectory::open(&path).unwrap();

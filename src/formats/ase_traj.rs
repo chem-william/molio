@@ -322,7 +322,10 @@ fn wrong_shape(name: &str, shape: &[usize], size: usize) -> Error {
 }
 
 fn write_not_supported() -> Error {
-    Error::UnsupportedFileFormat("ASETraj (writing not supported)".to_string())
+    Error::UnsupportedOperation {
+        format: "ASETraj".to_string(),
+        operation: "writing".to_string(),
+    }
 }
 
 /// Returns `None` if no [`Property`] can hold this value.

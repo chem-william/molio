@@ -7,8 +7,9 @@
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("unsupported file format: `{0}`")]
-    UnsupportedFileFormat(String),
+    /// The format does not support an operation, such as writing or appending.
+    #[error("the {format} format does not support {operation}")]
+    UnsupportedOperation { format: String, operation: String },
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("generic error: {0}")]
@@ -19,8 +20,10 @@ pub enum Error {
         expected: usize,
         got: usize,
     },
-    #[error("unknown format: {0}")]
-    UnknownFormat(String),
+    /// The format of a file could not be guessed from its extension. Holds
+    /// the path of the file.
+    #[error("can not guess the format of `{0}` from its extension")]
+    UnknownExtension(String),
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
     #[error("failed to parse float: {0}")]

@@ -135,9 +135,10 @@ impl TNGFormat {
     }
 
     pub fn create(_path: &Path) -> Result<Self> {
-        Err(Error::UnsupportedFileFormat(
-            "TNG (writing not supported)".to_string(),
-        ))
+        Err(Error::UnsupportedOperation {
+            format: "TNG".to_string(),
+            operation: "writing".to_string(),
+        })
     }
 
     pub fn read(&mut self) -> Result<Frame> {
