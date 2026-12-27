@@ -5,7 +5,8 @@
 // See LICENSE at the project root for full text.
 
 use crate::property::{Properties, Property};
-use std::collections::{BTreeSet, btree_set::Iter};
+use std::collections::{BTreeSet, btree_set};
+use std::iter::Copied;
 
 #[cfg(feature = "pdb")]
 #[derive(Default, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -100,8 +101,8 @@ impl Residue {
 
     /// Returns an iterator over the indexes of the atoms in this residue, in
     /// increasing order.
-    pub fn iter(&self) -> Iter<'_, usize> {
-        self.atoms.iter()
+    pub fn iter(&self) -> ResidueIter<'_> {
+        ResidueIter(self.atoms.iter().copied())
     }
 
     /// Check if the residue contains a given atom with index `i`
@@ -117,13 +118,38 @@ impl Residue {
 }
 
 impl<'a> IntoIterator for &'a Residue {
-    type Item = &'a usize;
-    type IntoIter = Iter<'a, usize>;
+    type Item = usize;
+    type IntoIter = ResidueIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
+
+/// Iterator over the indexes of the atoms in a [`Residue`], in increasing
+/// order. It is returned by [`Residue::iter`].
+#[derive(Clone, Debug)]
+pub struct ResidueIter<'a>(Copied<btree_set::Iter<'a, usize>>);
+
+impl Iterator for ResidueIter<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl DoubleEndedIterator for ResidueIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()
+    }
+}
+
+impl ExactSizeIterator for ResidueIter<'_> {}
 
 #[cfg(test)]
 mod tests {
@@ -136,7 +162,9 @@ mod tests {
         residue.add_atom(1);
         residue.add_atom(2);
 
-        assert_eq!(residue.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(residue.iter().collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(residue.iter().rev().collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!(residue.iter().len(), 3);
         assert!(residue.iter().eq(&residue));
     }
 }

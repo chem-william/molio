@@ -698,7 +698,7 @@ impl PDBFormat {
             };
 
             let mut atom_name_to_index = HashMap::<String, usize>::new();
-            for &atom in residue {
+            for atom in residue {
                 atom_name_to_index.insert(frame[atom].name.clone(), atom);
             }
 
@@ -2415,7 +2415,6 @@ END
         let atom = |residue: usize, name: &str| {
             topology.residues()[residue]
                 .iter()
-                .copied()
                 .find(|&index| frame[index].name == name)
                 .unwrap()
         };

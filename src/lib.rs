@@ -32,7 +32,7 @@ pub use crate::format::FormatKind;
 pub use crate::frame::Frame;
 pub use crate::improper::Improper;
 pub use crate::property::{Properties, PropertiesIter, PropertiesIterMut, Property, PropertyKind};
-pub use crate::residue::{Residue, ResidueMut};
+pub use crate::residue::{Residue, ResidueIter, ResidueMut};
 pub use crate::topology::Topology;
 pub use crate::trajectory::{Trajectory, TrajectoryReader, TrajectoryWriter};
 pub use crate::unit_cell::{CellShape, UnitCell};

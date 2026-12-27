@@ -168,7 +168,7 @@ impl Topology {
     /// Returns an error if any atom in the given [`Residue`] is out of bounds, or is already
     /// part of another residue.
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
-        for &atom_id in &residue {
+        for atom_id in &residue {
             if atom_id >= self.len() {
                 return Err(Error::Generic(format!(
                     "cannot add this residue: atom {atom_id} is out of bounds for a topology containing {} atoms",
@@ -186,7 +186,7 @@ impl Topology {
         self.residues.push(residue);
 
         // Update the mapping
-        for &atom_id in &self.residues[res_index] {
+        for atom_id in &self.residues[res_index] {
             self.residue_mapping.insert(atom_id, res_index);
         }
 
@@ -287,8 +287,8 @@ impl Topology {
             return true;
         }
 
-        for &bond_i in first {
-            for &bond_j in second {
+        for bond_i in first {
+            for bond_j in second {
                 let check_bond = Bond::new(bond_i, bond_j);
                 if self.connect.bonds.contains_key(&check_bond) {
                     return true;
@@ -461,7 +461,7 @@ mod tests {
         topology.resize(2).unwrap();
         assert_eq!(topology.len(), 2);
         topology.resize(4).unwrap();
-        assert_eq!(topology.residues()[0].iter().collect::<Vec<_>>(), [&1]);
+        assert_eq!(topology.residues()[0].iter().collect::<Vec<_>>(), [1]);
     }
 
     #[test]
