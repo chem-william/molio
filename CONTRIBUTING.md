@@ -38,7 +38,7 @@ cargo build
 - Build and run release version:
 
   ```shell
-  cargo build --release && cargo run --release
+  cargo build --release && cargo run --release --example read_trajectory
   ```
 
 - Run Clippy:
