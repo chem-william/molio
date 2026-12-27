@@ -788,18 +788,18 @@ mod tests {
     fn read_specific_step() {
         let path = Path::new("./src/tests-data/smi/test.smi");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let frame = trajectory.read_at(1).unwrap().unwrap();
+        let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
         // TODO: requires correct parsing of dative bonds (<- and ->)
-        // let frame = trajectory.read_at(7).unwrap().unwrap();
+        // let frame = trajectory.read_at(7).unwrap();
         // assert_eq!(frame.len(), 9);
         // let topology = frame.topology();
         // assert_eq!(topology.bonds().len(), 6);
 
-        let frame = trajectory.read_at(5).unwrap().unwrap();
+        let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 6);
     }
 
@@ -807,18 +807,18 @@ mod tests {
     fn read_specific_step_with_whitespace() {
         let path = Path::new("./src/tests-data/smi/spaces.smi");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let frame = trajectory.read_at(1).unwrap().unwrap();
+        let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
         // TODO: requires correct parsing of dative bonds (<- and ->)
-        // let frame = trajectory.read_at(7).unwrap().unwrap();
+        // let frame = trajectory.read_at(7).unwrap();
         // assert_eq!(frame.len(), 9);
         // let topology = frame.topology();
         // assert_eq!(topology.bonds().len(), 6);
 
-        let frame = trajectory.read_at(5).unwrap().unwrap();
+        let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
@@ -940,7 +940,7 @@ mod tests {
         assert!((bonds[6][0] == 4 && bonds[6][1] == 5));
 
         // [CH2+]C[CH+2]
-        let frame = trajectory.read_at(6).unwrap().unwrap();
+        let frame = trajectory.read_at(6).unwrap();
         assert_eq!(
             *frame[0].properties.get("hydrogen_count").unwrap(),
             Property::Integer(2)
@@ -953,13 +953,13 @@ mod tests {
         assert_eq!(frame[2].charge, 2.0);
 
         // C1CC=1
-        let frame = trajectory.read_at(8).unwrap().unwrap();
+        let frame = trajectory.read_at(8).unwrap();
         let bond_orders: Vec<_> = frame.topology().bonds().map(|(_, order)| order).collect();
         assert_eq!(bond_orders[0], BondOrder::Single);
         assert_eq!(bond_orders[1], BondOrder::Double);
 
         // C=1CC1
-        let frame = trajectory.read_at(9).unwrap().unwrap();
+        let frame = trajectory.read_at(9).unwrap();
         let bond_orders: Vec<_> = frame.topology().bonds().map(|(_, order)| order).collect();
         assert_eq!(bond_orders[0], BondOrder::Single);
         assert_eq!(bond_orders[1], BondOrder::Double);

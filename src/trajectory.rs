@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
@@ -171,26 +171,41 @@ impl TrajectoryReader {
     /// Reads a specific frame by index. The next call to [`Self::read`]
     /// returns the frame after it.
     ///
-    /// Returns `Ok(None)` when the index is out of bounds.
-    ///
     /// # Errors
     ///
-    /// Returns an error if the frame cannot be read.
-    pub fn read_at(&mut self, index: usize) -> Result<Option<Frame>> {
+    /// Returns [`Error::FrameOutOfBounds`] if `index` is not smaller than
+    /// [`Self::len`], or another error if the frame cannot be read.
+    ///
+    #[cfg_attr(feature = "xyz", doc = "```")]
+    #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
+    /// use molio::{Error, Trajectory};
+    ///
+    /// let mut reader = Trajectory::open("./src/tests-data/xyz/extended.xyz")?;
+    /// assert_eq!(reader.len(), 3);
+    /// assert_eq!(reader.read_at(2)?.len(), 8);
+    ///
+    /// let error = reader.read_at(3).unwrap_err();
+    /// assert!(matches!(error, Error::FrameOutOfBounds { index: 3, len: 3 }));
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
         if index >= self.size {
-            return Ok(None);
+            return Err(Error::FrameOutOfBounds {
+                index,
+                len: self.size,
+            });
         }
 
         let mut frame = self.strategy.read_at(index)?;
         frame.set_frame_index(index);
         self.index = index + 1;
-        Ok(Some(frame))
+        Ok(frame)
     }
 
     /// Returns an iterator over all frames in the trajectory.
     pub fn frames(&mut self) -> impl Iterator<Item = Result<Frame>> + '_ {
         let indices = 0..self.size;
-        indices.filter_map(move |index| self.read_at(index).transpose())
+        indices.map(move |index| self.read_at(index))
     }
 
     /// Returns the number of frames in [`Self`].
@@ -260,7 +275,6 @@ impl Drop for TrajectoryWriter {
 #[cfg(all(test, feature = "xyz"))]
 mod tests {
     use super::*;
-    use crate::error::Error;
     use std::path::PathBuf;
 
     const TEST_XYZ_PATH: &str = "./src/tests-data/xyz/extended.xyz";
@@ -317,9 +331,14 @@ mod tests {
         ] {
             let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
             let len = reader.len();
-            assert!(reader.read_at(len).unwrap().is_none(), "{path}");
-            assert!(reader.read_at(1000).unwrap().is_none(), "{path}");
-            assert!(reader.read_at(len - 1).unwrap().is_some(), "{path}");
+            for index in [len, 1000] {
+                let error = reader.read_at(index).unwrap_err();
+                assert!(
+                    matches!(error, Error::FrameOutOfBounds { index: i, len: l } if i == index && l == len),
+                    "{path}: {error}"
+                );
+            }
+            assert!(reader.read_at(len - 1).is_ok(), "{path}");
         }
     }
 
@@ -329,16 +348,19 @@ mod tests {
         let mut reader = Trajectory::open(&path).unwrap();
 
         // Read first frame
-        let frame0 = reader.read_at(0).unwrap().unwrap();
+        let frame0 = reader.read_at(0).unwrap();
         assert_eq!(frame0.len(), 192);
 
         // Read second frame
-        let frame1 = reader.read_at(1).unwrap().unwrap();
+        let frame1 = reader.read_at(1).unwrap();
         assert_eq!(frame1.len(), 62);
 
         // Try to read frame at invalid index
-        let invalid_frame = reader.read_at(4).unwrap();
-        assert!(invalid_frame.is_none());
+        let error = reader.read_at(4).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "frame index 4 is out of bounds for a trajectory with 3 frames"
+        );
     }
 
     #[test]
@@ -360,7 +382,7 @@ mod tests {
     fn test_read_continues_after_read_at() {
         let path = PathBuf::from(TEST_XYZ_PATH);
         let mut reader = Trajectory::open(&path).unwrap();
-        reader.read_at(0).unwrap().unwrap();
+        reader.read_at(0).unwrap();
 
         let frame = reader.read().unwrap().unwrap();
         assert_eq!(frame.len(), 62);

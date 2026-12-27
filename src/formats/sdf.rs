@@ -436,7 +436,7 @@ mod tests {
     fn read_specific_step() {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let mut frame = trajectory.read_at(3).unwrap().unwrap();
+        let mut frame = trajectory.read_at(3).unwrap();
 
         let mut positions = frame.positions();
         assert_approx_eq!(positions[0][0], -0.8276, 1e-3);
@@ -451,7 +451,7 @@ mod tests {
         assert_eq!(topology.len(), 68);
         assert_eq!(topology[0], Atom::new("O"));
 
-        frame = trajectory.read_at(0).unwrap().unwrap();
+        frame = trajectory.read_at(0).unwrap();
         positions = frame.positions();
         assert_approx_eq!(positions[0][0], 4.9955);
         assert_approx_eq!(positions[0][1], -2.6277);
@@ -746,7 +746,7 @@ $$$$
         // we have to check the properties separately as Properties is a HashMap thus
         // unordered
         let mut read_trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
-        let last_frame = read_trajectory.read_at(5).unwrap().unwrap();
+        let last_frame = read_trajectory.read_at(5).unwrap();
         // properties are indiscriminately encoded as strings
         assert_eq!(
             last_frame

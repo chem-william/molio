@@ -569,7 +569,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 3);
 
-        let frame = trajectory.read_at(0).unwrap().unwrap();
+        let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.len(), 192);
 
         // Reading the unit cell

@@ -469,7 +469,7 @@ mod tests {
         assert_approx_eq!(velocities[4653][1], -4.62240, 1e-4);
         assert_approx_eq!(velocities[4653][2], -7.01133, 1e-4);
 
-        let frame = trajectory.read_at(5).unwrap().unwrap();
+        let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 38376);
         assert_eq!(frame.frame_index(), 5);
         assert_eq!(
@@ -601,7 +601,7 @@ mod tests {
             1e-4
         );
 
-        let frame = trajectory.read_at(0).unwrap().unwrap();
+        let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.len(), 19385);
         let positions = frame.positions();
 

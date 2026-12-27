@@ -1917,7 +1917,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 26);
 
-        let frame = trajectory.read_at(12).unwrap().unwrap();
+        let frame = trajectory.read_at(12).unwrap();
         assert_eq!(frame.len(), 1938);
         assert_eq!(frame.properties.get("name"), None);
 
@@ -2094,7 +2094,7 @@ mod tests {
 
             let mut trajectory = Trajectory::open(&path).unwrap();
             let size = trajectory.len();
-            let expected = trajectory.read_at(1).unwrap().unwrap();
+            let expected = trajectory.read_at(1).unwrap();
 
             let mut trajectory = Trajectory::append(&path).unwrap();
             assert!(trajectory.write(&Frame::new()).is_err()); // wrong number of atoms
@@ -2106,11 +2106,7 @@ mod tests {
             assert_eq!(appended[4..8], (size as u32 + 1).to_be_bytes());
             assert!(appended[8..original.len()] == original[8..]);
 
-            let frame = Trajectory::open(&path)
-                .unwrap()
-                .read_at(size)
-                .unwrap()
-                .unwrap();
+            let frame = Trajectory::open(&path).unwrap().read_at(size).unwrap();
             let time = |frame: &Frame| frame.properties.get("time").unwrap().as_double().unwrap();
             let velocities = |frame: &Frame| {
                 frame

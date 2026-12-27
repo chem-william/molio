@@ -32,6 +32,9 @@ pub enum Error {
     ParseInt(#[from] std::num::ParseIntError),
     #[error("missing token")]
     MissingToken,
+    /// A frame index is past the end of a trajectory with `len` frames.
+    #[error("frame index {index} is out of bounds for a trajectory with {len} frames")]
+    FrameOutOfBounds { index: usize, len: usize },
     #[error("{expected_record_type} record '{actual_record_type}': {reason}")]
     InvalidRecord {
         expected_record_type: String,

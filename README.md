@@ -40,8 +40,8 @@ fn main() -> molio::Result<()> {
     let path = Path::new("./src/tests-data/xyz/extended.xyz");
     let mut trajectory = Trajectory::open(path)?;
 
-    // Read a specific frame (`None` if the index is out of bounds)
-    let frame = trajectory.read_at(0)?.expect("the file has a first frame");
+    // Read a specific frame (an error if the index is out of bounds)
+    let frame = trajectory.read_at(0)?;
 
     // Access frame properties
     let energy = frame.properties["ENERGY"].expect_double();
