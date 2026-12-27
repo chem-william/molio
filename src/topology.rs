@@ -5,7 +5,7 @@
 // See LICENSE at the project root for full text.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, btree_map},
     ops::{Index, IndexMut},
 };
 
@@ -117,10 +117,31 @@ impl Topology {
         self.atoms.reserve(size);
     }
 
-    /// Returns a vector of all bonds present in the topology.
-    #[must_use]
-    pub fn bonds(&self) -> Vec<Bond> {
-        self.connect.bonds.keys().copied().collect()
+    /// Returns an iterator over the bonds in the topology and their orders,
+    /// sorted by bond.
+    ///
+    /// ```
+    /// use molio::{Atom, Bond, BondOrder, Frame};
+    ///
+    /// let mut frame = Frame::new();
+    /// for symbol in ["O", "C", "O"] {
+    ///     frame.add_atom(Atom::new(symbol), [0.0; 3]);
+    /// }
+    /// frame.add_bond(1, 2, BondOrder::Double)?;
+    /// frame.add_bond(1, 0, BondOrder::Double)?;
+    ///
+    /// let bonds: Vec<_> = frame.topology().bonds().collect();
+    /// assert_eq!(
+    ///     bonds,
+    ///     [
+    ///         (Bond::new(0, 1), BondOrder::Double),
+    ///         (Bond::new(1, 2), BondOrder::Double),
+    ///     ]
+    /// );
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    pub fn bonds(&self) -> Bonds<'_> {
+        Bonds(self.connect.bonds.iter())
     }
 
     /// Returns all angles formed by the bonds in the topology, sorted.
@@ -168,7 +189,7 @@ impl Topology {
     /// Returns an error if any atom in the given [`Residue`] is out of bounds, or is already
     /// part of another residue.
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
-        for &atom_id in &residue {
+        for atom_id in &residue {
             if atom_id >= self.len() {
                 return Err(Error::Generic(format!(
                     "cannot add this residue: atom {atom_id} is out of bounds for a topology containing {} atoms",
@@ -186,7 +207,7 @@ impl Topology {
         self.residues.push(residue);
 
         // Update the mapping
-        for &atom_id in &self.residues[res_index] {
+        for atom_id in &self.residues[res_index] {
             self.residue_mapping.insert(atom_id, res_index);
         }
 
@@ -287,8 +308,8 @@ impl Topology {
             return true;
         }
 
-        for &bond_i in first {
-            for &bond_j in second {
+        for bond_i in first {
+            for bond_j in second {
                 let check_bond = Bond::new(bond_i, bond_j);
                 if self.connect.bonds.contains_key(&check_bond) {
                     return true;
@@ -297,12 +318,32 @@ impl Topology {
         }
         false
     }
+}
 
-    #[must_use]
-    pub fn bond_orders(&self) -> Vec<BondOrder> {
-        self.connect.bonds.values().copied().collect()
+/// Iterator over the bonds of a [`Topology`] and their orders, sorted by bond.
+/// It is returned by [`Topology::bonds`].
+#[derive(Clone, Debug)]
+pub struct Bonds<'a>(btree_map::Iter<'a, Bond, BondOrder>);
+
+impl Iterator for Bonds<'_> {
+    type Item = (Bond, BondOrder);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|(&bond, &order)| (bond, order))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
     }
 }
+
+impl DoubleEndedIterator for Bonds<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back().map(|(&bond, &order)| (bond, order))
+    }
+}
+
+impl ExactSizeIterator for Bonds<'_> {}
 
 #[cfg(test)]
 mod tests {
@@ -407,7 +448,7 @@ mod tests {
         topology.add_atom(Atom::new("O"));
 
         // Create a residue
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         residue.add_atom(1);
 
@@ -416,7 +457,7 @@ mod tests {
         assert_eq!(topology.residues().len(), 1);
 
         // Create another residue with an atom already assigned to the first residue
-        let mut residue2 = Residue::new("GLY", 2);
+        let mut residue2 = Residue::with_id("GLY", 2);
         residue2.add_atom(1); // Already in first residue
         residue2.add_atom(2);
 
@@ -431,7 +472,7 @@ mod tests {
         let mut topology = Topology::default();
         topology.add_atom(Atom::new("C"));
 
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         residue.add_atom(1);
 
@@ -449,7 +490,7 @@ mod tests {
     fn check_resize_with_residues() {
         let mut topology = Topology::default();
         topology.resize(3).unwrap();
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(1);
         topology.add_residue(residue).unwrap();
 
@@ -461,7 +502,7 @@ mod tests {
         topology.resize(2).unwrap();
         assert_eq!(topology.len(), 2);
         topology.resize(4).unwrap();
-        assert_eq!(topology.residues()[0].iter().collect::<Vec<_>>(), [&1]);
+        assert_eq!(topology.residues()[0].iter().collect::<Vec<_>>(), [1]);
     }
 
     #[test]
@@ -469,7 +510,7 @@ mod tests {
         let mut topology = Topology::default();
         topology.resize(6).unwrap();
         for (name, first) in [("ALA", 0), ("GLY", 2), ("HOH", 4)] {
-            let mut residue = Residue::from_name(name);
+            let mut residue = Residue::new(name);
             residue.add_atom(first);
             residue.add_atom(first + 1);
             topology.add_residue(residue).unwrap();
@@ -517,7 +558,7 @@ mod tests {
         topology.add_atom(Atom::new("H"));
 
         // Create and add a residue
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         assert!(topology.add_residue(residue).is_ok());
 
@@ -534,7 +575,7 @@ mod tests {
     fn residue_mut() {
         let mut topology = Topology::default();
         topology.add_atom(Atom::new("C"));
-        let mut residue = Residue::new("ALA", 1);
+        let mut residue = Residue::with_id("ALA", 1);
         residue.add_atom(0);
         topology.add_residue(residue).unwrap();
 
@@ -562,12 +603,12 @@ mod tests {
         topology.add_atom(Atom::new("N"));
 
         // Create and add two residues
-        let mut residue1 = Residue::new("ALA", 1);
+        let mut residue1 = Residue::with_id("ALA", 1);
         residue1.add_atom(0);
         residue1.add_atom(1);
         assert!(topology.add_residue(residue1.clone()).is_ok());
 
-        let mut residue2 = Residue::new("GLY", 2);
+        let mut residue2 = Residue::with_id("GLY", 2);
         residue2.add_atom(2);
         residue2.add_atom(3);
         assert!(topology.add_residue(residue2.clone()).is_ok());

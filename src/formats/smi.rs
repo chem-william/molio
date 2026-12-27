@@ -45,6 +45,25 @@ enum WriteStep {
     EndBranch,
 }
 
+/// The SMILES symbol of a bond. Bond orders that SMILES can not represent are
+/// written like single bonds, without a symbol.
+fn bond_symbol(order: BondOrder) -> &'static str {
+    match order {
+        BondOrder::Unknown => "~",
+        BondOrder::Double => "=",
+        BondOrder::Triple => "#",
+        BondOrder::Quadruple => "$",
+        BondOrder::Down => "\\",
+        BondOrder::Up => "/",
+        BondOrder::Single
+        | BondOrder::DativeR
+        | BondOrder::DativeL
+        | BondOrder::Amide
+        | BondOrder::Quintuple => "",
+        BondOrder::Aromatic => ":",
+    }
+}
+
 impl From<BondKind> for BondOrder {
     fn from(value: BondKind) -> Self {
         match value {
@@ -406,8 +425,7 @@ impl Codec for SMIFormat {
         self.previous_atom = 0;
         self.first_atom = true;
         self.current_bond_order = BondOrder::Single;
-        self.residues
-            .push(Residue::from_name(format!("group {groupid}")));
+        self.residues.push(Residue::new(format!("group {groupid}")));
 
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -457,8 +475,7 @@ impl Codec for SMIFormat {
                 if curr_range_start - prev_range_end > 1 {
                     let check_hole = &smiles[prev_range_end + 1..curr_range_start];
                     if check_hole == "." {
-                        self.residues
-                            .push(Residue::from_name(format!("group {groupid}")));
+                        self.residues.push(Residue::new(format!("group {groupid}")));
                     }
                 }
             }
@@ -554,7 +571,7 @@ impl Codec for SMIFormat {
 
         let mut adj_list: Vec<Vec<usize>> = Vec::with_capacity(frame.len());
         adj_list.extend((0..frame.len()).map(|_| Vec::new()));
-        for bond in frame.topology().bonds() {
+        for (bond, _) in frame.topology().bonds() {
             adj_list[bond[0]].push(bond[1]);
             adj_list[bond[1]].push(bond[0]);
         }
@@ -607,8 +624,8 @@ impl Codec for SMIFormat {
 
                 // Print the bond symbol unless this is the very first atom in this chain
                 if current_atom != previous_atom {
-                    let bo = frame.topology().bond_order(previous_atom, current_atom)?;
-                    write!(writer, "{bo}")?;
+                    let order = frame.topology().bond_order(previous_atom, current_atom)?;
+                    write!(writer, "{}", bond_symbol(order))?;
                 }
                 SMIFormat::write_atom_smiles(writer, &frame[current_atom])?;
 
@@ -644,11 +661,8 @@ impl Codec for SMIFormat {
                         // Remove the first element
                         let ring_num = rings.remove(0);
 
-                        write!(
-                            writer,
-                            "{}",
-                            frame.topology().bond_order(current_atom, neighbor)?
-                        )?;
+                        let order = frame.topology().bond_order(current_atom, neighbor)?;
+                        write!(writer, "{}", bond_symbol(order))?;
 
                         // Print the ring index (with "%" if ≥10)
                         if ring_num >= 10 {
@@ -759,7 +773,7 @@ mod tests {
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4);
         let topology = frame.topology();
-        let bonds = topology.bonds();
+        let bonds: Vec<_> = topology.bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 3);
         assert!(bonds[0][0] == 0 && bonds[0][1] == 1);
         assert!(bonds[1][0] == 0 && bonds[1][1] == 2);
@@ -774,18 +788,18 @@ mod tests {
     fn read_specific_step() {
         let path = Path::new("./src/tests-data/smi/test.smi");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let frame = trajectory.read_at(1).unwrap().unwrap();
+        let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
         // TODO: requires correct parsing of dative bonds (<- and ->)
-        // let frame = trajectory.read_at(7).unwrap().unwrap();
+        // let frame = trajectory.read_at(7).unwrap();
         // assert_eq!(frame.len(), 9);
         // let topology = frame.topology();
         // assert_eq!(topology.bonds().len(), 6);
 
-        let frame = trajectory.read_at(5).unwrap().unwrap();
+        let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 6);
     }
 
@@ -793,18 +807,18 @@ mod tests {
     fn read_specific_step_with_whitespace() {
         let path = Path::new("./src/tests-data/smi/spaces.smi");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let frame = trajectory.read_at(1).unwrap().unwrap();
+        let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
 
         // TODO: requires correct parsing of dative bonds (<- and ->)
-        // let frame = trajectory.read_at(7).unwrap().unwrap();
+        // let frame = trajectory.read_at(7).unwrap();
         // assert_eq!(frame.len(), 9);
         // let topology = frame.topology();
         // assert_eq!(topology.bonds().len(), 6);
 
-        let frame = trajectory.read_at(5).unwrap().unwrap();
+        let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
         assert_eq!(topology.bonds().len(), 6);
@@ -866,7 +880,7 @@ mod tests {
         // C1(CC1CC1CC1)
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 7);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 8);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
         assert!((bonds[1][0] == 0 && bonds[1][1] == 2));
@@ -880,7 +894,7 @@ mod tests {
         // C1.C1CC1CC1
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 6);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 6);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
         assert!((bonds[1][0] == 1 && bonds[1][1] == 2));
@@ -895,7 +909,7 @@ mod tests {
         // C1CC11CC1
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 5);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 6);
 
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
@@ -915,7 +929,7 @@ mod tests {
         // C1CC2C1CC2
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 6);
-        let bonds = frame.topology().bonds();
+        let bonds: Vec<_> = frame.topology().bonds().map(|(bond, _)| bond).collect();
         assert_eq!(bonds.len(), 7);
         assert!((bonds[0][0] == 0 && bonds[0][1] == 1));
         assert!((bonds[1][0] == 0 && bonds[1][1] == 3));
@@ -926,7 +940,7 @@ mod tests {
         assert!((bonds[6][0] == 4 && bonds[6][1] == 5));
 
         // [CH2+]C[CH+2]
-        let frame = trajectory.read_at(6).unwrap().unwrap();
+        let frame = trajectory.read_at(6).unwrap();
         assert_eq!(
             *frame[0].properties.get("hydrogen_count").unwrap(),
             Property::Integer(2)
@@ -939,14 +953,14 @@ mod tests {
         assert_eq!(frame[2].charge, 2.0);
 
         // C1CC=1
-        let frame = trajectory.read_at(8).unwrap().unwrap();
-        let bond_orders = frame.topology().bond_orders();
+        let frame = trajectory.read_at(8).unwrap();
+        let bond_orders: Vec<_> = frame.topology().bonds().map(|(_, order)| order).collect();
         assert_eq!(bond_orders[0], BondOrder::Single);
         assert_eq!(bond_orders[1], BondOrder::Double);
 
         // C=1CC1
-        let frame = trajectory.read_at(9).unwrap().unwrap();
-        let bond_orders = frame.topology().bond_orders();
+        let frame = trajectory.read_at(9).unwrap();
+        let bond_orders: Vec<_> = frame.topology().bonds().map(|(_, order)| order).collect();
         assert_eq!(bond_orders[0], BondOrder::Single);
         assert_eq!(bond_orders[1], BondOrder::Double);
     }

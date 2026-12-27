@@ -323,7 +323,7 @@ fn wrong_shape(name: &str, shape: &[usize], size: usize) -> Error {
 
 fn write_not_supported() -> Error {
     Error::UnsupportedOperation {
-        format: "ASETraj".to_string(),
+        format: "ASE trajectory".to_string(),
         operation: "writing".to_string(),
     }
 }
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(trajectory.len(), 3);
 
         // out of order, since only the first frame uses the shared header
-        let frame = trajectory.read_at(1).unwrap().unwrap();
+        let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 2);
         assert_eq!(frame[0].symbol, "Au");
         assert_approx_eq!(frame[0].mass, 196.966_569);
@@ -610,7 +610,7 @@ mod tests {
         assert!(frame.is_empty());
         assert!(trajectory.read().unwrap().is_none());
 
-        let frame = trajectory.read_at(0).unwrap().unwrap();
+        let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.positions(), [[1.0, 2.0, 3.0]]);
         assert_eq!(frame[0].symbol, "H");
         assert_approx_eq!(frame[0].mass, 1.008);
@@ -638,7 +638,7 @@ mod tests {
         // Backwards as well, since a frame must not depend on the one that was read before it.
         for i in (0..7).chain((0..7).rev()) {
             let (symbol, masses, pbc) = expected[i];
-            let frame = trajectory.read_at(i).unwrap().unwrap();
+            let frame = trajectory.read_at(i).unwrap();
             assert_eq!(frame.len(), 2, "frame {i}");
             assert_eq!(frame[0].symbol, symbol, "frame {i}");
             assert_eq!(frame[1].symbol, "O", "frame {i}");
@@ -745,7 +745,7 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), content).unwrap();
 
-        let mut trajectory = Trajectory::open_with_format(file.path(), FormatKind::ASETraj)?;
+        let mut trajectory = Trajectory::open_with_format(file.path(), FormatKind::AseTraj)?;
         trajectory.read().map(|frame| frame.expect("has one frame"))
     }
 

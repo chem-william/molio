@@ -364,7 +364,7 @@ impl PDBFormat {
             // Add atom to the first matching residue
             self.residues[val].1.add_atom(atom_id);
         } else {
-            let mut residue = Residue::new(resname, resid);
+            let mut residue = Residue::with_id(resname, resid);
             residue.add_atom(atom_id);
 
             if insertion_code != ' ' {
@@ -698,7 +698,7 @@ impl PDBFormat {
             };
 
             let mut atom_name_to_index = HashMap::<String, usize>::new();
-            for &atom in residue {
+            for atom in residue {
                 atom_name_to_index.insert(frame[atom].name.clone(), atom);
             }
 
@@ -1192,7 +1192,7 @@ impl Codec for PDBFormat {
         }
 
         let mut connect = vec![Vec::new(); frame.len()];
-        for bond in frame.topology().bonds() {
+        for (bond, _) in frame.topology().bonds() {
             if is_atom_record[bond[0]] && is_atom_record[bond[1]] {
                 // both must be standard residue atoms
                 continue;
@@ -1371,10 +1371,10 @@ mod tests {
 
         assert_eq!(topology.bonds().len(), 68);
 
-        assert!(topology.bonds().contains(&Bond::new(9, 38)));
-        assert!(topology.bonds().contains(&Bond::new(58, 62)));
-        assert!(topology.bonds().contains(&Bond::new(37, 24)));
-        assert!(topology.bonds().contains(&Bond::new(27, 31)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(9, 38)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(58, 62)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(37, 24)));
+        assert!(topology.bonds().any(|(bond, _)| bond == Bond::new(27, 31)));
 
         assert!(topology.angles().contains(&Angle::new(20, 21, 23)));
         assert!(topology.angles().contains(&Angle::new(9, 38, 44)));
@@ -2289,7 +2289,7 @@ END
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
-        frame.set_unit_cell(UnitCell::from_lengths([22.0, 22.0, 22.0]));
+        frame.set_unit_cell(UnitCell::from_lengths([22.0, 22.0, 22.0]).unwrap());
         let atom = Atom::new("A");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -2324,7 +2324,7 @@ END
         frame.add_bond(4, 6, BondOrder::Unknown).unwrap();
         frame.add_bond(5, 6, BondOrder::Unknown).unwrap();
 
-        let mut residue = Residue::new("foo", 3);
+        let mut residue = Residue::with_id("foo", 3);
         residue.add_atom(1);
         residue.add_atom(2);
         residue
@@ -2339,7 +2339,7 @@ END
         );
         frame.add_residue(residue).unwrap();
 
-        residue = Residue::from_name("barbar"); // Name will be truncated in output
+        residue = Residue::new("barbar"); // Name will be truncated in output
         residue.add_atom(3);
         residue
             .properties
@@ -2352,7 +2352,7 @@ END
             .insert("segname", Property::String("SEGMENT".into()));
         frame.add_residue(residue).unwrap();
 
-        residue = Residue::new("baz", -2);
+        residue = Residue::with_id("baz", -2);
         residue.add_atom(5);
         frame.add_residue(residue).unwrap();
 
@@ -2384,13 +2384,13 @@ END
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
-        frame.set_unit_cell(UnitCell::from_lengths([1_234_567_890.0; 3]));
+        frame.set_unit_cell(UnitCell::from_lengths([1_234_567_890.0; 3]).unwrap());
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in cell lengths is too big for representation in PDB format"
         );
 
-        frame.set_unit_cell(UnitCell::from_lengths([12.0; 3]));
+        frame.set_unit_cell(UnitCell::from_lengths([12.0; 3]).unwrap());
         frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),
@@ -2415,7 +2415,6 @@ END
         let atom = |residue: usize, name: &str| {
             topology.residues()[residue]
                 .iter()
-                .copied()
                 .find(|&index| frame[index].name == name)
                 .unwrap()
         };

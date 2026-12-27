@@ -569,7 +569,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 3);
 
-        let frame = trajectory.read_at(0).unwrap().unwrap();
+        let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.len(), 192);
 
         // Reading the unit cell
@@ -900,7 +900,7 @@ F 4.0 5.0 6.0
 
         trajectory.write(&frame).unwrap();
 
-        frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0]));
+        frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0]).unwrap());
         frame
             .properties
             .insert("is_open".to_string(), Property::Bool(false));

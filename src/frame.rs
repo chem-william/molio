@@ -56,7 +56,7 @@ impl Frame {
     }
 
     /// Set the frame index to `index`.
-    pub fn set_frame_index(&mut self, index: usize) {
+    pub(crate) fn set_frame_index(&mut self, index: usize) {
         self.index = index;
     }
 
@@ -162,7 +162,7 @@ impl Frame {
     ///
     /// let mut frame = Frame::new();
     /// frame.add_atom(Atom::new("C"), [0.0; 3]);
-    /// let mut residue = Residue::new("ALA", 1);
+    /// let mut residue = Residue::with_id("ALA", 1);
     /// residue.add_atom(0);
     /// frame.add_residue(residue)?;
     ///
@@ -206,7 +206,7 @@ impl Frame {
     /// let mut frame = Frame::new();
     /// frame.add_atom(Atom::new("C"), [0.0; 3]);
     /// frame.add_atom(Atom::new("O"), [1.0; 3]);
-    /// let mut water = Residue::new("HOH", 1);
+    /// let mut water = Residue::with_id("HOH", 1);
     /// water.add_atom(1);
     /// frame.add_residue(water)?;
     ///
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn test_frame_clone() {
-        let mut frame = Frame::from_unit_cell(UnitCell::from_lengths([10.0, 10.0, 10.0]));
+        let mut frame = Frame::from_unit_cell(UnitCell::from_lengths([10.0, 10.0, 10.0]).unwrap());
         frame.add_atom(Atom::new("H"), [1.0, 2.0, 3.0]);
         frame.properties.insert("name", "water");
 
@@ -418,7 +418,10 @@ mod tests {
         assert_eq!(angles(&frame), [Angle::new(0, 1, 2)]);
 
         frame.remove_bond(1, 0).unwrap();
-        assert_eq!(frame.topology().bonds(), [Bond::new(1, 2)]);
+        assert_eq!(
+            frame.topology().bonds().collect::<Vec<_>>(),
+            [(Bond::new(1, 2), BondOrder::Single)]
+        );
         assert!(angles(&frame).is_empty());
 
         assert!(frame.remove_bond(0, 3).is_err());

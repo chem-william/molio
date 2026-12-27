@@ -4,7 +4,6 @@
 //
 // See LICENSE at the project root for full text.
 
-use std::fmt;
 use std::ops::Index;
 
 /// Stores the type of bond
@@ -23,11 +22,11 @@ pub enum BondOrder {
     /// Triple bond
     Triple,
 
-    /// Quadruplet bond
+    /// Quadruple bond
     Quadruple,
 
-    /// Quintuplet bond
-    Quintuplet,
+    /// Quintuple bond
+    Quintuple,
 
     /// Single bond direction from first atom to second is 'down'. Used for cis-trans isomers
     Down,
@@ -46,26 +45,6 @@ pub enum BondOrder {
 
     /// Aromatic bond (for example the ring bonds in benzene)
     Aromatic,
-}
-
-impl fmt::Display for BondOrder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = match self {
-            BondOrder::Unknown => "~",
-            BondOrder::Double => "=",
-            BondOrder::Triple => "#",
-            BondOrder::Quadruple => "$",
-            BondOrder::Down => "\\",
-            BondOrder::Up => "/",
-            BondOrder::Single
-            | BondOrder::DativeR
-            | BondOrder::DativeL
-            | BondOrder::Amide
-            | BondOrder::Quintuplet => "",
-            BondOrder::Aromatic => ":",
-        };
-        write!(f, "{s}")
-    }
 }
 
 /// Ensure a canonical representation of a bond two atoms

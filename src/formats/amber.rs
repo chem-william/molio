@@ -1024,10 +1024,17 @@ impl AMBERTrajFormat {
     }
 
     pub fn read(&mut self) -> Result<Frame> {
-        let frame = self.read_at(self.index);
+        let frame = self.read_current();
         self.index += 1;
 
         frame
+    }
+
+    /// Reads the frame at `index`. The next call to [`Self::read`] returns
+    /// the frame after it.
+    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
+        self.index = index;
+        self.read()
     }
 
     fn topology(&mut self) -> Result<Option<&Topology>> {
@@ -1039,9 +1046,8 @@ impl AMBERTrajFormat {
         Ok(self.topology.as_ref())
     }
 
-    pub fn read_at(&mut self, index: usize) -> Result<Frame> {
-        self.index = index;
-
+    /// Reads the frame at `self.index`.
+    fn read_current(&mut self) -> Result<Frame> {
         let mut frame = Frame::new();
         if let Some(unitcell) = self.read_cell()? {
             frame.set_unit_cell(unitcell);
@@ -1536,7 +1542,7 @@ impl AMBERTrajFormat {
                     .get(i + 1)
                     .copied()
                     .unwrap_or(pointers.NATOM + 1);
-                let mut residue = Residue::from_name(label);
+                let mut residue = Residue::new(label);
                 residue.id = Some(i as i64 + 1);
                 for id in start..end {
                     residue.add_atom((id - 1) as usize);
@@ -1834,7 +1840,7 @@ mod tests {
         assert!(last.contains(4920));
         assert!(last.contains(4930));
 
-        let bonds = topology.bonds();
+        let bonds: Vec<_> = topology.bonds().map(|(bond, _)| bond).collect();
         // NBONH=2401 (bonds with H) + MBONA=2606 (bonds without H)
         assert_eq!(bonds.len(), 5007);
         // N-terminus: N(0) bonded to H1(1) and H2(2)
@@ -1917,7 +1923,7 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         assert_eq!(trajectory.len(), 26);
 
-        let frame = trajectory.read_at(12).unwrap().unwrap();
+        let frame = trajectory.read_at(12).unwrap();
         assert_eq!(frame.len(), 1938);
         assert_eq!(frame.properties.get("name"), None);
 
@@ -2094,7 +2100,7 @@ mod tests {
 
             let mut trajectory = Trajectory::open(&path).unwrap();
             let size = trajectory.len();
-            let expected = trajectory.read_at(1).unwrap().unwrap();
+            let expected = trajectory.read_at(1).unwrap();
 
             let mut trajectory = Trajectory::append(&path).unwrap();
             assert!(trajectory.write(&Frame::new()).is_err()); // wrong number of atoms
@@ -2106,11 +2112,7 @@ mod tests {
             assert_eq!(appended[4..8], (size as u32 + 1).to_be_bytes());
             assert!(appended[8..original.len()] == original[8..]);
 
-            let frame = Trajectory::open(&path)
-                .unwrap()
-                .read_at(size)
-                .unwrap()
-                .unwrap();
+            let frame = Trajectory::open(&path).unwrap().read_at(size).unwrap();
             let time = |frame: &Frame| frame.properties.get("time").unwrap().as_double().unwrap();
             let velocities = |frame: &Frame| {
                 frame

@@ -227,7 +227,7 @@ impl TNGFormat {
                         .residue_name_get(tng_residue, 32)
                         .map_err(|e| Error::Generic(e.to_string()))?;
 
-                    let mut residue = crate::residue::Residue::from_name(resname);
+                    let mut residue = crate::residue::Residue::new(resname);
 
                     // And finally get all the atoms in the residue
                     let n_atoms = self.tng.traj.residue_num_atoms_get(tng_residue) as usize;
@@ -469,7 +469,7 @@ mod tests {
         assert_approx_eq!(velocities[4653][1], -4.62240, 1e-4);
         assert_approx_eq!(velocities[4653][2], -7.01133, 1e-4);
 
-        let frame = trajectory.read_at(5).unwrap().unwrap();
+        let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 38376);
         assert_eq!(frame.frame_index(), 5);
         assert_eq!(
@@ -524,7 +524,7 @@ mod tests {
         assert!(residue.contains(1));
         assert!(residue.contains(2));
 
-        let bonds = topology.bonds();
+        let bonds: Vec<_> = topology.bonds().map(|(bond, _)| bond).collect();
         let expected = vec![
             [0, 1],
             [0, 2],
@@ -601,7 +601,7 @@ mod tests {
             1e-4
         );
 
-        let frame = trajectory.read_at(0).unwrap().unwrap();
+        let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.len(), 19385);
         let positions = frame.positions();
 

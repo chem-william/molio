@@ -260,12 +260,8 @@ impl Codec for SDFFormat {
             )?;
         }
 
-        for bond in topology.bonds() {
-            let bo = topology
-                .bond_order(bond[0], bond[1])
-                .unwrap_or_else(|_| panic!("a bond between {} and {}", bond[0], bond[1]));
-
-            let bond_order = match bo {
+        for (bond, order) in topology.bonds() {
+            let bond_order = match order {
                 BondOrder::Single => "  1".to_string(),
                 BondOrder::Double => "  2".to_string(),
                 BondOrder::Triple => "  3".to_string(),
@@ -440,7 +436,7 @@ mod tests {
     fn read_specific_step() {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
         let mut trajectory = Trajectory::open(path).unwrap();
-        let mut frame = trajectory.read_at(3).unwrap().unwrap();
+        let mut frame = trajectory.read_at(3).unwrap();
 
         let mut positions = frame.positions();
         assert_approx_eq!(positions[0][0], -0.8276, 1e-3);
@@ -455,7 +451,7 @@ mod tests {
         assert_eq!(topology.len(), 68);
         assert_eq!(topology[0], Atom::new("O"));
 
-        frame = trajectory.read_at(0).unwrap().unwrap();
+        frame = trajectory.read_at(0).unwrap();
         positions = frame.positions();
         assert_approx_eq!(positions[0][0], 4.9955);
         assert_approx_eq!(positions[0][1], -2.6277);
@@ -563,7 +559,7 @@ mod tests {
         let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
         let topology = frame.topology();
 
-        let orders = topology.bond_orders();
+        let orders: Vec<_> = topology.bonds().map(|(_, order)| order).collect();
         let count = |order| orders.iter().filter(|&&o| o == order).count();
         assert_eq!(count(BondOrder::Single), 16);
         assert_eq!(count(BondOrder::Double), 5);
@@ -750,7 +746,7 @@ $$$$
         // we have to check the properties separately as Properties is a HashMap thus
         // unordered
         let mut read_trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
-        let last_frame = read_trajectory.read_at(5).unwrap().unwrap();
+        let last_frame = read_trajectory.read_at(5).unwrap();
         // properties are indiscriminately encoded as strings
         assert_eq!(
             last_frame
