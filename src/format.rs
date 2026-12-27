@@ -13,7 +13,8 @@
         feature = "sdf",
         feature = "smi",
         feature = "amber",
-        feature = "tng"
+        feature = "tng",
+        feature = "ase"
     )),
     allow(dead_code, unused_variables, clippy::large_enum_variant)
 )]
@@ -21,6 +22,8 @@
 use crate::error::{Error, Result};
 #[cfg(feature = "amber")]
 use crate::formats::amber::{AMBERTrajFormat, Convention, FileMode};
+#[cfg(feature = "ase")]
+use crate::formats::ase_traj::ASETrajFormat;
 #[cfg(feature = "pdb")]
 use crate::formats::pdb::PDBFormat;
 #[cfg(feature = "sdf")]
@@ -68,6 +71,9 @@ pub enum FormatKind {
     /// Trajectory Next Generation binary format.
     #[cfg(feature = "tng")]
     TNG,
+    /// Atomic Simulation Environment (ASE) trajectory binary format.
+    #[cfg(feature = "ase")]
+    ASETraj,
     /// Automatically detect format from file extension.
     Guess,
 }
@@ -99,6 +105,8 @@ impl FormatKind {
             "nc" => Ok(Self::AMBER),
             #[cfg(feature = "tng")]
             "tng" => Ok(Self::TNG),
+            #[cfg(feature = "ase")]
+            "traj" => Ok(Self::ASETraj),
             _ => Err(Error::UnknownFormat(ext.to_string())),
         }
     }
@@ -233,6 +241,8 @@ macro_rules! format_dispatch {
             Self::Amber(inner) => inner.$method($($arg),*),
             #[cfg(feature = "tng")]
             Self::Tng(inner) => inner.$method($($arg),*),
+            #[cfg(feature = "ase")]
+            Self::AseTraj(inner) => inner.$method($($arg),*),
             // References to empty enums still need an arm.
             #[cfg(not(any(
                 feature = "xyz",
@@ -240,7 +250,8 @@ macro_rules! format_dispatch {
                 feature = "sdf",
                 feature = "smi",
                 feature = "amber",
-                feature = "tng"
+                feature = "tng",
+                feature = "ase"
             )))]
             _ => unreachable!("no formats are enabled"),
         }
@@ -262,6 +273,8 @@ pub(crate) enum FormatReader {
     Amber(AMBERTrajFormat),
     #[cfg(feature = "tng")]
     Tng(TNGFormat),
+    #[cfg(feature = "ase")]
+    AseTraj(ASETrajFormat),
 }
 
 impl FormatReader {
@@ -289,6 +302,8 @@ impl FormatReader {
             )?)),
             #[cfg(feature = "tng")]
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::open(path)?)),
+            #[cfg(feature = "ase")]
+            FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::open(path)?)),
             FormatKind::Guess => {
                 unreachable!("Guess should be resolved before reaching FormatReader")
             }
@@ -323,6 +338,8 @@ pub(crate) enum FormatWriter {
     Amber(AMBERTrajFormat),
     #[cfg(feature = "tng")]
     Tng(TNGFormat),
+    #[cfg(feature = "ase")]
+    AseTraj(ASETrajFormat),
 }
 
 fn unsupported(kind: FormatKind, operation: &str) -> Error {
@@ -344,6 +361,8 @@ impl FormatWriter {
             FormatKind::AMBERRestart => Err(unsupported(kind, "append")),
             #[cfg(feature = "tng")]
             FormatKind::TNG => Err(unsupported(kind, "append")),
+            #[cfg(feature = "ase")]
+            FormatKind::ASETraj => Err(unsupported(kind, "append")),
             #[cfg(feature = "amber")]
             FormatKind::AMBER => Ok(Self::Amber(AMBERTrajFormat::open(
                 path,
@@ -371,6 +390,8 @@ impl FormatWriter {
             FormatKind::AMBERRestart => Err(unsupported(kind, "create")),
             #[cfg(feature = "tng")]
             FormatKind::TNG => Ok(Self::Tng(TNGFormat::create(path)?)),
+            #[cfg(feature = "ase")]
+            FormatKind::ASETraj => Ok(Self::AseTraj(ASETrajFormat::create(path)?)),
             FormatKind::Guess => {
                 unreachable!("Guess should be resolved before reaching FormatWriter")
             }

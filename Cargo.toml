@@ -25,6 +25,7 @@ yowl = { version = "0.4.0", optional = true }
 netcdf3 = { version = "0.6.1", optional = true }
 mendeleev = { version = "0.8.4", optional = true, default-features = false, features = ["atomic_weight", "element_list", "symbol"] }
 tng-rs = { version = "0.4.0", optional = true }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"], optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8.2", features = ["html_reports"]}
@@ -43,6 +44,7 @@ sdf = []
 smi = ["dep:yowl"]
 amber = ["dep:netcdf3", "dep:mendeleev"]
 tng = ["dep:tng-rs"]
+ase = ["dep:serde_json"]
 
 [[bench]]
 name = "tng"

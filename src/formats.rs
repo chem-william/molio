@@ -1,5 +1,7 @@
 #[cfg(feature = "amber")]
 pub mod amber;
+#[cfg(feature = "ase")]
+pub(crate) mod ase_traj;
 #[cfg(feature = "pdb")]
 pub mod pdb;
 #[cfg(feature = "pdb")]
@@ -10,5 +12,7 @@ pub mod sdf;
 pub mod smi;
 #[cfg(feature = "tng")]
 pub mod tng;
+#[cfg(feature = "ase")]
+pub(crate) mod ulm;
 #[cfg(feature = "xyz")]
 pub mod xyz;
