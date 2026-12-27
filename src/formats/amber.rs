@@ -16,6 +16,7 @@ use crate::{
 };
 use core::f64;
 use log::{debug, warn};
+use mendeleev::Element;
 use netcdf3::{
     Attribute, DataSet, DataType, FileReader, FileWriter, NC_FILL_F32, NC_FILL_F64, Variable,
     Version,
@@ -771,151 +772,18 @@ struct Pointers {
     NCOPY: Option<u64>,
 }
 
+/// Get the symbol of an element, or an empty string if there is no element with this number.
 fn symbol_from_atomic_number(n: i64) -> &'static str {
-    // TODO: maybe use mendeleev?
-    const SYMBOLS: &[&str] = &[
-        "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", // 0-10
-        "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca", // 11-20
-        "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", // 21-30
-        "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", // 31-40
-        "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", // 41-50
-        "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", // 51-60
-        "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", // 61-70
-        "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", // 71-80
-        "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", // 81-90
-        "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", // 91-100
-        "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", // 101-110
-        "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", // 111-118
-    ];
-    if n >= 0 {
-        SYMBOLS.get(n as usize).copied().unwrap_or("")
-    } else {
-        ""
-    }
+    n.checked_sub(1)
+        .and_then(|i| usize::try_from(i).ok())
+        .and_then(|i| Element::list().get(i))
+        .map_or("", Element::symbol)
 }
 
-/// Standard atomic weights (IUPAC 2021).
-// TODO: maybe use mendeleev?
-const ATOMIC_WEIGHTS: &[(f64, &str)] = &[
-    (1.008, "H"),
-    (4.003, "He"),
-    (6.941, "Li"),
-    (9.012, "Be"),
-    (10.811, "B"),
-    (12.011, "C"),
-    (14.007, "N"),
-    (15.999, "O"),
-    (18.998, "F"),
-    (20.180, "Ne"),
-    (22.990, "Na"),
-    (24.305, "Mg"),
-    (26.982, "Al"),
-    (28.086, "Si"),
-    (30.974, "P"),
-    (32.060, "S"),
-    (35.450, "Cl"),
-    (39.948, "Ar"),
-    (39.098, "K"),
-    (40.078, "Ca"),
-    (44.956, "Sc"),
-    (47.867, "Ti"),
-    (50.942, "V"),
-    (51.996, "Cr"),
-    (54.938, "Mn"),
-    (55.845, "Fe"),
-    (58.933, "Co"),
-    (58.693, "Ni"),
-    (63.546, "Cu"),
-    (65.380, "Zn"),
-    (69.723, "Ga"),
-    (72.630, "Ge"),
-    (74.922, "As"),
-    (78.971, "Se"),
-    (79.904, "Br"),
-    (83.798, "Kr"),
-    (85.468, "Rb"),
-    (87.620, "Sr"),
-    (88.906, "Y"),
-    (91.224, "Zr"),
-    (92.906, "Nb"),
-    (95.950, "Mo"),
-    (98.000, "Tc"),
-    (101.070, "Ru"),
-    (102.906, "Rh"),
-    (106.420, "Pd"),
-    (107.868, "Ag"),
-    (112.414, "Cd"),
-    (114.818, "In"),
-    (118.710, "Sn"),
-    (121.760, "Sb"),
-    (127.600, "Te"),
-    (126.904, "I"),
-    (131.293, "Xe"),
-    (132.905, "Cs"),
-    (137.327, "Ba"),
-    (138.905, "La"),
-    (140.116, "Ce"),
-    (140.908, "Pr"),
-    (144.242, "Nd"),
-    (145.000, "Pm"),
-    (150.360, "Sm"),
-    (151.964, "Eu"),
-    (157.250, "Gd"),
-    (158.925, "Tb"),
-    (162.500, "Dy"),
-    (164.930, "Ho"),
-    (167.259, "Er"),
-    (168.934, "Tm"),
-    (173.054, "Yb"),
-    (174.967, "Lu"),
-    (178.490, "Hf"),
-    (180.948, "Ta"),
-    (183.840, "W"),
-    (186.207, "Re"),
-    (190.230, "Os"),
-    (192.217, "Ir"),
-    (195.084, "Pt"),
-    (196.967, "Au"),
-    (200.592, "Hg"),
-    (204.383, "Tl"),
-    (207.200, "Pb"),
-    (208.980, "Bi"),
-    (209.000, "Po"),
-    (210.000, "At"),
-    (222.000, "Rn"),
-    (223.000, "Fr"),
-    (226.000, "Ra"),
-    (227.000, "Ac"),
-    (232.038, "Th"),
-    (231.036, "Pa"),
-    (238.029, "U"),
-    (237.000, "Np"),
-    (244.000, "Pu"),
-    (243.000, "Am"),
-    (247.000, "Cm"),
-    (247.000, "Bk"),
-    (251.000, "Cf"),
-    (252.000, "Es"),
-    (257.000, "Fm"),
-    (258.000, "Md"),
-    (259.000, "No"),
-    (262.000, "Lr"),
-    (267.000, "Rf"),
-    (268.000, "Db"),
-    (271.000, "Sg"),
-    (272.000, "Bh"),
-    (270.000, "Hs"),
-    (276.000, "Mt"),
-    (281.000, "Ds"),
-    (280.000, "Rg"),
-    (285.000, "Cn"),
-    (284.000, "Nh"),
-    (289.000, "Fl"),
-    (288.000, "Mc"),
-    (293.000, "Lv"),
-    (292.000, "Ts"),
-    (294.000, "Og"),
-];
+/// Standard atomic weights and symbols of all elements, ordered by atomic number.
+fn atomic_weights() -> impl Iterator<Item = (f64, &'static str)> {
+    Element::iter().map(|element| (f64::from(element.atomic_weight()), element.symbol()))
+}
 
 /// Largest difference between a mass and the atomic weight of its element.
 const MASS_TOLERANCE: f64 = 0.2;
@@ -929,8 +797,7 @@ const MASS_TOLERANCE: f64 = 0.2;
 fn guess_symbol(name: &str, mass: f64) -> &'static str {
     // some hydrogens are named like `1HB`
     let name = name.trim_start_matches(|c: char| c.is_ascii_digit());
-    ATOMIC_WEIGHTS
-        .iter()
+    atomic_weights()
         .filter(|(weight, symbol)| {
             name.get(..symbol.len())
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case(symbol))
@@ -958,15 +825,14 @@ fn is_possible_mass(symbol: &str, weight: f64, mass: f64) -> bool {
 
 /// Find the element with the closest atomic weight.
 fn symbol_from_mass(mass: f64) -> &'static str {
-    ATOMIC_WEIGHTS
-        .iter()
+    atomic_weights()
         .min_by(|a, b| (a.0 - mass).abs().partial_cmp(&(b.0 - mass).abs()).unwrap())
         .and_then(|(m, sym)| {
             let diff = (m - mass).abs();
             if diff > MASS_TOLERANCE {
                 None
             } else {
-                Some(*sym)
+                Some(sym)
             }
         })
         .map_or("", |sym| sym)
@@ -1817,7 +1683,7 @@ mod tests {
     use netcdf3::{DataSet, FileReader, FileWriter, Version};
     use tempfile::Builder;
 
-    use super::guess_symbol;
+    use super::{guess_symbol, symbol_from_atomic_number};
     use crate::{
         bond::Bond,
         frame::Frame,
@@ -1999,6 +1865,18 @@ mod tests {
         for (i, (atom, expected)) in frame.iter().zip(reference.iter()).enumerate() {
             assert_eq!(atom.name, expected.name, "atom {i}");
             assert_eq!(atom.symbol, expected.symbol, "atom {i} ({})", atom.name);
+        }
+    }
+
+    #[test]
+    fn symbol_from_number() {
+        assert_eq!(symbol_from_atomic_number(1), "H");
+        assert_eq!(symbol_from_atomic_number(6), "C");
+        assert_eq!(symbol_from_atomic_number(118), "Og");
+
+        // not an element
+        for n in [i64::MIN, -1, 0, 119, i64::MAX] {
+            assert_eq!(symbol_from_atomic_number(n), "", "{n}");
         }
     }
 
