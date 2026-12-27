@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
@@ -199,6 +199,12 @@ impl TrajectoryReader {
     /// another reader and is out of bounds in this one.
     pub fn read_frame(&mut self, index: FrameIndex) -> Result<Frame> {
         let index = index.value();
+        if index >= self.size {
+            return Err(Error::Generic(format!(
+                "frame index {index} is out of bounds for a trajectory with {} frames",
+                self.size
+            )));
+        }
         let mut frame = self.strategy.read_at(index)?;
         frame.set_frame_index(index);
         self.index = index + 1;
@@ -361,7 +367,11 @@ mod tests {
         ] {
             let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
             assert!(reader.len() < 1000);
-            assert!(reader.read_frame(index).is_err(), "{path}");
+            let error = reader.read_frame(index).unwrap_err().to_string();
+            assert!(
+                error.contains("frame index 1000 is out of bounds"),
+                "{path}: {error}"
+            );
         }
     }
 

@@ -180,9 +180,6 @@ impl TNGFormat {
     }
 
     pub fn read_at(&mut self, index: usize) -> Result<Frame> {
-        if index >= self.simulation_steps.len() {
-            return Err(Error::Generic("frame index out of bounds".to_string()));
-        }
         self.index = index;
         self.read()
     }
