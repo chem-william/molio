@@ -144,6 +144,12 @@ impl Frame {
         self.topology.clear_bonds();
     }
 
+    /// Adds a residue to this frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any atom in the given [`Residue`] is out of bounds, or is already
+    /// part of another residue.
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         self.topology.add_residue(residue)
     }
@@ -171,6 +177,13 @@ impl Frame {
         self.topology.residue_mut(index)
     }
 
+    /// Resizes this frame to contain `size` atoms.
+    ///
+    /// New atoms are named "X", and their positions and velocities are zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any existing bond or residue contains an atom index >= `size`.
     pub fn resize(&mut self, size: usize) -> Result<()> {
         self.topology.resize(size)?;
         self.positions.resize(size, [0.0; 3]);

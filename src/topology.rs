@@ -89,7 +89,7 @@ impl Topology {
     ///
     /// If `size` is larger than the current number of atoms, new atoms with element name "X" will be appended.
     /// # Errors
-    /// Returns an error if any existing bond references an atom index >= `size`.
+    /// Returns an error if any existing bond or residue contains an atom index >= `size`.
     pub fn resize(&mut self, size: usize) -> Result<()> {
         for bond in self.connect.bonds.keys() {
             if bond[0] >= size || bond[1] >= size {
@@ -98,6 +98,11 @@ impl Topology {
                     bond[0], bond[1]
                 )));
             }
+        }
+        if let Some(atom_id) = self.residue_mapping.keys().find(|&&i| i >= size) {
+            return Err(Error::Generic(format!(
+                "can not resize the topology to contain {size} atoms as atom {atom_id} is in a residue"
+            )));
         }
         self.atoms.resize(size, Atom::new("X"));
         Ok(())
@@ -159,9 +164,16 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// Returns an error if any atom in the given [`Residue`] is already part of another residue.
+    /// Returns an error if any atom in the given [`Residue`] is out of bounds, or is already
+    /// part of another residue.
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         for &atom_id in &residue {
+            if atom_id >= self.len() {
+                return Err(Error::Generic(format!(
+                    "cannot add this residue: atom {atom_id} is out of bounds for a topology containing {} atoms",
+                    self.len()
+                )));
+            }
             if self.residue_mapping.contains_key(&atom_id) {
                 return Err(Error::Generic(format!(
                     "cannot add this residue: atom {atom_id} is already in another residue"
@@ -383,6 +395,44 @@ mod tests {
         let result = topology.add_residue(residue2);
         assert!(result.is_err());
         assert_eq!(topology.residues().len(), 1);
+    }
+
+    #[test]
+    fn add_residue_out_of_bounds() {
+        let mut topology = Topology::default();
+        topology.add_atom(Atom::new("C"));
+
+        let mut residue = Residue::new("ALA", 1);
+        residue.add_atom(0);
+        residue.add_atom(1);
+
+        let error = topology.add_residue(residue.clone()).unwrap_err();
+        assert!(error.to_string().contains("atom 1 is out of bounds"));
+        assert!(topology.residues().is_empty());
+        assert!(topology.residue_for_atom(0).is_none());
+
+        // the same residue is fine once the atom exists
+        topology.add_atom(Atom::new("H"));
+        topology.add_residue(residue).unwrap();
+    }
+
+    #[test]
+    fn check_resize_with_residues() {
+        let mut topology = Topology::default();
+        topology.resize(3).unwrap();
+        let mut residue = Residue::new("ALA", 1);
+        residue.add_atom(1);
+        topology.add_residue(residue).unwrap();
+
+        let error = topology.resize(1).unwrap_err();
+        assert!(error.to_string().contains("atom 1 is in a residue"));
+        assert_eq!(topology.len(), 3);
+
+        // atoms outside of the residue can still be removed
+        topology.resize(2).unwrap();
+        assert_eq!(topology.len(), 2);
+        topology.resize(4).unwrap();
+        assert_eq!(topology.residues()[0].iter().collect::<Vec<_>>(), [&1]);
     }
 
     #[test]
