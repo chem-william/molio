@@ -262,11 +262,9 @@ impl XYZFormat {
                         partially_defined_already_warned.insert(prop_name.clone());
                         false // Remove this property
                     }
-                    Some(prop)
-                        if prop.as_vectorxd().map(<[f64]>::len)
-                            != first_atom.properties[prop_name]
-                                .as_vectorxd()
-                                .map(<[f64]>::len) =>
+                    Some(Property::VectorXD(vector))
+                        if vector.len()
+                            != first_atom.properties[prop_name].expect_vectorxd().len() =>
                     {
                         // All the atoms have the same columns
                         warn!(

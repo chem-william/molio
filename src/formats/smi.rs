@@ -169,6 +169,9 @@ impl SMIFormat {
         let mut visited = vec![false; adj_list.len()];
 
         for start in 0..adj_list.len() {
+            if visited[start] {
+                continue;
+            }
             let mut stack = vec![(start, start)];
             while let Some((previous, current)) = stack.pop() {
                 if visited[current] {
