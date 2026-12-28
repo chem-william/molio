@@ -108,11 +108,6 @@ impl SMIFormat {
         &mut topology[new_atom_idx]
     }
 
-    // Helper to check if all atoms have been hit/processed.
-    fn all_hit(hit: &[bool]) -> bool {
-        hit.iter().all(|&b| b)
-    }
-
     fn find_rings(adj_list: &[Vec<usize>]) -> HashMap<usize, usize> {
         let mut ring_atoms = HashMap::new();
 
@@ -121,12 +116,8 @@ impl SMIFormat {
         let mut hit_atoms = vec![false; n_atoms];
         let mut ring_bonds: HashSet<(usize, usize)> = HashSet::new();
 
-        while !SMIFormat::all_hit(&hit_atoms) {
-            // Find index of first `false` in `hit_atoms`.
-            let current_atom = hit_atoms
-                .iter()
-                .position(|&b| !b)
-                .expect("we just checked that not all are hit");
+        // Start from the first atom that was not processed yet.
+        while let Some(current_atom) = hit_atoms.iter().position(|&b| !b) {
             // Mark it as processed.
             hit_atoms[current_atom] = true;
 
@@ -569,8 +560,7 @@ impl Codec for SMIFormat {
             writeln!(writer)?;
         }
 
-        let mut adj_list: Vec<Vec<usize>> = Vec::with_capacity(frame.len());
-        adj_list.extend((0..frame.len()).map(|_| Vec::new()));
+        let mut adj_list = vec![Vec::new(); frame.len()];
         for (bond, _) in frame.topology().bonds() {
             adj_list[bond[0]].push(bond[1]);
             adj_list[bond[1]].push(bond[0]);
@@ -585,15 +575,10 @@ impl Codec for SMIFormat {
 
         let mut first_atom = true;
 
-        while !SMIFormat::all_hit(&written) {
+        while let Some(start_atom) = written.iter().position(|&b| !b) {
             if !first_atom {
                 write!(writer, ".")?;
             }
-            // Find index of first `false` in `hit_atoms`.
-            let start_atom = written
-                .iter()
-                .position(|&b| !b)
-                .expect("we just checked that not all are hit");
             // We have found an atom that has not yet been printed! Now we must print it out
             // along with all of its connections (the entire component).
 
