@@ -198,7 +198,9 @@ impl Codec for SDFFormat {
             )));
         }
         for value in frame.positions().iter().flatten() {
-            if format!("{value:.4}").len() > COORDINATE_WIDTH {
+            // Values in this range always fit, so only the others are formatted to check.
+            if !(-9999.0..99999.0).contains(value) && format!("{value:.4}").len() > COORDINATE_WIDTH
+            {
                 return Err(Error::Generic(format!(
                     "the coordinate {value} is too big for representation in SDF format"
                 )));
