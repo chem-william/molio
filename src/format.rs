@@ -165,7 +165,9 @@ pub(crate) trait Codec {
     /// # Errors
     ///
     /// Returns an error if finalization fails.
-    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<()>;
+    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// Text-format reader with frame indexing via byte offset scanning.

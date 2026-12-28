@@ -527,11 +527,6 @@ impl Codec for XYZFormat {
 
         Ok(())
     }
-
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
-        // XYZ format doesn't need any special finalization
-        Ok(())
-    }
 }
 
 #[cfg(test)]

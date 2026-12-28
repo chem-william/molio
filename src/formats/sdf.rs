@@ -375,11 +375,6 @@ impl Codec for SDFFormat {
         let position = reader.stream_position()?;
         Ok(Some(position))
     }
-
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
-        // SDF format doesn't need any special finalization
-        Ok(())
-    }
 }
 
 #[cfg(test)]

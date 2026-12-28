@@ -726,10 +726,6 @@ impl Codec for SMIFormat {
 
         Ok(Some(pos))
     }
-
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
-        Ok(())
-    }
 }
 
 #[cfg(test)]
