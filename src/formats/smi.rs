@@ -223,52 +223,29 @@ impl SMIFormat {
         let chirality = atom
             .properties
             .get("chirality")
-            .cloned()
-            .unwrap_or(Property::String(String::new()));
-        if !chirality.expect_string().is_empty() {
+            .map_or("", Property::expect_string);
+        if !chirality.is_empty() {
             needs_brackets = true;
         }
 
-        let smi_class = match atom
-            .properties
-            .get("smiles_class")
-            .and_then(SMIFormat::integer_property)
-        {
-            Some(val) if val >= 0 => {
-                needs_brackets = true;
-                Some(val)
+        let non_negative = |name: &str| {
+            let value = atom
+                .properties
+                .get(name)
+                .and_then(SMIFormat::integer_property)?;
+            if value < 0 {
+                warn!("the '{name}' property must be an integer >= 0: {value}");
+                return None;
             }
-            Some(val) => {
-                warn!("the 'smiles_class' property must be an integer >= 0: {val}");
-                None
-            }
-            None => None,
+            Some(value)
         };
-
-        let explicit_h = match atom
-            .properties
-            .get("hydrogen_count")
-            .and_then(SMIFormat::integer_property)
-        {
-            Some(val) if val >= 0 => {
-                needs_brackets = true;
-                Some(val)
-            }
-            Some(val) => {
-                warn!("the 'hydrogen_count' property must be an integer >= 0: {val}");
-                None
-            }
-            None => None,
-        };
+        let smi_class = non_negative("smiles_class");
+        let explicit_h = non_negative("hydrogen_count");
+        needs_brackets |= smi_class.is_some() || explicit_h.is_some();
 
         // Charge is similar to mass. It must be an integer, otherwise it is ignored
-        let charge_int = if let Some(charge_int) = SMIFormat::as_integer(atom.charge) {
-            // Use |= because we don't want to unset if charge_int is 0
-            needs_brackets |= charge_int != 0;
-            Some(charge_int)
-        } else {
-            None
-        };
+        let charge_int = SMIFormat::as_integer(atom.charge);
+        needs_brackets |= charge_int.is_some();
 
         // Before the atom is printed, we must know if we are prining a property set.
         if !SMIFormat::is_aliphatic_organic(symbol.as_str()) {
@@ -306,42 +283,38 @@ impl SMIFormat {
         }
 
         let mut is_good_tag = false;
-        let chirality_string = chirality.expect_string();
-        match chirality_string.len() {
+        match chirality.len() {
             0 => is_good_tag = true,
-            2 if chirality == Property::String("CW".to_string()) => {
+            2 if chirality == "CW" => {
                 is_good_tag = true;
                 write!(writer, "@@")?;
             }
-            3 if chirality == Property::String("CCW".to_string()) => {
+            3 if chirality == "CCW" => {
                 is_good_tag = true;
                 write!(writer, "@")?;
             }
-            7 if chirality_string.starts_with("CC")
-                && SMIFormat::is_chirality_tag(&chirality_string[4..6])
-                && chirality_string
-                    .as_bytes()
-                    .get(6)
-                    .is_some_and(u8::is_ascii_digit) =>
+            7 if chirality.starts_with("CC")
+                && SMIFormat::is_chirality_tag(&chirality[4..6])
+                && chirality.as_bytes().get(6).is_some_and(u8::is_ascii_digit) =>
             {
                 is_good_tag = true;
-                write!(writer, "@{}", &chirality_string[4..])?;
+                write!(writer, "@{}", &chirality[4..])?;
             }
-            8 if chirality_string.starts_with("CCW")
-                && SMIFormat::is_chirality_tag(&chirality_string[4..6])
-                && chirality_string
+            8 if chirality.starts_with("CCW")
+                && SMIFormat::is_chirality_tag(&chirality[4..6])
+                && chirality
                     .as_bytes()
                     .get(6..8)
                     .is_some_and(|b| b[0].is_ascii_digit() && b[1].is_ascii_digit()) =>
             {
                 is_good_tag = true;
-                write!(writer, "@{}", &chirality_string[4..])?;
+                write!(writer, "@{}", &chirality[4..])?;
             }
             _ => {}
         }
 
         if !is_good_tag {
-            warn!("invalid chirality tag '{chirality_string}'");
+            warn!("invalid chirality tag '{chirality}'");
         }
 
         if let Some(val) = explicit_h {
@@ -359,8 +332,7 @@ impl SMIFormat {
                 write!(writer, "+")?;
             }
 
-            let abs_val = val.abs();
-            if abs_val != 1 && abs_val != 0 {
+            if val.abs() != 1 {
                 write!(writer, "{val}")?;
             }
         }
