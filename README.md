@@ -4,20 +4,20 @@
 
 # molio
 
-`molio` is a Rust library for reading and writing chemistry files used in computational chemistry simulations. It provides a unified interface to access atomic (positions, velocities, atomic symbols) and trajectory (frames, topology) information and other data across various chemical file formats.
+`molio` is a Rust library for reading and writing the chemistry files used in computational chemistry simulations. It provides a framework to access atomic (positions, velocities, atomic symbols) and trajectory (frames, topology) information and other data across various chemical file formats.
 
 Currently supports
 
-| Format              | Extension | Feature         |
-| ------              | --------- | -------         |
-| (Extended) XYZ      | .xyz      | `xyz` (default) |
-| PDB                 | .pdb      | `pdb`           |
-| SDF (V2000)         | .sdf      | `sdf`           |
-| SMILES              | .smi      | `smi`           |
-| AMBER Trajectories  | .nc       | `amber`         |
-| AMBER restart (read-only) | .ncrst | `amber`         |
-| TNG (read-only)     | .tng      | `tng`           |
-| ASE Trajectories (read-only) | .traj | `ase`      |
+| Format                                                       | Extension | Feature         |
+| ------                                                       | --------- | -------         |
+| (Extended) XYZ                                               | .xyz      | `xyz` (default) |
+| PDB (Protein Data Bank)                                      | .pdb      | `pdb`           |
+| SDF (MDL molfile, V2000)                                     | .sdf      | `sdf`           |
+| SMILES                                                       | .smi      | `smi`           |
+| AMBER NetCDF trajectories                                    | .nc       | `amber`         |
+| AMBER NetCDF restart (read-only)                             | .ncrst    | `amber`         |
+| TNG, GROMACS trajectories (read-only)                        | .tng      | `tng`           |
+| ASE (Atomic Simulation Environment) trajectories (read-only) | .traj     | `ase`           |
 
 Each format is behind a cargo feature, so you only compile the formats you need. Only `xyz` is enabled by default. For example, to add support for PDB and SDF files:
 
