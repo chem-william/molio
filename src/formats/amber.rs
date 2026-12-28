@@ -240,7 +240,7 @@ pub struct AMBERTrajFormat {
     file_title: String,
     n_atoms: usize,
     convention: Convention,
-    file_path: Option<PathBuf>,
+    file_path: PathBuf,
     /// `None` when reading, and for a new file until the first frame is written.
     writer: Option<RecordWriter>,
 
@@ -735,7 +735,7 @@ impl AMBERTrajFormat {
         let is_new = std::fs::metadata(path).map_or(true, |metadata| metadata.len() == 0);
         if mode == FileMode::Append && is_new {
             return Ok(Self {
-                file_path: Some(path.to_path_buf()),
+                file_path: path.to_path_buf(),
                 convention,
                 ..Default::default()
             });
@@ -819,7 +819,7 @@ impl AMBERTrajFormat {
             variables,
             n_atoms,
             convention,
-            file_path: Some(path.to_path_buf()),
+            file_path: path.to_path_buf(),
             writer,
             ..Default::default()
         };
@@ -829,7 +829,7 @@ impl AMBERTrajFormat {
 
     pub fn create(path: &Path) -> Result<Self> {
         Ok(Self {
-            file_path: Some(path.to_path_buf()),
+            file_path: path.to_path_buf(),
             ..Default::default()
         })
     }
@@ -1001,10 +1001,10 @@ impl AMBERTrajFormat {
         let mut topology = Topology::default();
         topology.reserve(self.n_atoms);
 
-        let prmtop_path = match self.file_path.as_ref().map(|p| p.with_extension("parm7")) {
-            Some(p) if p.exists() => p,
-            _ => return Ok(None),
-        };
+        let prmtop_path = self.file_path.with_extension("parm7");
+        if !prmtop_path.exists() {
+            return Ok(None);
+        }
         let mut reader = BufReader::with_capacity(64 * 1024, File::open(&prmtop_path)?);
 
         let mut line = String::new();
@@ -1254,7 +1254,7 @@ impl AMBERTrajFormat {
 
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
         if self.writer.is_none() {
-            let path = self.file_path.clone().expect("the path is always set");
+            let path = self.file_path.clone();
             create_file(&path, frame)?;
             *self = Self::open(&path, FileMode::Append, self.convention)?;
         }
