@@ -15,7 +15,7 @@ Currently supports
 | SDF (V2000)         | .sdf      | `sdf`           |
 | SMILES              | .smi      | `smi`           |
 | AMBER Trajectories  | .nc       | `amber`         |
-| AMBER Traj          | .ncrst    | `amber`         |
+| AMBER restart (read-only) | .ncrst | `amber`         |
 | TNG (read-only)     | .tng      | `tng`           |
 | ASE Trajectories (read-only) | .traj | `ase`      |
 
