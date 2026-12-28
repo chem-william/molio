@@ -1155,7 +1155,7 @@ impl AMBERTrajFormat {
         reader: &mut BufReader<File>,
         vec_size: usize,
         width: usize,
-    ) -> Result<(bool, bool, Vec<T>)> {
+    ) -> Result<(bool, Vec<T>)> {
         let mut data_vec: Vec<T> = Vec::with_capacity(vec_size);
 
         while reader
@@ -1164,7 +1164,7 @@ impl AMBERTrajFormat {
             > 0
         {
             if line_buffer.contains("%FLAG") {
-                return Ok((false, true, data_vec));
+                return Ok((false, data_vec));
             }
 
             let trimmed = line_buffer.trim_end_matches(['\n', '\r']);
@@ -1182,11 +1182,7 @@ impl AMBERTrajFormat {
             line_buffer.clear();
         }
 
-        if line_buffer.contains("%FLAG") {
-            Ok((false, true, data_vec))
-        } else {
-            Ok((true, false, data_vec))
-        }
+        Ok((!line_buffer.contains("%FLAG"), data_vec))
     }
 
     fn read_topology_file(&self) -> Result<Option<Topology>> {
@@ -1215,15 +1211,15 @@ impl AMBERTrajFormat {
         // If the topology file has a %FLAG TITLE then it is an AMBER topology.
         // If it has a %FLAG CTITLE instead, then it is a chamber topology
         let mut already_read_flag_header = false;
-        let mut residue_labels = None;
-        let mut residue_pointers = None;
+        let mut residue_labels: Option<Vec<String>> = None;
+        let mut residue_pointers: Option<Vec<u64>> = None;
         let mut pointers = Pointers::default();
-        let mut atom_names = None;
-        let mut charges = None;
-        let mut atomic_numbers = None;
-        let mut bonds_h = None;
-        let mut bonds_noh = None;
-        let mut masses = None;
+        let mut atom_names: Option<Vec<String>> = None;
+        let mut charges: Option<Vec<f64>> = None;
+        let mut atomic_numbers: Option<Vec<i64>> = None;
+        let mut bonds_h: Option<Vec<usize>> = None;
+        let mut bonds_noh: Option<Vec<usize>> = None;
+        let mut masses: Option<Vec<f64>> = None;
         while !end {
             // First line is the type of section
             if !already_read_flag_header {
@@ -1265,6 +1261,23 @@ impl AMBERTrajFormat {
                     "expected '%FORMAT(...)' line, got: {line}"
                 )));
             };
+
+            // Read the values of a section into `$target`, if it has the expected format.
+            macro_rules! read_into {
+                ($format:ident, $target:ident, $count:expr) => {
+                    if let FortranFormat::$format { width, .. } = fortran_format {
+                        let (at_end, values) = Self::read_section(
+                            &mut line,
+                            &mut reader,
+                            $count as usize,
+                            width as usize,
+                        )?;
+                        end = at_end;
+                        already_read_flag_header = !at_end;
+                        $target = Some(values);
+                    }
+                };
+            }
 
             // now the data of the section starts
             line.clear();
@@ -1360,110 +1373,14 @@ impl AMBERTrajFormat {
                         NCOPY: values.get(31).copied(),
                     };
                 }
-                Section::AtomName => {
-                    if let FortranFormat::Char { width, .. } = fortran_format {
-                        let result = Self::read_section::<String>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        atom_names = Some(result.2);
-                    }
-                }
-                Section::Charge => {
-                    if let FortranFormat::Real { width, .. } = fortran_format {
-                        let result = Self::read_section::<f64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        charges = Some(result.2);
-                    }
-                }
-                Section::AtomicNumber => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<i64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        atomic_numbers = Some(result.2);
-                    }
-                }
-                Section::Mass => {
-                    if let FortranFormat::Real { width, .. } = fortran_format {
-                        let result = Self::read_section::<f64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        masses = Some(result.2);
-                    }
-                }
-                Section::ResidueLabel => {
-                    if let FortranFormat::Char { width, .. } = fortran_format {
-                        let result = Self::read_section::<String>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NRES as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        residue_labels = Some(result.2);
-                    }
-                }
-                Section::ResiduePointer => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<u64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NRES as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        residue_pointers = Some(result.2);
-                    }
-                }
-                Section::BondsIncHydrogen => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<usize>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NBONH as usize * 3,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        bonds_h = Some(result.2);
-                    }
-                }
-                Section::BondsWithoutHydrogen => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<usize>(
-                            &mut line,
-                            &mut reader,
-                            pointers.MBONA as usize * 3,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        bonds_noh = Some(result.2);
-                    }
-                }
+                Section::AtomName => read_into!(Char, atom_names, pointers.NATOM),
+                Section::Charge => read_into!(Real, charges, pointers.NATOM),
+                Section::AtomicNumber => read_into!(Int, atomic_numbers, pointers.NATOM),
+                Section::Mass => read_into!(Real, masses, pointers.NATOM),
+                Section::ResidueLabel => read_into!(Char, residue_labels, pointers.NRES),
+                Section::ResiduePointer => read_into!(Int, residue_pointers, pointers.NRES),
+                Section::BondsIncHydrogen => read_into!(Int, bonds_h, pointers.NBONH * 3),
+                Section::BondsWithoutHydrogen => read_into!(Int, bonds_noh, pointers.MBONA * 3),
                 Section::AtomTypeIndex
                 | Section::NumberExcludedAtoms
                 | Section::NonbondedParmIndex
