@@ -337,22 +337,24 @@ impl PDBFormat {
         };
 
         let chain = line[21] as char;
-        let resname = as_str(line[17..20].trim_ascii()).to_string();
-        let full_residue_id = FullResidueId {
-            chain,
-            resid,
-            resname: resname.clone(),
-            insertion_code,
-        };
+        let resname = as_str(line[17..20].trim_ascii());
 
-        if let Some((_, residue)) = self
-            .residues
-            .iter_mut()
-            .find(|(id, _)| *id == full_residue_id)
-        {
+        // `self.residues` is sorted by resid, so the residues with this resid
+        // are next to each other.
+        let start = self.residues.partition_point(|(id, _)| id.resid < resid);
+        let end = start + self.residues[start..].partition_point(|(id, _)| id.resid == resid);
+        if let Some((_, residue)) = self.residues[start..end].iter_mut().find(|(id, _)| {
+            id.chain == chain && id.insertion_code == insertion_code && id.resname == resname
+        }) {
             // Add atom to the first matching residue
             residue.add_atom(atom_id);
         } else {
+            let full_residue_id = FullResidueId {
+                chain,
+                resid,
+                resname: resname.to_string(),
+                insertion_code,
+            };
             let mut residue = Residue::with_id(resname, resid);
             residue.add_atom(atom_id);
 
@@ -414,33 +416,8 @@ impl PDBFormat {
                 );
             }
 
-            // Find the first spot where either
-            // 1) the existing resid is greater than ours → we should come before it, or
-            // 2) we hit our same resid → then we'll want to append after the last equal entry.
-            let insert_pos = match self
-                .residues
-                .iter()
-                .position(|(id, _)| id.resid >= full_residue_id.resid)
-            {
-                Some(pos) if self.residues[pos].0.resid == full_residue_id.resid => {
-                    // we found an existing block of equal IDs; extend to its end
-                    self.residues
-                        .iter()
-                        .rposition(|(id, _)| id.resid == full_residue_id.resid)
-                        .unwrap()
-                        + 1
-                }
-                Some(pos) => {
-                    // the first resid ≥ ours but not equal → insert here
-                    pos
-                }
-                None => {
-                    // all existing resids are smaller → push to the end
-                    self.residues.len()
-                }
-            };
-
-            self.residues.insert(insert_pos, (full_residue_id, residue));
+            // Keep the residues sorted: this one goes after the others with its resid.
+            self.residues.insert(end, (full_residue_id, residue));
         }
 
         Ok(())
