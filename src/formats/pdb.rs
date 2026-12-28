@@ -345,19 +345,13 @@ impl PDBFormat {
             insertion_code,
         };
 
-        // Find all matching residues
-        let mut matching_positions = self
+        if let Some((_, residue)) = self
             .residues
-            .iter()
-            .enumerate()
-            .filter(|(_, (id, _))| *id == full_residue_id)
-            .map(|(pos, _)| pos)
-            .peekable();
-
-        if matching_positions.peek().is_some() {
-            let val = matching_positions.next().unwrap();
+            .iter_mut()
+            .find(|(id, _)| *id == full_residue_id)
+        {
             // Add atom to the first matching residue
-            self.residues[val].1.add_atom(atom_id);
+            residue.add_atom(atom_id);
         } else {
             let mut residue = Residue::with_id(resname, resid);
             residue.add_atom(atom_id);
@@ -528,24 +522,11 @@ impl PDBFormat {
 
         let index_i = self.read_index(line, 6)?;
 
-        if line_length > 11 {
-            let index_j = self.read_index(line, 11)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
-        }
-
-        if line_length > 16 {
-            let index_j = self.read_index(line, 16)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
-        }
-
-        if line_length > 21 {
-            let index_j = self.read_index(line, 21)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
-        }
-
-        if line_length > 26 {
-            let index_j = self.read_index(line, 26)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
+        for start in [11, 16, 21, 26] {
+            if line_length > start {
+                let index_j = self.read_index(line, start)?;
+                PDBFormat::add_bond(frame, line, index_i, index_j)?;
+            }
         }
 
         Ok(())
@@ -734,51 +715,35 @@ impl PDBFormat {
                 bonds_to_add.push((ho5, o5));
             }
 
+            let find_atom = |interned: usize| {
+                let name = pdb_connectivity::INTERNER[interned];
+                let index = atom_name_to_index.get(name).copied();
+                if index.is_none() {
+                    let first_char = name.as_bytes()[0] as char;
+                    let second_char = name.as_bytes().get(1);
+
+                    if first_char != 'H'
+                        && name != "OXT"
+                        && first_char != 'P'
+                        && first_char != 'O'
+                        && second_char != Some(&b'P')
+                    {
+                        warn!(
+                            "could not find standard atom '{name}' in residue '{}' (resid {resid})",
+                            residue.name
+                        );
+                    }
+                }
+                index
+            };
             for link in residue_table {
-                let first_atom = atom_name_to_index.get(pdb_connectivity::INTERNER[link.0]);
-                let second_atom = atom_name_to_index.get(pdb_connectivity::INTERNER[link.1]);
-
-                if first_atom.is_none() {
-                    let first_name = pdb_connectivity::INTERNER[link.0];
-                    let first_char = first_name.as_bytes()[0] as char;
-                    let second_char = first_name.as_bytes().get(1);
-
-                    if first_char != 'H'
-                        && first_name != "OXT"
-                        && first_char != 'P'
-                        && first_char != 'O'
-                        && second_char != Some(&b'P')
-                    {
-                        warn!(
-                            "could not find standard atom '{first_name}' in residue '{}' (resid {resid})",
-                            residue.name
-                        );
-                    }
+                let Some(first) = find_atom(link.0) else {
                     continue;
-                }
-
-                if second_atom.is_none() {
-                    let second_name = pdb_connectivity::INTERNER[link.1];
-                    let first_char = second_name.as_bytes()[0] as char;
-                    let second_char = second_name.as_bytes().get(1);
-
-                    if first_char != 'H'
-                        && second_name != "OXT"
-                        && first_char != 'P'
-                        && first_char != 'O'
-                        && second_char != Some(&b'P')
-                    {
-                        warn!(
-                            "could not find standard atom '{second_name}' in residue '{}' (resid {resid})",
-                            residue.name
-                        );
-                    }
+                };
+                let Some(second) = find_atom(link.1) else {
                     continue;
-                }
-
-                if let (Some(&first), Some(&second)) = (first_atom, second_atom) {
-                    bonds_to_add.push((first, second));
-                }
+                };
+                bonds_to_add.push((first, second));
             }
         }
         // Now add all the bonds at once
@@ -796,12 +761,9 @@ impl PDBFormat {
         let max_pos = f64::powi(10.0, width) - 1.0;
         let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
-        if values[0] > max_pos
-            || values[1] > max_pos
-            || values[2] > max_pos
-            || values[0] < max_neg
-            || values[1] < max_neg
-            || values[2] < max_neg
+        if values
+            .iter()
+            .any(|&value| value > max_pos || value < max_neg)
         {
             return Err(Error::Generic(format!(
                 "value in {context} is too big for representation in PDB format"
@@ -910,16 +872,7 @@ impl PDBFormat {
     // and uses iterator arithmetic to calculate the adjustment. Note that `ters`
     // is expected to be sorted
     fn adjust_for_ter_residues(v: usize, ters: &[usize]) -> i64 {
-        let insertion_point = ters
-            .binary_search_by(|&ter| {
-                if ter < v + 1 {
-                    std::cmp::Ordering::Less
-                } else {
-                    std::cmp::Ordering::Greater
-                }
-            })
-            .unwrap_err();
-        (v + insertion_point) as i64
+        (v + ters.partition_point(|&ter| ter < v + 1)) as i64
     }
 }
 
@@ -1083,14 +1036,8 @@ impl Codec for PDBFormat {
 
         // Only use numbers bigger than the biggest residue id as "resSeq" for
         // atoms without associated residue.
-        let mut max_resid = 0;
-        for residue in frame.topology().residues() {
-            if let Some(resid) = residue.id
-                && resid > max_resid
-            {
-                max_resid = resid;
-            }
-        }
+        let residues = frame.topology().residues();
+        let mut max_resid = residues.iter().filter_map(|r| r.id).fold(0, i64::max);
 
         // Used to skip writing unnecessary connect record
         // use std::deque because std::vector<bool> have a surprising behavior due
@@ -1168,11 +1115,7 @@ impl Codec for PDBFormat {
                 resinfo.segment,
                 frame[idx].symbol
             )?;
-            if residue.is_some() {
-                last_residue = Some(resinfo);
-            } else {
-                last_residue = None;
-            }
+            last_residue = residue.map(|_| resinfo);
         }
 
         let mut connect = vec![Vec::new(); frame.len()];
