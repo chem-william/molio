@@ -137,26 +137,16 @@ impl XYZFormat {
     }
 
     fn parse_frame_property(value: &str) -> Property {
-        // Try parsing as bool first
-        let lowercased = value.to_lowercase();
-        if ["t", "true", "f", "false"].contains(&lowercased.as_str()) {
-            return Property::parse_value(&lowercased, PropertyKind::Bool)
-                .unwrap_or_else(|_| Property::String(value.to_string()));
-        }
-
         // The comment line has no types, so numbers are always read as `Double`.
-        // Try parsing as vector/matrix
-        let parts: Vec<&str> = value.split_whitespace().collect();
-        match parts.len() {
-            1 => Property::parse_value(value, PropertyKind::Double)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-            3 => Property::parse_value(value, PropertyKind::Vector3D)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-            9 => Property::parse_value(value, PropertyKind::Matrix3x3)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-            _ => Property::parse_value(value, PropertyKind::VectorXD)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-        }
+        let numeric = match value.split_whitespace().count() {
+            1 => PropertyKind::Double,
+            3 => PropertyKind::Vector3D,
+            9 => PropertyKind::Matrix3x3,
+            _ => PropertyKind::VectorXD,
+        };
+        Property::parse_value(value, PropertyKind::Bool)
+            .or_else(|_| Property::parse_value(value, numeric))
+            .unwrap_or_else(|_| Property::String(value.to_string()))
     }
 
     fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<PropertiesList> {
