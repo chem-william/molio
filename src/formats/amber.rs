@@ -526,82 +526,21 @@ enum FortranFormat {
     Real { width: u16, repeat: u16 },
 }
 
+/// The sections of a parm7 file that are read, see https://ambermd.org/prmtop.pdf
 #[derive(Copy, Clone, Debug)]
 enum Section {
     Title,
-
-    /// Information about how many parameters are present in all of the sections.
     Pointers,
-
-    /// The atom name for every atom.
     AtomName,
-
-    /// The charge for every atom. There are `NATOM` floating point numbers in this section.
     Charge,
-
-    /// The atomic number of every atom. There are `NATOM` integers in this section
     AtomicNumber,
     Mass,
-    AtomTypeIndex,
-    NumberExcludedAtoms,
-    NonbondedParmIndex,
-
-    /// Contains the residue name for every residue. There are `NRES` 4-character strings in this section
     ResidueLabel,
-
-    /// Lists the first atom in each residue. There are `ǸRES` integers in this section.
     ResiduePointer,
-
-    /// Lists all of the bond force constants (k in Eq. 2) in units kcal mol−1 Å^{−2} for each unique bond type.
-    BondForceConstant,
-    BondEquilValue,
-    AngleForceConstant,
-    AngleEquilValue,
-    DihedralForceConstant,
-    DihedralPeriodicity,
-    DihedralPhase,
-    SceeScaleFactor,
-    ScnbScaleFactor,
-
-    /// This section is currently unused, and while ‘future use’ is planned, this assertion has lain dormant for some time.
-    Solty,
-
-    /// the LJ A-coefficients (ai,j in Eq. 5) for all pairs of distinct LJ types.
-    LennardJonesAcoef,
-
-    /// the LJ B-coefficients (bi,j in Eq. 5) for all pairs of distinct LJ types.
-    LennardJonesBcoef,
-
-    /// list of every bond in the system in which at least one atom is Hydrogen.
-    /// Each bond is identified by 3 integers—the two
-    /// atoms involved in the bond and the index into the `BOND FORCE CONSTANT` and `BOND EQUIL VALUE`
-    /// There are 3 x `NBONH` integers in this section
     BondsIncHydrogen,
-
-    /// There are 3 x `NBONA` integers in this section
     BondsWithoutHydrogen,
-    AnglesIncHydrogen,
-    AnglesWithoutHydrogen,
-    DihedralsIncHydrogen,
-    DihedralsWithoutHydrogen,
-    ExcludedAtomsList,
-    HbondAcoef,
-    HbondBcoef,
-    HBCut,
-    AmberAtomType,
-    TreeChainClassification,
-    JoinArray,
-    Irotat,
-    SolventPointers,
-    AtomsPerMolecule,
-    BoxDimensions,
-    CapInfo,
-    CapInfo2,
-    RadiusSet,
-    Radii,
-    Ipol,
-    Screen,
-    Polarizability,
+    /// A known section that is not used.
+    Ignored,
 }
 
 impl FromStr for Section {
@@ -615,47 +554,47 @@ impl FromStr for Section {
             "CHARGE" => Ok(Section::Charge),
             "ATOMIC_NUMBER" => Ok(Section::AtomicNumber),
             "MASS" => Ok(Section::Mass),
-            "ATOM_TYPE_INDEX" => Ok(Section::AtomTypeIndex),
-            "NUMBER_EXCLUDED_ATOMS" => Ok(Section::NumberExcludedAtoms),
-            "NONBONDED_PARM_INDEX" => Ok(Section::NonbondedParmIndex),
             "RESIDUE_LABEL" => Ok(Section::ResidueLabel),
             "RESIDUE_POINTER" => Ok(Section::ResiduePointer),
-            "BOND_FORCE_CONSTANT" => Ok(Section::BondForceConstant),
-            "BOND_EQUIL_VALUE" => Ok(Section::BondEquilValue),
-            "ANGLE_FORCE_CONSTANT" => Ok(Section::AngleForceConstant),
-            "ANGLE_EQUIL_VALUE" => Ok(Section::AngleEquilValue),
-            "DIHEDRAL_FORCE_CONSTANT" => Ok(Section::DihedralForceConstant),
-            "DIHEDRAL_PERIODICITY" => Ok(Section::DihedralPeriodicity),
-            "DIHEDRAL_PHASE" => Ok(Section::DihedralPhase),
-            "SCEE_SCALE_FACTOR" => Ok(Section::SceeScaleFactor),
-            "SCNB_SCALE_FACTOR" => Ok(Section::ScnbScaleFactor),
-            "SOLTY" => Ok(Section::Solty),
-            "LENNARD_JONES_ACOEF" => Ok(Section::LennardJonesAcoef),
-            "LENNARD_JONES_BCOEF" => Ok(Section::LennardJonesBcoef),
             "BONDS_INC_HYDROGEN" => Ok(Section::BondsIncHydrogen),
             "BONDS_WITHOUT_HYDROGEN" => Ok(Section::BondsWithoutHydrogen),
-            "ANGLES_INC_HYDROGEN" => Ok(Section::AnglesIncHydrogen),
-            "ANGLES_WITHOUT_HYDROGEN" => Ok(Section::AnglesWithoutHydrogen),
-            "DIHEDRALS_INC_HYDROGEN" => Ok(Section::DihedralsIncHydrogen),
-            "DIHEDRALS_WITHOUT_HYDROGEN" => Ok(Section::DihedralsWithoutHydrogen),
-            "EXCLUDED_ATOMS_LIST" => Ok(Section::ExcludedAtomsList),
-            "HBOND_ACOEF" => Ok(Section::HbondAcoef),
-            "HBOND_BCOEF" => Ok(Section::HbondBcoef),
-            "HBCUT" => Ok(Section::HBCut),
-            "AMBER_ATOM_TYPE" => Ok(Section::AmberAtomType),
-            "TREE_CHAIN_CLASSIFICATION" => Ok(Section::TreeChainClassification),
-            "JOIN_ARRAY" => Ok(Section::JoinArray),
-            "IROTAT" => Ok(Section::Irotat),
-            "SOLVENT_POINTERS" => Ok(Section::SolventPointers),
-            "ATOMS_PER_MOLECULE" => Ok(Section::AtomsPerMolecule),
-            "BOX_DIMENSIONS" => Ok(Section::BoxDimensions),
-            "CAP_INFO" => Ok(Section::CapInfo),
-            "CAP_INFO2" => Ok(Section::CapInfo2),
-            "RADIUS_SET" => Ok(Section::RadiusSet),
-            "RADII" => Ok(Section::Radii),
-            "IPOL" => Ok(Section::Ipol),
-            "SCREEN" => Ok(Section::Screen),
-            "POLARIZABILITY" => Ok(Section::Polarizability),
+            "ATOM_TYPE_INDEX"
+            | "NUMBER_EXCLUDED_ATOMS"
+            | "NONBONDED_PARM_INDEX"
+            | "BOND_FORCE_CONSTANT"
+            | "BOND_EQUIL_VALUE"
+            | "ANGLE_FORCE_CONSTANT"
+            | "ANGLE_EQUIL_VALUE"
+            | "DIHEDRAL_FORCE_CONSTANT"
+            | "DIHEDRAL_PERIODICITY"
+            | "DIHEDRAL_PHASE"
+            | "SCEE_SCALE_FACTOR"
+            | "SCNB_SCALE_FACTOR"
+            | "SOLTY"
+            | "LENNARD_JONES_ACOEF"
+            | "LENNARD_JONES_BCOEF"
+            | "ANGLES_INC_HYDROGEN"
+            | "ANGLES_WITHOUT_HYDROGEN"
+            | "DIHEDRALS_INC_HYDROGEN"
+            | "DIHEDRALS_WITHOUT_HYDROGEN"
+            | "EXCLUDED_ATOMS_LIST"
+            | "HBOND_ACOEF"
+            | "HBOND_BCOEF"
+            | "HBCUT"
+            | "AMBER_ATOM_TYPE"
+            | "TREE_CHAIN_CLASSIFICATION"
+            | "JOIN_ARRAY"
+            | "IROTAT"
+            | "SOLVENT_POINTERS"
+            | "ATOMS_PER_MOLECULE"
+            | "BOX_DIMENSIONS"
+            | "CAP_INFO"
+            | "CAP_INFO2"
+            | "RADIUS_SET"
+            | "RADII"
+            | "IPOL"
+            | "SCREEN"
+            | "POLARIZABILITY" => Ok(Section::Ignored),
             unknown_section => Err(Error::Generic(format!(
                 "this section has not yet been implemented: {unknown_section}"
             ))),
@@ -663,113 +602,19 @@ impl FromStr for Section {
     }
 }
 
+/// The values of the `POINTERS` section that are used, named as in the
+/// specification: https://ambermd.org/prmtop.pdf
 #[derive(Copy, Clone, Debug, Default)]
-enum PeriodicBox {
-    #[default]
-    None,
-    Orthorhombic,
-    TruncatedOctahedron,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-/// The following descriptions are directly from the specification: https://ambermd.org/prmtop.pdf
-#[expect(non_snake_case, dead_code)]
+#[expect(non_snake_case)]
 struct Pointers {
     /// Number of atoms
     NATOM: u64,
-
-    /// Number of distinct Lennard-Jones atom types
-    NTYPES: u64,
-
     /// Number of bonds containing Hydrogen
     NBONH: u64,
-
     /// Number of bonds not containing Hydrogen
     MBONA: u64,
-
-    ///  Number of angles containing Hydrogen
-    NTHETH: u64,
-
-    /// Number of angles not containing Hydrogen
-    MTHETA: u64,
-
-    /// Number of torsions containing Hydrogen
-    NPHIH: u64,
-
-    /// Number of torsions not containing Hydrogen
-    MPHIA: u64,
-
-    /// Not currently used for anything
-    NHPARM: u64,
-
-    /// Used to determine if this is a LES-compatible prmtop
-    NPARM: u64,
-
-    /// Number of excluded atoms (length of total exclusion list)
-    NNB: u64,
-
     /// Number of residues
     NRES: u64,
-
-    /// MBONA + number of constraint bonds. AMBER codes no longer support constraints in the topology file
-    NBONA: u64,
-
-    /// MTHETA + number of constraint angles. AMBER codes no longer support constraints in the topology file
-    NTHETA: u64,
-
-    /// MPHIA + number of constraint torsions. AMBER codes no longer support constraints in the topology file
-    NPHIA: u64,
-
-    /// Number of unique bond types.
-    NUMBND: u64,
-
-    /// Number of unique angle types.
-    NUMANG: u64,
-
-    /// Number of unique torsion types.
-    NPTRA: u64,
-
-    /// Number of SOLTY terms. Currently unused.
-    NATYP: u64,
-
-    /// Number of distinct 10-12 hydrogen bond pair types. Modern AMBER force fields do not use a 10-12 potential
-    NPHB: u64,
-
-    /// Set to 1 if topology contains residue perturbation information. No AMBER codes support perturbed topologies anymore
-    IFPERT: u64,
-
-    /// Number of perturbed bonds. No AMBER codes support perturbed topologies anymore
-    NBPER: u64,
-
-    /// Number of perturbed angles. No AMBER codes support perturbed topologies anymore
-    NGPER: u64,
-
-    /// Number of perturbed torsions. No AMBER codes support perturbed topologies anymore
-    NDPER: u64,
-
-    /// Number of bonds in which both atoms are being perturbed. No AMBER codes support perturbed topologies anymore
-    MBPER: u64,
-
-    /// Number of angles in which all 3 atoms are being perturbed. No AMBER codes support perturbed topologies anymore
-    MGPER: u64,
-
-    /// Number of torsions in which all 4 atoms are being perturbed. No AMBER codes support perturbed topologies anymore
-    MDPER: u64,
-
-    /// Flag indicating whether a periodic box is present
-    IFBOX: PeriodicBox,
-
-    /// Number of atoms in the largest residue
-    NMXRS: u64,
-
-    /// Set to `true` if a solvent CAP is being used
-    IFCAP: bool,
-
-    /// Number of extra points in the topology file
-    NUMEXTRA: u64,
-
-    /// Number of PIMD slices or number of beads. It might not be present.
-    NCOPY: Option<u64>,
 }
 
 /// Get the symbol of an element, or an empty string if there is no element with this number.
@@ -1331,46 +1176,11 @@ impl AMBERTrajFormat {
                     }
                     line.clear();
 
-                    let ifbox = match values[27] {
-                        0 => PeriodicBox::None,
-                        1 => PeriodicBox::Orthorhombic,
-                        2 => PeriodicBox::TruncatedOctahedron,
-                        _ => PeriodicBox::None,
-                    };
-
                     pointers = Pointers {
                         NATOM: values[0],
-                        NTYPES: values[1],
                         NBONH: values[2],
                         MBONA: values[3],
-                        NTHETH: values[4],
-                        MTHETA: values[5],
-                        NPHIH: values[6],
-                        MPHIA: values[7],
-                        NHPARM: values[8],
-                        NPARM: values[9],
-                        NNB: values[10],
                         NRES: values[11],
-                        NBONA: values[12],
-                        NTHETA: values[13],
-                        NPHIA: values[14],
-                        NUMBND: values[15],
-                        NUMANG: values[16],
-                        NPTRA: values[17],
-                        NATYP: values[18],
-                        NPHB: values[19],
-                        IFPERT: values[20],
-                        NBPER: values[21],
-                        NGPER: values[22],
-                        NDPER: values[23],
-                        MBPER: values[24],
-                        MGPER: values[25],
-                        MDPER: values[26],
-                        IFBOX: ifbox,
-                        NMXRS: values[28],
-                        IFCAP: values[29] != 0,
-                        NUMEXTRA: values[30],
-                        NCOPY: values.get(31).copied(),
                     };
                 }
                 Section::AtomName => read_into!(Char, atom_names, pointers.NATOM),
@@ -1381,43 +1191,7 @@ impl AMBERTrajFormat {
                 Section::ResiduePointer => read_into!(Int, residue_pointers, pointers.NRES),
                 Section::BondsIncHydrogen => read_into!(Int, bonds_h, pointers.NBONH * 3),
                 Section::BondsWithoutHydrogen => read_into!(Int, bonds_noh, pointers.MBONA * 3),
-                Section::AtomTypeIndex
-                | Section::NumberExcludedAtoms
-                | Section::NonbondedParmIndex
-                | Section::BondForceConstant
-                | Section::BondEquilValue
-                | Section::AngleForceConstant
-                | Section::AngleEquilValue
-                | Section::DihedralForceConstant
-                | Section::DihedralPeriodicity
-                | Section::DihedralPhase
-                | Section::SceeScaleFactor
-                | Section::ScnbScaleFactor
-                | Section::Solty
-                | Section::LennardJonesAcoef
-                | Section::LennardJonesBcoef
-                | Section::AnglesIncHydrogen
-                | Section::AnglesWithoutHydrogen
-                | Section::DihedralsIncHydrogen
-                | Section::DihedralsWithoutHydrogen
-                | Section::ExcludedAtomsList
-                | Section::HbondAcoef
-                | Section::HbondBcoef
-                | Section::HBCut
-                | Section::AmberAtomType
-                | Section::TreeChainClassification
-                | Section::JoinArray
-                | Section::Irotat
-                | Section::SolventPointers
-                | Section::AtomsPerMolecule
-                | Section::BoxDimensions
-                | Section::CapInfo
-                | Section::CapInfo2
-                | Section::RadiusSet
-                | Section::Radii
-                | Section::Ipol
-                | Section::Screen
-                | Section::Polarizability => {
+                Section::Ignored => {
                     end = Self::skip_section(&mut line, &mut reader, &mut already_read_flag_header);
                 }
             }
