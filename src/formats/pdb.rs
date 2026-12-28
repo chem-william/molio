@@ -246,6 +246,7 @@ pub(crate) fn encode_hybrid36(width: usize, value: i64) -> String {
     "*".repeat(width)
 }
 
+#[derive(Default)]
 pub struct PDBFormat {
     /// Residue information in the current step
     pub residues: Vec<(FullResidueId, Residue)>,
@@ -267,12 +268,6 @@ pub struct PDBFormat {
 
     /// Number of models read/written to the file
     models: usize,
-}
-
-impl Default for PDBFormat {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl PDBFormat {
@@ -654,17 +649,6 @@ impl PDBFormat {
         };
 
         self.secinfo.insert(start, (end, "extended"));
-    }
-
-    #[must_use]
-    pub fn new() -> Self {
-        PDBFormat {
-            residues: Vec::new(),
-            atom_offsets: Vec::new(),
-            current_secinfo: None,
-            secinfo: BTreeMap::new(),
-            models: 0,
-        }
     }
 
     fn chain_ended(&mut self, frame: &mut Frame) {

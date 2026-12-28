@@ -298,7 +298,7 @@ impl FormatReader {
             #[cfg(feature = "xyz")]
             FormatKind::Xyz => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(path, PDBFormat::default())?)),
             #[cfg(feature = "smi")]
             FormatKind::Smi => Ok(Self::Smi(TextReader::open(path, SMIFormat)?)),
             #[cfg(feature = "sdf")]
@@ -391,7 +391,7 @@ impl FormatWriter {
             #[cfg(feature = "xyz")]
             FormatKind::Xyz => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::Pdb => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::default())?)),
             #[cfg(feature = "smi")]
             FormatKind::Smi => Ok(Self::Smi(TextWriter::create(path, SMIFormat)?)),
             #[cfg(feature = "sdf")]
