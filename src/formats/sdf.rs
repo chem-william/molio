@@ -8,7 +8,7 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
 
-use crate::property::matrix_to_columns;
+use crate::property::{join_values, matrix_to_columns};
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
     error::{Error, Result},
@@ -35,8 +35,7 @@ pub struct SDFFormat;
 
 /// Write the numbers of a property value on a single line, separated by spaces.
 fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
-    let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
-    writeln!(writer, "{}\n", values.join(" "))?;
+    writeln!(writer, "{}\n", join_values(values))?;
     Ok(())
 }
 

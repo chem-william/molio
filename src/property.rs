@@ -531,6 +531,17 @@ pub(crate) fn matrix_to_columns(matrix: &[[f64; 3]; 3]) -> [f64; 9] {
     std::array::from_fn(|i| matrix[i % 3][i / 3])
 }
 
+/// Formats `values` with all their digits and separated by spaces, which is
+/// how the text formats store the values of a vector or a matrix.
+#[cfg(any(feature = "xyz", feature = "sdf"))]
+pub(crate) fn join_values(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|value| format!("{value:?}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use assert_approx_eq::assert_approx_eq;

@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::Codec;
 use crate::frame::Frame;
-use crate::property::{Property, PropertyKind, matrix_to_columns};
+use crate::property::{Property, PropertyKind, join_values, matrix_to_columns};
 use crate::unit_cell::{self, UnitCell};
 use log::warn;
 use std::collections::{BTreeMap, HashSet};
@@ -295,14 +295,6 @@ impl XYZFormat {
         all_properties.into_iter().collect()
     }
 
-    fn join_values(values: &[f64]) -> String {
-        values
-            .iter()
-            .map(|value| format!("{value:?}"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
-
     fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> String {
         let mut result = "Properties=species:S:1:pos:R:3".to_string();
 
@@ -330,12 +322,7 @@ impl XYZFormat {
                 .unit_cell()
                 .matrix()
                 .map(|row| row.map(|m| if m.abs() < 1e-12 { 0.0 } else { m }));
-            write!(
-                result,
-                " Lattice=\"{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\"",
-                m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]
-            )
-            .unwrap();
+            write!(result, " Lattice=\"{}\"", join_values(m.as_flattened())).unwrap();
         }
 
         // sort properties to have reproducible output
@@ -378,24 +365,19 @@ impl XYZFormat {
                 Property::Integer(value) => write!(result, "{value}").unwrap(),
                 Property::Double(value) => write!(result, "{value:?}").unwrap(),
                 Property::Vector3D(vector) => {
-                    write!(result, "\"{}\"", Self::join_values(vector)).unwrap();
+                    write!(result, "\"{}\"", join_values(vector)).unwrap();
                 }
                 Property::Matrix3x3(matrix) => {
-                    write!(
-                        result,
-                        "\"{}\"",
-                        Self::join_values(&matrix_to_columns(matrix))
-                    )
-                    .unwrap();
+                    write!(result, "\"{}\"", join_values(&matrix_to_columns(matrix))).unwrap();
                 }
                 Property::VectorXD(vector) => {
                     let values = match (item.0, vector.as_slice()) {
                         // ASE uses these six components for the stress, but in extended XYZ it
                         // only accepts the full matrix.
                         ("stress", &[xx, yy, zz, yz, xz, xy]) => {
-                            Self::join_values(&[xx, xy, xz, xy, yy, yz, xz, yz, zz])
+                            join_values(&[xx, xy, xz, xy, yy, yz, xz, yz, zz])
                         }
-                        (_, values) => Self::join_values(values),
+                        (_, values) => join_values(values),
                     };
                     write!(result, "\"{values}\"").unwrap();
                 }
