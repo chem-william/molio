@@ -703,15 +703,8 @@ fn is_possible_mass(symbol: &str, weight: f64, mass: f64) -> bool {
 fn symbol_from_mass(mass: f64) -> &'static str {
     atomic_weights()
         .min_by(|a, b| (a.0 - mass).abs().partial_cmp(&(b.0 - mass).abs()).unwrap())
-        .and_then(|(m, sym)| {
-            let diff = (m - mass).abs();
-            if diff > MASS_TOLERANCE {
-                None
-            } else {
-                Some(sym)
-            }
-        })
-        .map_or("", |sym| sym)
+        .filter(|(weight, _)| (weight - mass).abs() <= MASS_TOLERANCE)
+        .map_or("", |(_, symbol)| symbol)
 }
 
 impl AMBERTrajFormat {
