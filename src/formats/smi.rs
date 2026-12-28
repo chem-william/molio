@@ -21,16 +21,7 @@ use yowl::read::Trace;
 use yowl::read::read;
 
 /// Currently, we're not handling '`CurlySMILES`'
-#[derive(Default)]
-pub struct SMIFormat {
-    /// Residue information in the current step
-    pub residues: Vec<Residue>,
-
-    first_atom: bool,
-    previous_atom: usize,
-    current_atom: usize,
-    current_bond_order: BondOrder,
-}
+pub struct SMIFormat;
 
 /// A step in writing a molecule as SMILES.
 enum WriteStep {
@@ -88,24 +79,6 @@ impl SMIFormat {
 
     fn is_chirality_tag(s: &str) -> bool {
         matches!(s, "TH" | "SP" | "TB" | "OH" | "AL")
-    }
-
-    fn add_atom<'a>(&'a mut self, topology: &'a mut Topology, atom_name: &'a str) -> &'a mut Atom {
-        let new_atom_idx = topology.len();
-        topology.add_atom(Atom::new(atom_name));
-
-        if !self.first_atom {
-            self.current_atom += 1;
-        }
-
-        self.first_atom = false;
-        self.previous_atom = self.current_atom;
-        self.current_bond_order = BondOrder::Single;
-        self.residues
-            .last_mut()
-            .expect("at least one residue")
-            .add_atom(new_atom_idx);
-        &mut topology[new_atom_idx]
     }
 
     fn find_rings(adj_list: &[Vec<usize>]) -> HashMap<usize, usize> {
@@ -406,17 +379,9 @@ impl SMIFormat {
 // CCl.[O-]>C(Cl)Cl>CO.[Cl-]
 impl Codec for SMIFormat {
     fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
-        self.residues.clear();
-
         let mut frame = Frame::new();
         let mut topology = Topology::default();
-        // TODO: this only needs to be mutable if we handle "<" and ">"
-        let groupid = 1;
-        self.current_atom = 0;
-        self.previous_atom = 0;
-        self.first_atom = true;
-        self.current_bond_order = BondOrder::Single;
-        self.residues.push(Residue::new(format!("group {groupid}")));
+        let mut residues = vec![Residue::new("group 1")];
 
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -458,7 +423,7 @@ impl Codec for SMIFormat {
             // is the mirror of the SMILES' parent -> child
             yowl_atom.kind.invert_configuration();
 
-            if !self.first_atom {
+            if i > 0 {
                 // XXX: `yowl` does not emit information about '.' (that is, splits), we
                 // manually parse part of the SMILES to add the residues
                 let prev_range_end = trace.atom(i - 1).unwrap().end;
@@ -466,75 +431,62 @@ impl Codec for SMIFormat {
                 if curr_range_start - prev_range_end > 1 {
                     let check_hole = &smiles[prev_range_end + 1..curr_range_start];
                     if check_hole == "." {
-                        self.residues.push(Residue::new(format!("group {groupid}")));
+                        residues.push(Residue::new("group 1"));
                     }
                 }
             }
-            match yowl_atom.kind {
-                AtomKind::Symbol(Symbol::Star) => {
-                    self.add_atom(&mut topology, "*");
+
+            let symbol = match yowl_atom.kind {
+                AtomKind::Symbol(symbol) | AtomKind::Bracket { symbol, .. } => symbol,
+            };
+            let (name, is_aromatic) = match symbol {
+                Symbol::Star => ("*", false),
+                Symbol::Aliphatic(element) => (element.symbol(), false),
+                Symbol::Aromatic(element) => (element.symbol(), true),
+            };
+            let mut new_atom = Atom::new(name);
+            if is_aromatic {
+                new_atom.properties.insert("is_aromatic", true);
+            }
+
+            if let AtomKind::Bracket {
+                isotope,
+                configuration,
+                hcount,
+                charge,
+                map,
+                ..
+            } = yowl_atom.kind
+            {
+                if let Some(isotope) = isotope {
+                    new_atom.mass = f64::from(isotope.mass_number());
                 }
-                AtomKind::Symbol(Symbol::Aliphatic(element)) => {
-                    self.add_atom(&mut topology, element.symbol());
-                }
-                AtomKind::Symbol(Symbol::Aromatic(element)) => {
-                    let new_atom = self.add_atom(&mut topology, element.symbol());
+
+                if let Some(hcount) = hcount {
                     new_atom
                         .properties
-                        .insert("is_aromatic".to_string(), Property::Bool(true));
+                        .insert("hydrogen_count", i64::from(u8::from(&hcount)));
                 }
-                AtomKind::Bracket {
-                    isotope,
-                    symbol,
-                    configuration,
-                    hcount,
-                    charge,
-                    map,
-                } => {
-                    let new_atom = match symbol {
-                        Symbol::Star => self.add_atom(&mut topology, "*"),
-                        Symbol::Aliphatic(element) => {
-                            self.add_atom(&mut topology, element.symbol())
-                        }
-                        Symbol::Aromatic(element) => {
-                            let new_atom = self.add_atom(&mut topology, element.symbol());
-                            new_atom
-                                .properties
-                                .insert("is_aromatic".to_string(), Property::Bool(true));
-                            new_atom
-                        }
-                    };
 
-                    if let Some(isotope) = isotope {
-                        new_atom.mass = f64::from(isotope.mass_number());
-                    }
+                if let Some(charge) = charge {
+                    new_atom.charge = f64::from(i8::from(charge));
+                }
 
-                    if let Some(hcount) = hcount {
-                        new_atom.properties.insert(
-                            "hydrogen_count".to_string(),
-                            Property::Integer(i64::from(u8::from(&hcount))),
-                        );
-                    }
+                if let Some(map) = map {
+                    new_atom.properties.insert("smiles_class", map.to_string());
+                }
 
-                    if let Some(charge) = charge {
-                        new_atom.charge = f64::from(i8::from(charge));
-                    }
-
-                    if let Some(map) = map {
-                        new_atom.properties.insert(
-                            "smiles_class".to_string(),
-                            Property::String(map.to_string()),
-                        );
-                    }
-
-                    if let Some(configuration) = configuration {
-                        new_atom.properties.insert(
-                            "chirality".to_string(),
-                            Property::String(configuration.to_string()),
-                        );
-                    }
+                if let Some(configuration) = configuration {
+                    new_atom
+                        .properties
+                        .insert("chirality", configuration.to_string());
                 }
             }
+            residues
+                .last_mut()
+                .expect("at least one residue")
+                .add_atom(topology.len());
+            topology.add_atom(new_atom);
 
             // For each neighbor index < i, add a bond.
             for j in &yowl_atom.bonds {
@@ -544,9 +496,9 @@ impl Codec for SMIFormat {
             }
         }
 
-        for residue in &mut self.residues {
+        for residue in residues {
             topology
-                .add_residue(residue.clone())
+                .add_residue(residue)
                 .expect("able to add residues to topology");
         }
 
