@@ -38,8 +38,8 @@ struct VariableWithScale {
 struct Variables {
     coordinates: Option<VariableWithScale>,
     velocities: Option<VariableWithScale>,
-    cell_lengths: Option<VariableWithScale>,
-    cell_angles: Option<VariableWithScale>,
+    /// The lengths and the angles of the unit cell.
+    cell: Option<(VariableWithScale, VariableWithScale)>,
     time: Option<VariableWithScale>,
 }
 
@@ -128,7 +128,7 @@ impl RecordWriter {
             (None, Some(_)) => warn!("this file has no time, it will not be saved"),
             _ => {}
         }
-        if let (Some(lengths), Some(angles)) = (&variables.cell_lengths, &variables.cell_angles) {
+        if let Some((lengths, angles)) = &variables.cell {
             self.set(&mut record, lengths, &cell.lengths())?;
             self.set(&mut record, angles, &cell.angles())?;
         } else if cell.shape() != CellShape::Infinite {
@@ -493,6 +493,37 @@ fn scale_for_time(units: &str) -> f64 {
     }
 }
 
+fn scale_for_angle(units: &str) -> f64 {
+    match units.to_lowercase().as_str() {
+        "" | "degrees" | "degree" => 1.0,
+        "radians" | "radian" => 180.0 / f64::consts::PI,
+        unknown => {
+            warn!("unknown unit ({unknown}) for angles");
+            1.0
+        }
+    }
+}
+
+/// Pairs `variable` with the factor that converts its values to the units of
+/// molio. `unit_scale` gives the factor for the `units` attribute of the
+/// variable, and `what` names the values in the logs.
+fn scaled_variable(
+    variable: &Variable,
+    what: &str,
+    unit_scale: fn(&str) -> f64,
+) -> Result<VariableWithScale> {
+    let mut scale = scale_factor(variable)?;
+    if let Some(units) = variable.get_attr_as_string("units") {
+        scale *= unit_scale(&units);
+    } else {
+        debug!("not scaling {what}");
+    }
+    Ok(VariableWithScale {
+        var: variable.clone(),
+        scale,
+    })
+}
+
 fn scale_factor(variable: &Variable) -> Result<f64> {
     if let Some(scale) = variable
         .get_attr_f32("scale_factor")
@@ -685,29 +716,16 @@ fn symbol_from_mass(mass: f64) -> &'static str {
 
 impl AMBERTrajFormat {
     fn read_cell(&mut self) -> Result<Option<UnitCell>> {
-        if self.variables.cell_lengths.is_none() || self.variables.cell_angles.is_none() {
+        let Some((cell_lengths, cell_angles)) = &self.variables.cell else {
             return Ok(None);
-        }
-        let convention = self.convention;
-        let index = self.index;
+        };
         let reader = self
             .reader
             .as_mut()
             .expect("reader should've been initialized");
 
-        let cell_lengths = self
-            .variables
-            .cell_lengths
-            .as_ref()
-            .expect("we just checked for None");
-        let lengths = read_triplet(reader, index, convention, cell_lengths)?;
-
-        let cell_angles = self
-            .variables
-            .cell_angles
-            .as_ref()
-            .expect("we just checked for None");
-        let angles = read_triplet(reader, index, convention, cell_angles)?;
+        let lengths = read_triplet(reader, self.index, self.convention, cell_lengths)?;
+        let angles = read_triplet(reader, self.index, self.convention, cell_angles)?;
 
         Ok(Some(UnitCell::from_lengths_angles(lengths, angles)?))
     }
@@ -739,98 +757,47 @@ impl AMBERTrajFormat {
             .size();
 
         // Get the variables actually defined in the file
-        let coordinates = if let Some(coordinates) = file_reader.data_set().get_var("coordinates") {
-            let mut coords = Some(VariableWithScale {
-                var: coordinates.clone(),
-                scale: scale_factor(coordinates)?,
-            });
-            if let Some(units) = coordinates.get_attr_as_string("units") {
-                coords.as_mut().expect("we just init'ed").scale *=
-                    scale_for_distance(units.as_str());
-            } else {
-                debug!("not scaling coordinates");
-            }
-            coords
+        let data_set = file_reader.data_set();
+        let coordinates = if let Some(coordinates) = data_set.get_var("coordinates") {
+            Some(scaled_variable(
+                coordinates,
+                "coordinates",
+                scale_for_distance,
+            )?)
         } else {
             warn!("the coordinates variable is not defined in this file.");
             None
         };
 
-        let velocities = if let Some(velocities) = file_reader.data_set().get_var("velocities") {
-            let mut velo = Some(VariableWithScale {
-                var: velocities.clone(),
-                scale: scale_factor(velocities)?,
-            });
-            if let Some(units) = velocities.get_attr_as_string("units") {
-                velo.as_mut().expect("we just init'ed").scale *= scale_for_velocity(units.as_str());
-            } else {
-                debug!("not scaling velocities");
-            }
-            velo
+        let velocities = if let Some(velocities) = data_set.get_var("velocities") {
+            Some(scaled_variable(
+                velocities,
+                "velocities",
+                scale_for_velocity,
+            )?)
         } else {
             debug!("the velocities variable is not defined in this file.");
             None
         };
 
-        let read_cell_lengths = file_reader.data_set().get_var("cell_lengths");
-        let read_cell_angles = file_reader.data_set().get_var("cell_angles");
-        let mut cell_lengths = None;
-        let mut cell_angles = None;
-        if let Some(read_cell_angles) = read_cell_angles
-            && let Some(read_cell_lengths) = read_cell_lengths
-        {
-            cell_lengths = Some(VariableWithScale {
-                var: read_cell_lengths.clone(),
-                scale: scale_factor(read_cell_lengths)?,
-            });
-            if let Some(units) = read_cell_lengths.get_attr_as_string("units") {
-                cell_lengths.as_mut().expect("we just init'ed it").scale *=
-                    scale_for_distance(units.as_str());
-            } else {
-                debug!("not scaling cell lengths");
-            }
-
-            cell_angles = Some(VariableWithScale {
-                var: read_cell_angles.clone(),
-                scale: scale_factor(read_cell_angles)?,
-            });
-            if let Some(units) = read_cell_angles.get_attr_as_string("units") {
-                let scaling_factor = match units.to_lowercase().as_str() {
-                    "" | "degrees" | "degree" => 1.0,
-                    "radians" | "radian" => 180.0 / f64::consts::PI,
-                    unknown => {
-                        warn!("unknown unit ({unknown}) for angles");
-                        1.0
-                    }
-                };
-                cell_angles.as_mut().expect("we just init'ed it").scale *= scaling_factor;
-            } else {
-                debug!("not scaling cell angles");
-            }
-        } else if read_cell_lengths.is_some() {
-            if read_cell_angles.is_none() {
+        let cell = match (
+            data_set.get_var("cell_lengths"),
+            data_set.get_var("cell_angles"),
+        ) {
+            (Some(lengths), Some(angles)) => Some((
+                scaled_variable(lengths, "cell lengths", scale_for_distance)?,
+                scaled_variable(angles, "cell angles", scale_for_angle)?,
+            )),
+            (Some(_), None) => {
                 return Err(Error::Generic(
                     "cell_lengths requires cell_angles to be defined".to_string(),
                 ));
             }
-            if coordinates.is_none() {
-                return Err(Error::Generic(
-                    "cell_lengths requires coordinates to be defined".to_string(),
-                ));
-            }
-        }
+            (None, _) => None,
+        };
 
-        let time = if let Some(time) = file_reader.data_set().get_var("time") {
-            let mut t = Some(VariableWithScale {
-                var: time.clone(),
-                scale: scale_factor(time)?,
-            });
-            if let Some(units) = time.get_attr_as_string("units") {
-                t.as_mut().expect("we just init'ed").scale *= scale_for_time(units.as_str());
-            } else {
-                debug!("not scaling time");
-            }
-            t
+        let time = if let Some(time) = data_set.get_var("time") {
+            Some(scaled_variable(time, "time", scale_for_time)?)
         } else {
             debug!("the time variable is not defined in this file.");
             None
@@ -839,8 +806,7 @@ impl AMBERTrajFormat {
         let variables = Variables {
             coordinates,
             velocities,
-            cell_lengths,
-            cell_angles,
+            cell,
             time,
         };
         let writer = match mode {
