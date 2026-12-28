@@ -36,7 +36,7 @@ use crate::formats::tng::TNGFormat;
 use crate::formats::xyz::XYZFormat;
 use crate::frame::Frame;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufReader, BufWriter, Seek, Write};
 use std::path::Path;
 
 /// Supported trajectory file formats.
@@ -204,7 +204,10 @@ impl<C: Codec> TextReader<C> {
             .frame_positions
             .get(index)
             .ok_or_else(|| Error::Generic("frame index out of bounds".to_string()))?;
-        self.reader.seek(SeekFrom::Start(position))?;
+        // A relative seek keeps the buffer when the frame starts inside of it.
+        let current = self.reader.stream_position()?;
+        self.reader
+            .seek_relative(position.cast_signed() - current.cast_signed())?;
         self.codec.read_next(&mut self.reader)
     }
 
