@@ -98,7 +98,7 @@ Velocities are converted to Å/ps, and all other values keep the units of ASE (e
 As for the other formats, it is an error if a unit cell is left-handed, or if it is orthorhombic but not aligned with the axes.
 
 ## Contributions
-[Contributions](https://github.com/chem-william/molio/edit/main/CONTRIBUTING.md) are very welcome! Please open an [issue](https://github.com/chem-william/molio/issues/new) to discuss bugs or new features.
+[Contributions](https://github.com/chem-william/molio/blob/main/CONTRIBUTING.md) are very welcome! Please open an [issue](https://github.com/chem-william/molio/issues/new) to discuss bugs or new features.
 
 ## Citation
 Consider citing the original [`chemfiles`](https://github.com/chemfiles/chemfiles/) library.
