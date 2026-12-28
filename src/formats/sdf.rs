@@ -7,6 +7,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
+use std::ops::Range;
 
 use crate::property::{join_values, matrix_to_columns};
 use crate::{atom::Atom, bond::BondOrder, property::Property};
@@ -39,6 +40,19 @@ fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
     Ok(())
 }
 
+/// Parses the numbers of atoms and bonds at the start of the counts line.
+fn parse_counts(line: &str) -> Result<(usize, usize)> {
+    let count = |columns: Range<usize>, what: &str| {
+        let text = &line[columns];
+        text.trim().parse::<usize>().map_err(|_| {
+            Error::Generic(format!(
+                "could not parse {what} count in SDF file: '{text}'"
+            ))
+        })
+    };
+    Ok((count(0..3, "atom")?, count(3..6, "bond")?))
+}
+
 impl Codec for SDFFormat {
     fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
         let mut line = String::new();
@@ -54,19 +68,7 @@ impl Codec for SDFFormat {
 
         line.clear();
         reader.read_line(&mut line)?;
-        let natoms = line[..3].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse atom count in SDF file: '{}'",
-                &line[..3]
-            ))
-        })?;
-
-        let nbonds = line[3..6].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse bond count in SDF file: '{}'",
-                &line[3..6]
-            ))
-        })?;
+        let (natoms, nbonds) = parse_counts(&line)?;
 
         frame.reserve(natoms);
         for _ in 0..natoms {
@@ -327,18 +329,7 @@ impl Codec for SDFFormat {
         let counts_line = std::str::from_utf8(&buf)
             .map_err(|_| Error::Generic("invalid UTF-8 in counts line".to_string()))?;
 
-        let natoms = counts_line[..3].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse atom count in SDF file: '{}'",
-                &counts_line[..3]
-            ))
-        })?;
-        let nbonds = counts_line[3..6].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse bond count in SDF file: '{}'",
-                &counts_line[3..6]
-            ))
-        })?;
+        let (natoms, nbonds) = parse_counts(counts_line)?;
 
         for _ in 0..(natoms + nbonds) {
             buf.clear();
