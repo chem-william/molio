@@ -373,9 +373,7 @@ impl Codec for SMIFormat {
         let name_part = parts.collect::<Vec<_>>().join(" ");
 
         if !name_part.is_empty() {
-            frame
-                .properties
-                .insert("name".to_string(), Property::String(name_part));
+            frame.properties.insert("name", name_part);
         }
 
         let smiles = smiles_part;
@@ -1065,9 +1063,7 @@ O.O.O
         trajectory.write(&frame).unwrap();
 
         frame.add_bond(0, 5, BondOrder::Up).unwrap();
-        frame
-            .properties
-            .insert("name".to_string(), Property::String("test".to_string()));
+        frame.properties.insert("name", "test");
         trajectory.write(&frame).unwrap();
 
         frame.add_atom(Atom::new("I"), [0.0, 0.0, 0.0]);
@@ -1082,55 +1078,28 @@ O.O.O
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("W"), [0.0, 0.0, 0.0]);
         frame[0].charge = 3.0;
-        frame[0]
-            .properties
-            .insert("hydrogen_count".to_string(), Property::Double(5.0));
-        frame[0].properties.insert(
-            "chirality".to_string(),
-            Property::String("CCW TX99".to_string()),
-        );
+        frame[0].properties.insert("hydrogen_count", 5.0);
+        frame[0].properties.insert("chirality", "CCW TX99");
 
         frame.add_atom(Atom::new("Cl"), [0.0, 0.0, 0.0]);
         frame[1].charge = -1.0;
         frame[1].mass = 35.0;
-        frame[1]
-            .properties
-            .insert("hydrogen_count".to_string(), Property::Double(-1.0)); // warning
-        frame[1].properties.insert(
-            "smiles_class".to_string(),
-            Property::String("35-chloride".to_string()),
-        ); // warning
-        frame[1]
-            .properties
-            .insert("chirality".to_string(), Property::String("CXX".to_string())); // warning
+        frame[1].properties.insert("hydrogen_count", -1.0); // warning
+        frame[1].properties.insert("smiles_class", "35-chloride"); // warning
+        frame[1].properties.insert("chirality", "CXX"); // warning
 
         frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
-        frame[2]
-            .properties
-            .insert("is_aromatic".to_string(), Property::Bool(true));
-        frame[2]
-            .properties
-            .insert("smiles_class".to_string(), Property::Integer(1));
-        frame[2]
-            .properties
-            .insert("hydrogen_count".to_string(), Property::Integer(1));
-        frame[2]
-            .properties
-            .insert("chirality".to_string(), Property::String("CCW".to_string()));
+        frame[2].properties.insert("is_aromatic", true);
+        frame[2].properties.insert("smiles_class", 1);
+        frame[2].properties.insert("hydrogen_count", 1);
+        frame[2].properties.insert("chirality", "CCW");
 
         frame.add_atom(Atom::new("Te"), [0.0, 0.0, 0.0]);
-        frame[3]
-            .properties
-            .insert("is_aromatic".to_string(), Property::Bool(true));
-        frame[3].properties.insert(
-            "chirality".to_string(),
-            Property::String("CCW SP3".to_string()),
-        );
+        frame[3].properties.insert("is_aromatic", true);
+        frame[3].properties.insert("chirality", "CCW SP3");
 
         frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
-        frame[4]
-            .properties
-            .insert("chirality".to_string(), Property::String("CW".to_string()));
+        frame[4].properties.insert("chirality", "CW");
 
         frame.add_bond(1, 2, BondOrder::Single).unwrap(); // in chemfiles, this was DATIVE_R
         frame.add_bond(2, 3, BondOrder::Single).unwrap(); // in chemfiles, this was DATIVE_L

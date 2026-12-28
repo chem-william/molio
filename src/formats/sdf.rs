@@ -47,9 +47,7 @@ impl Codec for SDFFormat {
 
         let name = line.trim();
         if !name.is_empty() {
-            frame
-                .properties
-                .insert("name".to_string(), Property::String(name.to_string()));
+            frame.properties.insert("name", name.to_string());
         }
         reader.read_line(&mut line)?; // Program line - skip it
         reader.read_line(&mut line)?; // Comment line - skip it
@@ -156,10 +154,9 @@ impl Codec for SDFFormat {
                 if property_name.is_empty() {
                     warn!("missing property name");
                 }
-                frame.properties.insert(
-                    property_name.clone(),
-                    Property::String(property_value.clone()),
-                );
+                frame
+                    .properties
+                    .insert(property_name.clone(), property_value.clone());
                 line.clear();
             } else if line.starts_with("$$$$") {
                 // Molecule ending block
@@ -675,10 +672,7 @@ $$$$
         frame.add_bond(0, 2, BondOrder::Single).unwrap();
         frame.add_bond(1, 2, BondOrder::Double).unwrap();
         frame.add_bond(2, 3, BondOrder::Triple).unwrap();
-        frame.properties.insert(
-            "string-property".to_string(),
-            Property::String("prop1".to_string()),
-        );
+        frame.properties.insert("string-property", "prop1");
         trajectory.write(&frame).unwrap();
 
         frame.add_atom(Atom::new("E"), [4.0, 5.0, 6.0]);
@@ -699,9 +693,7 @@ $$$$
 
         frame.add_bond(9, 10, BondOrder::Aromatic).unwrap();
         frame.add_bond(8, 9, BondOrder::Unknown).unwrap();
-        frame
-            .properties
-            .insert("name".to_string(), Property::String("TEST".to_string()));
+        frame.properties.insert("name", "TEST");
         trajectory.write(&frame).unwrap();
 
         frame.clear_bonds();
@@ -713,25 +705,16 @@ $$$$
 
         // name is too long for SDF specification
         let mut frame = Frame::new();
-        frame.properties.insert("name".to_string(), Property::String("abc dfe ghi jkl mno pqr stu vwx yz 123 456 789 ABC DFE GHI JKL MNO PQR STU VWX YZ 123 456 789".to_string()));
+        frame.properties.insert("name", "abc dfe ghi jkl mno pqr stu vwx yz 123 456 789 ABC DFE GHI JKL MNO PQR STU VWX YZ 123 456 789");
         trajectory.write(&frame).unwrap();
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, EXPECTED);
 
-        frame
-            .properties
-            .insert("float property".to_string(), Property::Double(1.23));
-        frame
-            .properties
-            .insert("integer property".to_string(), Property::Integer(-7));
-        frame
-            .properties
-            .insert("bool property".to_string(), Property::Bool(false));
-        frame.properties.insert(
-            "vector property".to_string(),
-            Property::Vector3D([1.0, 2.0, 3.0]),
-        );
+        frame.properties.insert("float property", 1.23);
+        frame.properties.insert("integer property", -7);
+        frame.properties.insert("bool property", false);
+        frame.properties.insert("vector property", [1.0, 2.0, 3.0]);
         trajectory.write(&frame).unwrap();
 
         // we have to check the properties separately as Properties is a HashMap thus
@@ -778,12 +761,8 @@ $$$$
         let matrix = Property::Matrix3x3([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.5]]);
         let vector = Property::VectorXD(vec![1.0, 2.5, 3.0, 4.0]);
         let mut frame = Frame::new();
-        frame
-            .properties
-            .insert("matrix".to_string(), matrix.clone());
-        frame
-            .properties
-            .insert("vector".to_string(), vector.clone());
+        frame.properties.insert("matrix", matrix.clone());
+        frame.properties.insert("vector", vector.clone());
 
         let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();

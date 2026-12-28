@@ -858,10 +858,7 @@ impl AMBERTrajFormat {
         }
 
         if !self.file_title.is_empty() {
-            frame.properties.insert(
-                "name".to_string(),
-                crate::property::Property::String(self.file_title.clone()),
-            );
+            frame.properties.insert("name", self.file_title.clone());
         }
 
         frame.resize(self.n_atoms)?;
@@ -901,9 +898,7 @@ impl AMBERTrajFormat {
                 time,
                 "invalid type for time variable",
             )?;
-            frame
-                .properties
-                .insert("time".to_string(), Property::Double(time_value));
+            frame.properties.insert("time", time_value);
         }
 
         if let Some(topology) = self.topology()? {
@@ -1655,13 +1650,8 @@ mod tests {
         let mut frame = Frame::from_unit_cell(
             UnitCell::from_lengths_angles([2.0, 3.0, 4.0], [80.0, 90.0, 120.0]).unwrap(),
         );
-        frame.properties.insert(
-            "name".to_string(),
-            crate::property::Property::String("Test Title 123".to_string()),
-        );
-        frame
-            .properties
-            .insert("time".to_string(), crate::property::Property::Double(2.0));
+        frame.properties.insert("name", "Test Title 123");
+        frame.properties.insert("time", 2.0);
         frame.add_velocities();
         for i in 0..4 {
             frame.add_atom_with_velocity(
@@ -1677,7 +1667,7 @@ mod tests {
     #[test]
     fn write_integer_time() {
         let mut frame = generate_frame();
-        frame.properties.insert("time".to_string(), 3);
+        frame.properties.insert("time", 3);
         let file = Builder::new().suffix(".nc").tempfile().unwrap();
         let mut trajectory = Trajectory::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();

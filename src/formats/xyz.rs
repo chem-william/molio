@@ -762,12 +762,8 @@ F 4.0 5.0 6.0
         // Write the expected content into the temp file
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
         let mut frame = Frame::new();
-        frame
-            .properties
-            .insert("name".to_string(), Property::String("Test".to_string()));
-        frame
-            .properties
-            .insert("stress".to_string(), Property::Matrix3x3([[0.0; 3]; 3]));
+        frame.properties.insert("name", "Test");
+        frame.properties.insert("stress", [[0.0; 3]; 3]);
         let atom = Atom::with_symbol("A", "O");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -778,112 +774,50 @@ F 4.0 5.0 6.0
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
 
         // atomic properties
-        frame[0]
-            .properties
-            .insert("string".to_string(), Property::String("atom_0".to_string()));
-        frame[1]
-            .properties
-            .insert("string".to_string(), Property::String("atom_1".to_string()));
-        frame[2]
-            .properties
-            .insert("string".to_string(), Property::String("atom_2".to_string()));
-        frame[3]
-            .properties
-            .insert("string".to_string(), Property::String("atom_2".to_string()));
+        frame[0].properties.insert("string", "atom_0");
+        frame[1].properties.insert("string", "atom_1");
+        frame[2].properties.insert("string", "atom_2");
+        frame[3].properties.insert("string", "atom_2");
 
-        frame[0]
-            .properties
-            .insert("bool".to_string(), Property::Bool(true));
-        frame[1]
-            .properties
-            .insert("bool".to_string(), Property::Bool(false));
-        frame[2]
-            .properties
-            .insert("bool".to_string(), Property::Bool(true));
-        frame[3]
-            .properties
-            .insert("bool".to_string(), Property::Bool(true));
+        frame[0].properties.insert("bool", true);
+        frame[1].properties.insert("bool", false);
+        frame[2].properties.insert("bool", true);
+        frame[3].properties.insert("bool", true);
 
-        frame[0]
-            .properties
-            .insert("double".to_string(), Property::Double(10.0));
-        frame[1]
-            .properties
-            .insert("double".to_string(), Property::Double(11.0));
-        frame[2]
-            .properties
-            .insert("double".to_string(), Property::Double(12.0));
-        frame[3]
-            .properties
-            .insert("double".to_string(), Property::Double(13.0));
+        frame[0].properties.insert("double", 10.0);
+        frame[1].properties.insert("double", 11.0);
+        frame[2].properties.insert("double", 12.0);
+        frame[3].properties.insert("double", 13.0);
 
-        frame[0]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([10.0, 20.0, 30.0]));
-        frame[1]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([11.0, 21.0, 31.0]));
-        frame[2]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([12.0, 22.0, 32.0]));
-        frame[3]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([13.0, 23.0, 33.0]));
+        frame[0].properties.insert("vector", [10.0, 20.0, 30.0]);
+        frame[1].properties.insert("vector", [11.0, 21.0, 31.0]);
+        frame[2].properties.insert("vector", [12.0, 22.0, 32.0]);
+        frame[3].properties.insert("vector", [13.0, 23.0, 33.0]);
 
         // not saved, bad property name
-        frame[0]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
-        frame[1]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
-        frame[2]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
-        frame[3]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
+        frame[0].properties.insert("value with spaces", 0.0);
+        frame[1].properties.insert("value with spaces", 0.0);
+        frame[2].properties.insert("value with spaces", 0.0);
+        frame[3].properties.insert("value with spaces", 0.0);
 
         // not saved, different types
-        frame[0]
-            .properties
-            .insert("value".to_string(), Property::Double(0.0));
-        frame[1]
-            .properties
-            .insert("value".to_string(), Property::String("0.0".to_string()));
-        frame[2]
-            .properties
-            .insert("value".to_string(), Property::Bool(false));
-        frame[3]
-            .properties
-            .insert("value".to_string(), Property::Double(0.0));
+        frame[0].properties.insert("value", 0.0);
+        frame[1].properties.insert("value", "0.0");
+        frame[2].properties.insert("value", false);
+        frame[3].properties.insert("value", 0.0);
 
         trajectory.write(&frame).unwrap();
 
         frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0]).unwrap());
-        frame
-            .properties
-            .insert("is_open".to_string(), Property::Bool(false));
-        frame
-            .properties
-            .insert("speed".to_string(), Property::Double(33.4));
-        frame
-            .properties
-            .insert("direction".to_string(), Property::Vector3D([1.0, 0.0, 2.0]));
-        frame
-            .properties
-            .insert("with space".to_string(), Property::Bool(true));
-        frame
-            .properties
-            .insert("quotes'".to_string(), Property::Bool(true));
-        frame
-            .properties
-            .insert("quotes\"".to_string(), Property::Bool(true));
+        frame.properties.insert("is_open", false);
+        frame.properties.insert("speed", 33.4);
+        frame.properties.insert("direction", [1.0, 0.0, 2.0]);
+        frame.properties.insert("with space", true);
+        frame.properties.insert("quotes'", true);
+        frame.properties.insert("quotes\"", true);
 
         // properties with two types of quotes are skipped
-        frame
-            .properties
-            .insert("all_quotes'\"".to_string(), Property::Bool(true));
+        frame.properties.insert("all_quotes'\"", true);
 
         let atom = Atom::new("E");
         frame.add_atom(atom, [4.0, 5.0, 6.0]);
@@ -955,9 +889,7 @@ X 0.0 0.0 0.0
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("H"), [0.0; 3]);
         for (key, value) in [("value", "a\nb"), ("k\ney", "x"), ("kept", "a b")] {
-            frame
-                .properties
-                .insert(key.to_string(), Property::String(value.to_string()));
+            frame.properties.insert(key.to_string(), value.to_string());
         }
 
         let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
@@ -982,9 +914,7 @@ X 0.0 0.0 0.0
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("H"), [0.0; 3]);
         for (key, value) in properties {
-            frame
-                .properties
-                .insert(key.to_string(), Property::String(value.to_string()));
+            frame.properties.insert(key.to_string(), value.to_string());
         }
 
         let named_tmpfile = Builder::new()
