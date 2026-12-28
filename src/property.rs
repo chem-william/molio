@@ -471,18 +471,7 @@ impl Property {
                 .parse()
                 .map(Property::Double)
                 .map_err(|e| Error::Generic(format!("failed to parse number: {e}"))),
-            PropertyKind::Vector3D => {
-                let mut vector = [0.0; 3];
-                let components: [&str; 3] = split_components(value, "Vector3D")?;
-                for ((entry, component), axis) in
-                    vector.iter_mut().zip(components).zip("xyz".chars())
-                {
-                    *entry = component.parse().map_err(|e| {
-                        Error::Generic(format!("failed to parse {axis} component: {e}"))
-                    })?;
-                }
-                Ok(Property::Vector3D(vector))
-            }
+            PropertyKind::Vector3D => Self::parse_vector3d(split_components(value, "Vector3D")?),
             PropertyKind::Matrix3x3 => {
                 let components: [&str; 9] = split_components(value, "Matrix3x3")?;
                 let values = parse_components(components, "matrix")?;
@@ -492,6 +481,21 @@ impl Property {
                 parse_components(value.split_whitespace(), "vector").map(Property::VectorXD)
             }
         }
+    }
+
+    /// Parses the x, y and z `components` into a [`Property::Vector3D`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a component is not a number.
+    pub(crate) fn parse_vector3d(components: [&str; 3]) -> Result<Property> {
+        let mut vector = [0.0; 3];
+        for ((entry, component), axis) in vector.iter_mut().zip(components).zip("xyz".chars()) {
+            *entry = component
+                .parse()
+                .map_err(|e| Error::Generic(format!("failed to parse {axis} component: {e}")))?;
+        }
+        Ok(Property::Vector3D(vector))
     }
 }
 

@@ -47,20 +47,15 @@ impl XYZFormat {
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
     ) -> Result<()> {
+        let mut next = || tokens.next().ok_or(Error::MissingToken);
         for &(ref name, kind) in properties {
-            if kind == PropertyKind::Vector3D {
-                // For Vector3D, collect all three components first
-                let x = tokens.next().ok_or(Error::MissingToken)?;
-                let y = tokens.next().ok_or(Error::MissingToken)?;
-                let z = tokens.next().ok_or(Error::MissingToken)?;
-                let value = format!("{x} {y} {z}");
-                let property = Property::parse_value(&value, kind)?;
-                atom.properties.insert(name.clone(), property);
+            let property = if kind == PropertyKind::Vector3D {
+                // The three columns of a vector are one property
+                Property::parse_vector3d([next()?, next()?, next()?])?
             } else {
-                let value = tokens.next().ok_or(Error::MissingToken)?;
-                let property = Property::parse_value(value, kind)?;
-                atom.properties.insert(name.clone(), property);
-            }
+                Property::parse_value(next()?, kind)?
+            };
+            atom.properties.insert(name.clone(), property);
         }
 
         Ok(())
