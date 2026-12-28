@@ -662,9 +662,9 @@ impl PDBFormat {
                 continue;
             };
 
-            let mut atom_name_to_index = HashMap::<String, usize>::new();
+            let mut atom_name_to_index = HashMap::<&str, usize>::new();
             for atom in residue {
-                atom_name_to_index.insert(frame[atom].name.clone(), atom);
+                atom_name_to_index.insert(frame[atom].name.as_str(), atom);
             }
 
             let amide_nitrogen = atom_name_to_index.get("N");
@@ -706,12 +706,10 @@ impl PDBFormat {
             }
 
             // A special case missed by the standards committee??
-            if atom_name_to_index.contains_key("HO5'")
-                && let (Some(&ho5), Some(&o5)) = (
-                    atom_name_to_index.get("HO5'"),
-                    atom_name_to_index.get("O5'"),
-                )
-            {
+            if let (Some(&ho5), Some(&o5)) = (
+                atom_name_to_index.get("HO5'"),
+                atom_name_to_index.get("O5'"),
+            ) {
                 bonds_to_add.push((ho5, o5));
             }
 

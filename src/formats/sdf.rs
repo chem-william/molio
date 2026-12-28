@@ -227,11 +227,11 @@ impl Codec for SDFFormat {
         )?;
 
         for (atom, pos) in topology.atoms().iter().zip(frame.positions()) {
-            let mut symbol = atom.symbol.clone();
-
-            if symbol.is_empty() || symbol.len() > 3 {
-                symbol = "Xxx".to_string();
-            }
+            let symbol = if atom.symbol.is_empty() || atom.symbol.len() > 3 {
+                "Xxx"
+            } else {
+                &atom.symbol
+            };
 
             let charge_int = atom.charge.trunc() as i64;
             let charge_code = match charge_int {
@@ -251,27 +251,22 @@ impl Codec for SDFFormat {
             writeln!(
                 writer,
                 "{:>10.4}{:>10.4}{:>10.4} {:3} 0{:3}  0  0  0  0  0  0  0  0  0  0",
-                pos[0],
-                pos[1],
-                pos[2],
-                symbol.clone(),
-                charge_code
+                pos[0], pos[1], pos[2], symbol, charge_code
             )?;
         }
 
         for (bond, order) in topology.bonds() {
             let bond_order = match order {
-                BondOrder::Single => "  1".to_string(),
-                BondOrder::Double => "  2".to_string(),
-                BondOrder::Triple => "  3".to_string(),
-                BondOrder::Aromatic => "  4".to_string(),
-                BondOrder::Unknown => "  8".to_string(),
-                _ => "  8".to_string(),
+                BondOrder::Single => 1,
+                BondOrder::Double => 2,
+                BondOrder::Triple => 3,
+                BondOrder::Aromatic => 4,
+                _ => 8,
             };
 
             writeln!(
                 writer,
-                "{:>3}{:>3}{}  0  0  0  0",
+                "{:>3}{:>3}{:>3}  0  0  0  0",
                 bond[0] + 1,
                 bond[1] + 1,
                 bond_order

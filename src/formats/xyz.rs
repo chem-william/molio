@@ -460,11 +460,11 @@ impl Codec for XYZFormat {
         )?;
 
         for (atom, pos) in frame.iter().zip(positions) {
-            let mut name = atom.name.clone();
-
-            if name.is_empty() {
-                name = "X".to_string();
-            }
+            let name = if atom.name.is_empty() {
+                "X"
+            } else {
+                &atom.name
+            };
             write!(writer, "{name} {:?} {:?} {:?}", pos[0], pos[1], pos[2])?;
 
             for property in &properties {

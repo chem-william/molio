@@ -11,6 +11,7 @@ use crate::residue::Residue;
 use crate::topology::Topology;
 use crate::{error::Result, format::Codec, frame::Frame};
 use log::warn;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
@@ -209,7 +210,7 @@ impl SMIFormat {
 
     fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> Result<()> {
         let mut needs_brackets = false;
-        let mut symbol = atom.symbol.clone();
+        let mut symbol = Cow::Borrowed(atom.symbol.as_str());
 
         // The mass must be an integer is the only check we need as all atoms in the
         // periodic table have non-integer masses. Therefore, if the the mass is
@@ -248,7 +249,7 @@ impl SMIFormat {
         needs_brackets |= charge_int.is_some();
 
         // Before the atom is printed, we must know if we are prining a property set.
-        if !SMIFormat::is_aliphatic_organic(symbol.as_str()) {
+        if !SMIFormat::is_aliphatic_organic(&symbol) {
             needs_brackets = true;
         }
 
@@ -264,7 +265,7 @@ impl SMIFormat {
             if symbol.len() > 1 {
                 needs_brackets = true;
             }
-            symbol = symbol.to_ascii_lowercase();
+            symbol = Cow::Owned(symbol.to_ascii_lowercase());
         }
 
         if needs_brackets {
