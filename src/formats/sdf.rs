@@ -217,7 +217,7 @@ impl Codec for SDFFormat {
             frame_name = &frame_name[..80];
         }
         writeln!(writer, "{frame_name}")?;
-        // // TODO: this line can contain more data (file creation time and energy in particular)
+        // TODO: this line can contain more data (file creation time and energy in particular)
         writeln!(writer)?;
         writeln!(writer, "created by molio")?;
         writeln!(

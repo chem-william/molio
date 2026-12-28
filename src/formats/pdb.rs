@@ -1007,8 +1007,6 @@ impl Codec for PDBFormat {
         let mut max_resid = residues.iter().filter_map(|r| r.id).fold(0, i64::max);
 
         // Used to skip writing unnecessary connect record
-        // use std::deque because std::vector<bool> have a surprising behavior due
-        // to C++ standard requiring it to pack multiple bool in a byte
         let mut is_atom_record = vec![false; frame.len()];
 
         // Used for writing TER records.
@@ -1072,7 +1070,6 @@ impl Codec for PDBFormat {
                 resinfo.resname,
                 resinfo.chainid,
                 resinfo.resid,
-                // 444,
                 resinfo.insertion_code,
                 pos[0],
                 pos[1],
