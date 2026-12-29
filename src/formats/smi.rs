@@ -9,7 +9,11 @@ use crate::bond::BondOrder;
 use crate::property::Property;
 use crate::residue::Residue;
 use crate::topology::Topology;
-use crate::{error::Result, format::Codec, frame::Frame};
+use crate::{
+    error::{Error, Result},
+    format::Codec,
+    frame::Frame,
+};
 use log::warn;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -76,6 +80,37 @@ impl SMIFormat {
             s,
             "B" | "C" | "N" | "O" | "S" | "P" | "F" | "Cl" | "Br" | "I" | "H"
         )
+    }
+
+    /// Checks the chirality tags, like `TH1` in `[C@TH1]`, that make `yowl` panic:
+    /// the ones without a second letter, and all but `TH1` and `TH2` for an atom
+    /// with hydrogens.
+    fn check_chirality_tags(smiles: &str) -> Result<()> {
+        for (position, _) in smiles.match_indices('@') {
+            let tag = &smiles[position + 1..];
+            if !tag.starts_with(['A', 'O', 'S', 'T']) {
+                continue;
+            }
+            let error = |problem: &str| {
+                Err(Error::Generic(format!(
+                    "could not parse the SMILES '{smiles}': {problem} at character {position}"
+                )))
+            };
+
+            let Some((name, rest)) = tag
+                .split_at_checked(2)
+                .filter(|(name, _)| Self::is_chirality_tag(name))
+            else {
+                return error("unknown chirality");
+            };
+            let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            let number = &rest[..rest.len() - after.len()];
+            let is_supported = name == "TH" && matches!(number, "1" | "2");
+            if !is_supported && after.starts_with('H') && !after.starts_with("H0") {
+                return error("unsupported chirality of an atom with hydrogens");
+            }
+        }
+        Ok(())
     }
 
     fn is_chirality_tag(s: &str) -> bool {
@@ -227,7 +262,8 @@ impl SMIFormat {
         let chirality = atom
             .properties
             .get("chirality")
-            .map_or("", Property::expect_string);
+            .and_then(Property::as_string)
+            .unwrap_or_default();
         if !chirality.is_empty() {
             needs_brackets = true;
         }
@@ -259,8 +295,8 @@ impl SMIFormat {
         let is_aromatic = atom
             .properties
             .get("is_aromatic")
-            .unwrap_or(&Property::Bool(false))
-            .expect_bool();
+            .and_then(Property::as_bool)
+            .unwrap_or_default();
         if is_aromatic {
             // We need to print brackets for aromatic Te, Se, As, and Si
             // Note, we allow aromatic Boron to be bare (no brackets) in following
@@ -378,9 +414,12 @@ impl Codec for SMIFormat {
 
         let smiles = smiles_part;
 
+        SMIFormat::check_chirality_tags(smiles)?;
+
         let mut builder = Builder::default();
         let mut trace = Trace::default();
-        read(smiles, &mut builder, Some(&mut trace)).expect("Failed to parse SMILES");
+        read(smiles, &mut builder, Some(&mut trace))
+            .map_err(|e| Error::Generic(format!("could not parse the SMILES '{smiles}': {e}")))?;
         let built_smiles = builder.build();
 
         let Ok(mut parsed_smiles) = built_smiles else {
@@ -960,51 +999,81 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Character(2)")]
-    fn bad_element() {
-        let path = Path::new("./src/tests-data/smi/bad_element.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
-        trajectory.read().unwrap().unwrap();
+    fn malformed_smiles() {
+        for (file, message) in [
+            ("bad_element", "'CCW': Unexpected character: 2"),
+            ("bad_paren", "'C(H)N(C': Unexpected character: 2"),
+            (
+                "bad_percentage_sign",
+                "'c%05cccc%5': Unexpected end of input",
+            ),
+            ("bad_ring", "'C(H)N(C)C4C': Unexpected character: 2"),
+            ("bad_symbol", "'CCC`CC^': Unexpected character: 3"),
+            (
+                "misplaced_property",
+                "'CC@(F)(Cl)(Br)': Unexpected character: 2",
+            ),
+        ] {
+            let path = format!("./src/tests-data/smi/{file}.smi");
+            let mut trajectory = Trajectory::open(path).unwrap();
+            let error = trajectory.read().unwrap_err().to_string();
+            assert!(error.contains(message), "{file}: {error}");
+        }
     }
 
     #[test]
-    #[should_panic(expected = "Character(2)")]
-    fn bad_paren() {
-        let path = Path::new("./src/tests-data/smi/bad_paren.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
-        trajectory.read().unwrap().unwrap();
+    fn malformed_or_unsupported_chirality() {
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let read = |smiles: &str| {
+            std::fs::write(file.path(), smiles).unwrap();
+            Trajectory::open(file.path()).unwrap().read_at(0)
+        };
+        for smiles in ["C[C@T](F)Cl", "C[C@A", "C[C@O1]", "C[C@Sé]"] {
+            let error = read(smiles).unwrap_err().to_string();
+            assert!(
+                error.contains("unknown chirality at character 3"),
+                "{error}"
+            );
+        }
+
+        for smiles in ["C[Co@SP1H](F)Cl", "[Co@OH12H2](F)Cl", "C[C@THH](F)Cl"] {
+            let error = read(smiles).unwrap_err().to_string();
+            assert!(error.contains("unsupported chirality"), "{error}");
+        }
+
+        for smiles in [
+            "C[C@H](F)Cl",
+            "C[C@@H](F)Cl",
+            "C[C@TH1H](F)Cl",
+            "C[Co@SP1](F)Cl",
+            "C[Co@SP1H0](F)Cl",
+        ] {
+            assert_eq!(read(smiles).unwrap().len(), 4, "{smiles}");
+        }
     }
 
     #[test]
-    #[should_panic(expected = "EndOfLine")]
-    fn bad_percentage() {
-        let path = Path::new("./src/tests-data/smi/bad_percentage_sign.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
-        trajectory.read().unwrap().unwrap();
+    fn reading_ends_after_a_malformed_smiles() {
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(file.path(), "C(((\nCC\n").unwrap();
+        let trajectory = Trajectory::open(file.path()).unwrap();
+        let sizes: Vec<_> = trajectory.map(|f| f.ok().map(|f| f.len())).collect();
+        assert_eq!(sizes, [None, Some(2)]);
     }
 
     #[test]
-    #[should_panic(expected = "Character(2)")]
-    fn bad_ring() {
-        let path = Path::new("./src/tests-data/smi/bad_ring.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
-        trajectory.read().unwrap().unwrap();
-    }
+    fn write_properties_of_another_kind() {
+        let mut atom = Atom::new("C");
+        atom.properties.insert("chirality", 1.5);
+        atom.properties.insert("is_aromatic", "yes");
+        let mut frame = Frame::new();
+        frame.add_atom(atom, [0.0; 3]);
 
-    #[test]
-    #[should_panic(expected = "Character(3)")]
-    fn bad_symbol() {
-        let path = Path::new("./src/tests-data/smi/bad_symbol.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
-        trajectory.read().unwrap().unwrap();
-    }
-
-    #[test]
-    #[should_panic(expected = "Character(2)")]
-    fn misplaced_property() {
-        let path = Path::new("./src/tests-data/smi/misplaced_property.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
-        trajectory.read().unwrap().unwrap();
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "C\n");
     }
 
     #[test]

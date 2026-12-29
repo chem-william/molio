@@ -315,24 +315,25 @@ fn read_triplet(
     convention: Convention,
     variable: &VariableWithScale,
 ) -> Result<[f64; 3]> {
-    match read_values(
+    let values = read_values(
         file_reader,
         index,
         convention,
         &variable.var,
         "invalid type for variable, expected f32/f64 data",
-    )? {
-        NumericData::F32(values) => Ok([
-            variable.scale * f64::from(values[0]),
-            variable.scale * f64::from(values[1]),
-            variable.scale * f64::from(values[2]),
-        ]),
-        NumericData::F64(values) => Ok([
-            variable.scale * values[0],
-            variable.scale * values[1],
-            variable.scale * values[2],
-        ]),
-    }
+    )?;
+    let triplet = match &values {
+        NumericData::F32(values) => values.first_chunk().map(|v: &[f32; 3]| v.map(f64::from)),
+        NumericData::F64(values) => values.first_chunk().copied(),
+    };
+    triplet
+        .map(|triplet| triplet.map(|value| variable.scale * value))
+        .ok_or_else(|| {
+            Error::Generic(format!(
+                "expected three values in the '{}' variable",
+                variable.var.name()
+            ))
+        })
 }
 
 fn read_scalar(
@@ -342,16 +343,23 @@ fn read_scalar(
     variable: &VariableWithScale,
     invalid_type_message: &str,
 ) -> Result<f64> {
-    match read_values(
+    let values = read_values(
         file_reader,
         index,
         convention,
         &variable.var,
         invalid_type_message,
-    )? {
-        NumericData::F32(values) => Ok(variable.scale * f64::from(values[0])),
-        NumericData::F64(values) => Ok(variable.scale * values[0]),
-    }
+    )?;
+    let value = match &values {
+        NumericData::F32(values) => values.first().copied().map(f64::from),
+        NumericData::F64(values) => values.first().copied(),
+    };
+    value.map(|value| variable.scale * value).ok_or_else(|| {
+        Error::Generic(format!(
+            "expected a value in the '{}' variable",
+            variable.var.name()
+        ))
+    })
 }
 
 fn read_array(
@@ -633,21 +641,6 @@ impl FromStr for Section {
     }
 }
 
-/// The values of the `POINTERS` section that are used, named as in the
-/// specification: https://ambermd.org/prmtop.pdf
-#[derive(Copy, Clone, Debug, Default)]
-#[expect(non_snake_case)]
-struct Pointers {
-    /// Number of atoms
-    NATOM: u64,
-    /// Number of bonds containing Hydrogen
-    NBONH: u64,
-    /// Number of bonds not containing Hydrogen
-    MBONA: u64,
-    /// Number of residues
-    NRES: u64,
-}
-
 /// Get the symbol of an element, or an empty string if there is no element with this number.
 fn symbol_from_atomic_number(n: i64) -> &'static str {
     n.checked_sub(1)
@@ -702,7 +695,7 @@ fn is_possible_mass(symbol: &str, weight: f64, mass: f64) -> bool {
 /// Find the element with the closest atomic weight.
 fn symbol_from_mass(mass: f64) -> &'static str {
     atomic_weights()
-        .min_by(|a, b| (a.0 - mass).abs().partial_cmp(&(b.0 - mass).abs()).unwrap())
+        .min_by(|a, b| (a.0 - mass).abs().total_cmp(&(b.0 - mass).abs()))
         .filter(|(weight, _)| (weight - mass).abs() <= MASS_TOLERANCE)
         .map_or("", |(_, symbol)| symbol)
 }
@@ -940,6 +933,9 @@ impl AMBERTrajFormat {
         } else if start == i || i != bytes.len() {
             return None;
         }
+        if width == 0 {
+            return None;
+        }
 
         match kind {
             'a' | 'A' => Some(FortranFormat::Char { width, repeat }),
@@ -952,10 +948,9 @@ impl AMBERTrajFormat {
     fn read_section<T: FromStr>(
         line_buffer: &mut String,
         reader: &mut BufReader<File>,
-        vec_size: usize,
         width: usize,
     ) -> Result<(bool, Vec<T>)> {
-        let mut data_vec: Vec<T> = Vec::with_capacity(vec_size);
+        let mut data_vec: Vec<T> = Vec::new();
 
         while reader
             .read_line(line_buffer)
@@ -972,10 +967,10 @@ impl AMBERTrajFormat {
                     break;
                 }
                 data_vec.push(
-                    trimmed[i..i + width]
-                        .trim_ascii()
-                        .parse::<T>()
-                        .map_err(|_| Error::Generic("failed to parse field".to_string()))?,
+                    trimmed
+                        .get(i..i + width)
+                        .and_then(|field| field.trim_ascii().parse::<T>().ok())
+                        .ok_or_else(|| Error::Generic("failed to parse field".to_string()))?,
                 );
             }
             line_buffer.clear();
@@ -1012,7 +1007,7 @@ impl AMBERTrajFormat {
         let mut already_read_flag_header = false;
         let mut residue_labels: Option<Vec<String>> = None;
         let mut residue_pointers: Option<Vec<u64>> = None;
-        let mut pointers = Pointers::default();
+        let mut has_pointers = false;
         let mut atom_names: Option<Vec<String>> = None;
         let mut charges: Option<Vec<f64>> = None;
         let mut atomic_numbers: Option<Vec<i64>> = None;
@@ -1046,8 +1041,10 @@ impl AMBERTrajFormat {
             reader
                 .read_line(&mut line)
                 .map_err(|e| Error::Generic(e.to_string()))?;
-            let fortran_format = if let Some(fmt_str) = line.strip_prefix("%FORMAT(") {
-                let fmt_str = &fmt_str[..fmt_str.trim_ascii_end().len() - 1];
+            let fortran_format = if let Some(fmt_str) = line
+                .strip_prefix("%FORMAT(")
+                .and_then(|fmt_str| fmt_str.trim_ascii_end().strip_suffix(')'))
+            {
                 if let Some(f) = Self::read_format(fmt_str) {
                     f
                 } else {
@@ -1063,14 +1060,10 @@ impl AMBERTrajFormat {
 
             // Read the values of a section into `$target`, if it has the expected format.
             macro_rules! read_into {
-                ($format:ident, $target:ident, $count:expr) => {
+                ($format:ident, $target:ident) => {
                     if let FortranFormat::$format { width, .. } = fortran_format {
-                        let (at_end, values) = Self::read_section(
-                            &mut line,
-                            &mut reader,
-                            $count as usize,
-                            width as usize,
-                        )?;
+                        let (at_end, values) =
+                            Self::read_section(&mut line, &mut reader, width as usize)?;
                         end = at_end;
                         already_read_flag_header = !at_end;
                         $target = Some(values);
@@ -1102,10 +1095,10 @@ impl AMBERTrajFormat {
                             let trimmed_line = line.trim_end();
                             for i in 0..repeat {
                                 values.push(
-                                    trimmed_line[i * width..i * width + width]
-                                        .trim_ascii()
-                                        .parse::<u64>()
-                                        .map_err(|_| {
+                                    trimmed_line
+                                        .get(i * width..i * width + width)
+                                        .and_then(|s| s.trim_ascii().parse::<u64>().ok())
+                                        .ok_or_else(|| {
                                             Error::Generic(
                                                 "failed to parse POINTERS value".to_string(),
                                             )
@@ -1130,28 +1123,50 @@ impl AMBERTrajFormat {
                     }
                     line.clear();
 
-                    pointers = Pointers {
-                        NATOM: values[0],
-                        NBONH: values[2],
-                        MBONA: values[3],
-                        NRES: values[11],
-                    };
+                    // the first value is the number of atoms
+                    if values.first() != Some(&(self.n_atoms as u64)) {
+                        return Err(Error::Generic(format!(
+                            "the parm7 file should contain {} atoms like the trajectory, but its POINTERS are {values:?}",
+                            self.n_atoms
+                        )));
+                    }
+                    has_pointers = true;
                 }
-                Section::AtomName => read_into!(Char, atom_names, pointers.NATOM),
-                Section::Charge => read_into!(Real, charges, pointers.NATOM),
-                Section::AtomicNumber => read_into!(Int, atomic_numbers, pointers.NATOM),
-                Section::Mass => read_into!(Real, masses, pointers.NATOM),
-                Section::ResidueLabel => read_into!(Char, residue_labels, pointers.NRES),
-                Section::ResiduePointer => read_into!(Int, residue_pointers, pointers.NRES),
-                Section::BondsIncHydrogen => read_into!(Int, bonds_h, pointers.NBONH * 3),
-                Section::BondsWithoutHydrogen => read_into!(Int, bonds_noh, pointers.MBONA * 3),
+                Section::AtomName => read_into!(Char, atom_names),
+                Section::Charge => read_into!(Real, charges),
+                Section::AtomicNumber => read_into!(Int, atomic_numbers),
+                Section::Mass => read_into!(Real, masses),
+                Section::ResidueLabel => read_into!(Char, residue_labels),
+                Section::ResiduePointer => read_into!(Int, residue_pointers),
+                Section::BondsIncHydrogen => read_into!(Int, bonds_h),
+                Section::BondsWithoutHydrogen => read_into!(Int, bonds_noh),
                 Section::Ignored => {
                     end = Self::skip_section(&mut line, &mut reader, &mut already_read_flag_header);
                 }
             }
         }
 
-        for i in 0..pointers.NATOM as usize {
+        if !has_pointers {
+            return Err(Error::Generic(
+                "the parm7 file has no POINTERS section".to_string(),
+            ));
+        }
+        for (section, len) in [
+            ("ATOMIC_NUMBER", atomic_numbers.as_ref().map(Vec::len)),
+            ("MASS", masses.as_ref().map(Vec::len)),
+            ("CHARGE", charges.as_ref().map(Vec::len)),
+        ] {
+            if let Some(len) = len
+                && len < self.n_atoms
+            {
+                return Err(Error::Generic(format!(
+                    "the {section} section of the parm7 file has {len} values for {} atoms",
+                    self.n_atoms
+                )));
+            }
+        }
+
+        for i in 0..self.n_atoms {
             let name = atom_names
                 .as_ref()
                 .and_then(|v| v.get(i))
@@ -1181,12 +1196,16 @@ impl AMBERTrajFormat {
         {
             // AMBER residue pointers are 1-based. The end of residue i is the
             // start of residue i+1; for the last residue it is NATOM+1.
+            let atoms_end = self.n_atoms as u64 + 1;
             for (i, label) in residue_labels.iter().enumerate() {
-                let start = residue_pointers[i];
-                let end = residue_pointers
-                    .get(i + 1)
-                    .copied()
-                    .unwrap_or(pointers.NATOM + 1);
+                let start = residue_pointers.get(i).copied().unwrap_or(0);
+                let end = residue_pointers.get(i + 1).copied().unwrap_or(atoms_end);
+                if start == 0 || end < start || end > atoms_end {
+                    return Err(Error::Generic(format!(
+                        "invalid RESIDUE_POINTER for residue {} in the parm7 file",
+                        i + 1
+                    )));
+                }
                 let mut residue = Residue::new(label);
                 residue.id = Some(i as i64 + 1);
                 for id in start..end {
@@ -1197,11 +1216,17 @@ impl AMBERTrajFormat {
         }
 
         let all_bonds: Vec<usize> = bonds_h.into_iter().chain(bonds_noh).flatten().collect();
-        for chunk in all_bonds.chunks(3) {
+        let (bonds, rest) = all_bonds.as_chunks::<3>();
+        if !rest.is_empty() {
+            return Err(Error::Generic(
+                "the bonds in the parm7 file should have three values each".to_string(),
+            ));
+        }
+        for bond in bonds {
             // AMBER encodes atom indices as atom_index * 3 + 1 (FORTRAN coordinate array offset).
             // as indices are 1-based, we omit the +1 -1.
-            let from = chunk[0] / 3;
-            let to = chunk[1] / 3;
+            let from = bond[0] / 3;
+            let to = bond[1] / 3;
             topology.add_bond(from, to, BondOrder::Unknown)?;
         }
 
@@ -1519,6 +1544,158 @@ mod tests {
             assert_eq!(atom.name, expected.name, "atom {i}");
             assert_eq!(atom.symbol, expected.symbol, "atom {i} ({})", atom.name);
         }
+    }
+
+    #[test]
+    fn cell_with_too_few_values() {
+        let mut data_set = DataSet::new();
+        for (name, value) in [("Conventions", "AMBER"), ("ConventionVersion", "1.0")] {
+            data_set.add_global_attr_string(name, value).unwrap();
+        }
+        data_set.set_unlimited_dim("frame", 1).unwrap();
+        data_set.add_fixed_dim("spatial", 3).unwrap();
+        data_set.add_fixed_dim("atom", 1).unwrap();
+        for name in ["cell_lengths", "cell_angles"] {
+            data_set.add_var_f64(name, &["frame"]).unwrap();
+        }
+
+        let file = Builder::new().suffix(".nc").tempfile().unwrap();
+        let mut writer = FileWriter::open(file.path()).unwrap();
+        writer.set_def(&data_set, Version::Offset64Bit, 0).unwrap();
+        for name in ["cell_lengths", "cell_angles"] {
+            writer.write_record_f64(name, 0, &[90.0]).unwrap();
+        }
+        writer.close().unwrap();
+
+        let error = Trajectory::open(file.path()).unwrap().read_at(0);
+        assert_eq!(
+            error.unwrap_err().to_string(),
+            "generic error: expected three values in the 'cell_lengths' variable"
+        );
+    }
+
+    #[test]
+    fn malformed_topology() {
+        const TOPOLOGY: &str = "\
+%VERSION  VERSION_STAMP = V0001.000
+%FLAG POINTERS
+%FORMAT(10I8)
+       2       0       1       0       0       0       0       0       0       0
+       0       2       0       0       0       0       0       0       0       0
+       0       0       0       0       0       0       0       0       0       0
+       0
+%FLAG ATOM_NAME
+%FORMAT(20a4)
+O   H1  
+%FLAG CHARGE
+%FORMAT(5E16.8)
+ -1.51973982E+01  7.59869910E+00
+%FLAG MASS
+%FORMAT(5E16.8)
+  1.60000000E+01  1.00800000E+00
+%FLAG RESIDUE_LABEL
+%FORMAT(20a4)
+WAT HYD 
+%FLAG RESIDUE_POINTER
+%FORMAT(10I8)
+       1       2
+%FLAG BONDS_INC_HYDROGEN
+%FORMAT(10I8)
+       0       3       1
+";
+        let directory = tempfile::tempdir().unwrap();
+        let trajectory = directory.path().join("test.nc");
+        let mut frame = Frame::new();
+        frame.resize(2).unwrap();
+        let mut writer = Trajectory::create(&trajectory).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+
+        let read = |topology: &str| {
+            std::fs::write(trajectory.with_extension("parm7"), topology).unwrap();
+            Trajectory::open(&trajectory).unwrap().read_at(0)
+        };
+        let frame = read(TOPOLOGY).unwrap();
+        assert_eq!(frame[0].name, "O");
+        assert_eq!(frame[1].symbol, "H");
+        assert_eq!(frame.topology().residues().len(), 2);
+        assert_eq!(frame.topology().bonds().len(), 1);
+
+        for (old, new, message) in [
+            // POINTERS
+            (
+                "       2       0       1",
+                "       3       0       1",
+                "should contain 2 atoms",
+            ),
+            (
+                "%FLAG POINTERS\n%FORMAT(10I8)",
+                "%FLAG POINTERS\n%FORMAT(10a8)",
+                "should contain 2 atoms",
+            ),
+            (
+                "%FLAG POINTERS\n%FORMAT(10I8)",
+                "%FLAG POINTERS\n%FORMAT(11I8)",
+                "failed to parse POINTERS",
+            ),
+            (
+                "%FLAG POINTERS\n%FORMAT(10I8)",
+                "%FLAG POINTERS\n%FORMAT(10I0)",
+                "no POINTERS",
+            ),
+            (
+                "%FLAG POINTERS\n%FORMAT(10I8)",
+                "%FLAG POINTERS\n%FORMAT(",
+                "expected '%FORMAT(...)' line",
+            ),
+            // the other sections
+            (
+                "  7.59869910E+00",
+                "",
+                "CHARGE section of the parm7 file has 1 values",
+            ),
+            (
+                "  1.00800000E+00",
+                "",
+                "MASS section of the parm7 file has 1 values",
+            ),
+            ("O   H1  ", "O  éH1  ", "failed to parse field"),
+            (
+                "       1       2\n",
+                "       0       2\n",
+                "RESIDUE_POINTER for residue 1",
+            ),
+            (
+                "       1       2\n",
+                "       1       4\n",
+                "RESIDUE_POINTER for residue 1",
+            ),
+            (
+                "       1       2\n",
+                "       2       1\n",
+                "RESIDUE_POINTER for residue 1",
+            ),
+            (
+                "       1       2\n",
+                "       1\n",
+                "RESIDUE_POINTER for residue 2",
+            ),
+            (
+                "       0       3       1\n",
+                "       0       3\n",
+                "three values each",
+            ),
+        ] {
+            assert!(TOPOLOGY.contains(old), "{old}");
+            let error = read(&TOPOLOGY.replacen(old, new, 1))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(message), "{old} -> {new}: {error}");
+        }
+
+        // there is no element with this mass
+        let frame = read(&TOPOLOGY.replace("  1.00800000E+00", "             NaN")).unwrap();
+        assert_eq!(frame[1].symbol, "");
     }
 
     #[test]

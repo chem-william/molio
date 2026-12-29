@@ -24,6 +24,16 @@ pub struct XYZFormat;
 type PropertiesList = Vec<(String, PropertyKind)>;
 
 impl XYZFormat {
+    /// Parse the first line of a frame.
+    fn parse_atom_count(line: &str) -> Result<usize> {
+        let count = line.trim();
+        count.parse().map_err(|e| {
+            Error::Generic(format!(
+                "XYZ format: expected the number of atoms, got '{count}': {e}"
+            ))
+        })
+    }
+
     /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
     ///
     /// The nine numbers are the cell vectors a, b and c, one after the other.
@@ -386,10 +396,7 @@ impl Codec for XYZFormat {
         let mut line = String::new();
         let _ = reader.read_line(&mut line)?;
 
-        let n_atoms = line
-            .trim()
-            .parse::<usize>()
-            .expect("expected number of atoms");
+        let n_atoms = Self::parse_atom_count(&line)?;
 
         line.clear();
         let _ = reader.read_line(&mut line)?;
@@ -424,7 +431,7 @@ impl Codec for XYZFormat {
         if bytes == 0 || line.trim().is_empty() {
             return Ok(None);
         }
-        let n_atoms: usize = line.trim().parse().unwrap();
+        let n_atoms = Self::parse_atom_count(&line)?;
 
         for i in 0..=n_atoms {
             line.clear();
@@ -432,12 +439,12 @@ impl Codec for XYZFormat {
             if bytes == 0 {
                 return Err(Error::UnexpectedEof {
                     format: "XYZ".to_string(),
-                    expected: n_atoms + 2, // first count line + n_atoms atom lines + blank/comment?
-                    got: i + 1,            // how many we actually read
+                    expected: n_atoms.saturating_add(2), // first count line + n_atoms atom lines + blank/comment?
+                    got: i + 1,                          // how many we actually read
                 });
             }
         }
-        let position = reader.stream_position().unwrap();
+        let position = reader.stream_position()?;
         Ok(Some(position))
     }
 
@@ -704,6 +711,22 @@ mod tests {
     #[should_panic(expected = "MissingToken")]
     fn read_bad_files8() {
         assert_read_at_fails!(8);
+    }
+
+    #[test]
+    fn read_bad_atom_count() {
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        for (content, message) in [
+            ("hello\n\n", "expected the number of atoms, got 'hello'"),
+            ("-1\n\n", "expected the number of atoms, got '-1'"),
+            // the second frame starts too early
+            ("1\n\nC 0 0 0\nO 0 0 0\n", "got 'O 0 0 0'"),
+            ("18446744073709551615\n\n", "not enough lines"),
+        ] {
+            std::fs::write(file.path(), content).unwrap();
+            let error = Trajectory::open(file.path()).unwrap_err().to_string();
+            assert!(error.contains(message), "{content}: {error}");
+        }
     }
 
     #[test]

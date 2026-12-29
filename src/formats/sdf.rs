@@ -40,11 +40,24 @@ fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
     Ok(())
 }
 
+/// Returns the text in the given `columns` of `line`, without the spaces around it.
+fn field(line: &str, columns: Range<usize>) -> Result<&str> {
+    // `get` also fails if the columns split a character that is not ASCII
+    line.get(columns.clone()).map(str::trim).ok_or_else(|| {
+        Error::Generic(format!(
+            "expected a value in columns {}-{} of the SDF line '{}'",
+            columns.start + 1,
+            columns.end,
+            line.trim_end()
+        ))
+    })
+}
+
 /// Parses the numbers of atoms and bonds at the start of the counts line.
 fn parse_counts(line: &str) -> Result<(usize, usize)> {
     let count = |columns: Range<usize>, what: &str| {
-        let text = &line[columns];
-        text.trim().parse::<usize>().map_err(|_| {
+        let text = field(line, columns)?;
+        text.parse::<usize>().map_err(|_| {
             Error::Generic(format!(
                 "could not parse {what} count in SDF file: '{text}'"
             ))
@@ -81,15 +94,16 @@ impl Codec for SDFFormat {
                 )));
             }
 
-            let x = line[..10].trim().parse::<f64>()?;
-            let y = line[10..20].trim().parse::<f64>()?;
-            let z = line[20..30].trim().parse::<f64>()?;
-            let name = line[31..34].trim();
+            let x = field(&line, 0..10)?.parse::<f64>()?;
+            let y = field(&line, 10..20)?.parse::<f64>()?;
+            let z = field(&line, 20..30)?.parse::<f64>()?;
+            let name = field(&line, 31..34)?;
             let mut atom = Atom::new(name);
 
             if line.len() >= 40 {
-                let charge_code = line[36..39].trim().parse::<i64>().unwrap_or_else(|e| {
-                    warn!("charge code is not numeric '{}': {e}", &line[36..39]);
+                let charge_code = field(&line, 36..39)?;
+                let charge_code = charge_code.parse::<i64>().unwrap_or_else(|e| {
+                    warn!("charge code is not numeric '{charge_code}': {e}");
                     0
                 });
                 match charge_code {
@@ -109,9 +123,9 @@ impl Codec for SDFFormat {
         for _ in 0..nbonds {
             line.clear();
             let _ = reader.read_line(&mut line)?;
-            let atom1 = line[..3].trim().parse::<usize>()?;
-            let atom2 = line[3..6].trim().parse::<usize>()?;
-            let order = line[6..9].trim().parse::<usize>()?;
+            let atom1 = field(&line, 0..3)?.parse::<usize>()?;
+            let atom2 = field(&line, 3..6)?.parse::<usize>()?;
+            let order = field(&line, 6..9)?.parse::<usize>()?;
 
             let bond_order = match order {
                 1 => BondOrder::Single,
@@ -123,7 +137,14 @@ impl Codec for SDFFormat {
                 8 => BondOrder::Unknown,
                 _ => BondOrder::Unknown,
             };
-            frame.add_bond(atom1 - 1, atom2 - 1, bond_order)?;
+            // the atoms are numbered from 1
+            let (Some(i), Some(j)) = (atom1.checked_sub(1), atom2.checked_sub(1)) else {
+                return Err(Error::Generic(format!(
+                    "invalid atom number 0 in the SDF bond line '{}'",
+                    line.trim_end()
+                )));
+            };
+            frame.add_bond(i, j, bond_order)?;
         }
         // Parsing the file is more or less complete now, but atom properties can
         // still be read (until 'M  END' is reached).
@@ -163,11 +184,11 @@ impl Codec for SDFFormat {
             } else if line.starts_with("$$$$") {
                 // Molecule ending block
                 return Ok(frame);
-            } else if line.starts_with("> <") {
+            } else if let Some(header) = line.strip_prefix("> <") {
                 // Get the property name which is formatted like:
                 // > <NAMEGOESHERE>
-                if let Some(npos) = line.rfind('>') {
-                    property_name = line[3..npos].to_string();
+                if let Some((name, _)) = header.rsplit_once('>') {
+                    property_name = name.to_string();
                     line.clear();
                     reader.read_line(&mut line)?;
                     property_value = line.trim().to_string();
@@ -209,12 +230,13 @@ impl Codec for SDFFormat {
         let mut frame_name = frame
             .properties
             .get("name")
-            .map_or("", Property::expect_string);
+            .and_then(Property::as_string)
+            .unwrap_or_default();
         if frame_name.len() > 80 {
             warn!(
                 "the frame 'name' property is too long for the SDF format. It has been truncated to 80 characters"
             );
-            frame_name = &frame_name[..80];
+            frame_name = &frame_name[..frame_name.floor_char_boundary(80)];
         }
         writeln!(writer, "{frame_name}")?;
         // TODO: this line can contain more data (file creation time and energy in particular)
@@ -574,6 +596,70 @@ mod tests {
     fn count_line_too_short() {
         let path = Path::new("./src/tests-data/sdf/count-line-too-short.sdf");
         let _trajectory = Trajectory::open(path).unwrap();
+    }
+
+    #[test]
+    fn malformed_lines() {
+        const ATOM: &str = "    0.0000    0.0000    0.0000 C   0  0";
+        let file = Builder::new().suffix(".sdf").tempfile().unwrap();
+        for (atom, bond, message) in [
+            (ATOM, "  0  2  1", "invalid atom number 0"),
+            (ATOM, "  1  0  1", "invalid atom number 0"),
+            (ATOM, "  1  3  1", "out of bounds atomic index"),
+            (ATOM, "  1  2", "expected a value in columns 7-9"),
+            (ATOM, "", "expected a value in columns 1-3"),
+            // these split the `é` in two
+            (ATOM, " 1é  2  1", "expected a value in columns 1-3"),
+            (
+                "    0.000é    0.0000    0.0000 C   0  0",
+                "  1  2  1",
+                "expected a value in columns 1-10",
+            ),
+        ] {
+            let content = format!(
+                "\n\n\n  2  1  0  0  0  0  0999 V2000\n{ATOM}\n{atom}\n{bond}\nM  END\n$$$$\n"
+            );
+            std::fs::write(file.path(), content).unwrap();
+            let mut trajectory = Trajectory::open(file.path()).unwrap();
+            let error = trajectory.read().unwrap_err().to_string();
+            assert!(error.contains(message), "{atom}, {bond}: {error}");
+        }
+
+        std::fs::write(file.path(), "\n\n\n  é  1  0  0  0\n").unwrap();
+        let error = Trajectory::open(file.path()).unwrap_err().to_string();
+        assert!(error.contains("expected a value in columns"), "{error}");
+    }
+
+    #[test]
+    fn property_name_without_closing_delimiter() {
+        let content =
+            "\n\n\n  0  0  0  0  0  0  0999 V2000\nM  END\n> <bad\n1\n\n> <good>\n2\n\n$$$$\n";
+        let file = Builder::new().suffix(".sdf").tempfile().unwrap();
+        std::fs::write(file.path(), content).unwrap();
+        let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+        assert_eq!(frame.properties["good"].expect_string(), "2");
+        assert!(!frame.properties.contains_key("bad"));
+    }
+
+    #[test]
+    fn write_unusual_names() {
+        let file = Builder::new().suffix(".sdf").tempfile().unwrap();
+        // the 80th byte is in the middle of an `é`
+        let long = format!("a{}", "é".repeat(60));
+        for (name, expected) in [
+            (Property::Double(1.5), None),
+            (Property::String(long.clone()), Some(&long[..79])),
+        ] {
+            let mut frame = Frame::new();
+            frame.properties.insert("name", name);
+            let mut trajectory = Trajectory::create(file.path()).unwrap();
+            trajectory.write(&frame).unwrap();
+            trajectory.finish().unwrap();
+
+            let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+            let name = frame.properties.get("name").map(Property::expect_string);
+            assert_eq!(name, expected);
+        }
     }
 
     #[test]

@@ -21,6 +21,14 @@ struct TNGFile {
 
 impl TNGFile {
     fn open(path: &Path) -> Result<TNGFile> {
+        // tng-rs panics if there is no file, or if it is empty
+        if std::fs::metadata(path)?.len() == 0 {
+            return Err(Error::Generic(format!(
+                "the TNG file '{}' is empty",
+                path.display()
+            )));
+        }
+
         let mut traj = tng_rs::trajectory::Trajectory::new();
         traj.util_trajectory_open(path, 'r')
             .map_err(|e| Error::Generic(e.to_string()))?;
@@ -309,7 +317,17 @@ mod tests {
 
     use assert_approx_eq::assert_approx_eq;
 
-    use crate::{bond::Bond, trajectory::Trajectory, unit_cell::CellShape};
+    use crate::{bond::Bond, error::Error, trajectory::Trajectory, unit_cell::CellShape};
+
+    #[test]
+    fn missing_or_empty_file() {
+        let error = Trajectory::open("does-not-exist.tng").unwrap_err();
+        assert!(matches!(error, Error::Io(_)), "{error}");
+
+        let file = tempfile::Builder::new().suffix(".tng").tempfile().unwrap();
+        let error = Trajectory::open(file.path()).unwrap_err().to_string();
+        assert!(error.contains("is empty"), "{error}");
+    }
 
     #[test]
     fn read_files() {
