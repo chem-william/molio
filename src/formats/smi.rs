@@ -82,37 +82,6 @@ impl SMIFormat {
         )
     }
 
-    /// Checks the chirality tags, like `TH1` in `[C@TH1]`, that make `yowl` panic:
-    /// the ones without a second letter, and all but `TH1` and `TH2` for an atom
-    /// with hydrogens.
-    fn check_chirality_tags(smiles: &str) -> Result<()> {
-        for (position, _) in smiles.match_indices('@') {
-            let tag = &smiles[position + 1..];
-            if !tag.starts_with(['A', 'O', 'S', 'T']) {
-                continue;
-            }
-            let error = |problem: &str| {
-                Err(Error::Generic(format!(
-                    "could not parse the SMILES '{smiles}': {problem} at character {position}"
-                )))
-            };
-
-            let Some((name, rest)) = tag
-                .split_at_checked(2)
-                .filter(|(name, _)| Self::is_chirality_tag(name))
-            else {
-                return error("unknown chirality");
-            };
-            let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            let number = &rest[..rest.len() - after.len()];
-            let is_supported = name == "TH" && matches!(number, "1" | "2");
-            if !is_supported && after.starts_with('H') && !after.starts_with("H0") {
-                return error("unsupported chirality of an atom with hydrogens");
-            }
-        }
-        Ok(())
-    }
-
     fn is_chirality_tag(s: &str) -> bool {
         matches!(s, "TH" | "SP" | "TB" | "OH" | "AL")
     }
@@ -414,27 +383,26 @@ impl Codec for SMIFormat {
 
         let smiles = smiles_part;
 
-        SMIFormat::check_chirality_tags(smiles)?;
-
         let mut builder = Builder::default();
         let mut trace = Trace::default();
-        read(smiles, &mut builder, Some(&mut trace))
-            .map_err(|e| Error::Generic(format!("could not parse the SMILES '{smiles}': {e}")))?;
-        let built_smiles = builder.build();
-
-        let Ok(mut parsed_smiles) = built_smiles else {
-            let e = line.trim();
-            warn!("could not parse '{e}'. skipping for now");
-            return Ok(Frame::new());
+        let parse_error = |e: &dyn std::fmt::Display| {
+            Error::Generic(format!("could not parse the SMILES '{smiles}': {e}"))
         };
+        read(smiles, &mut builder, Some(&mut trace)).map_err(|e| parse_error(&e))?;
+        let mut parsed_smiles = builder.build().map_err(|e| parse_error(&e))?;
 
         topology.reserve(parsed_smiles.len());
         for (i, yowl_atom) in parsed_smiles.iter_mut().enumerate() {
-            // we need to invert the configuration on each atom to match the SMILES
-            // instead of how the graph was built.
-            // The internal viewpoint of the graph in `yowl` is child -> parent which
-            // is the mirror of the SMILES' parent -> child
-            yowl_atom.kind.invert_configuration();
+            // The first atom of a molecule has no parent. `yowl` stores the
+            // configuration of all others as seen from the child, which is the
+            // mirror image of the one in the SMILES, so we invert it back. This
+            // can't panic, because `build` returns an error for the configurations
+            // that can't be inverted.
+            let start = trace.atom(i).unwrap().start;
+            let has_parent = i > 0 && !smiles[..start].ends_with('.');
+            if has_parent {
+                yowl_atom.kind.invert_configuration();
+            }
 
             if i > 0 {
                 // XXX: `yowl` does not emit information about '.' (that is, splits), we
@@ -472,7 +440,7 @@ impl Codec for SMIFormat {
             } = yowl_atom.kind
             {
                 if let Some(isotope) = isotope {
-                    new_atom.mass = f64::from(isotope.mass_number());
+                    new_atom.mass = f64::from(isotope);
                 }
 
                 if let Some(hcount) = hcount {
@@ -1021,34 +989,59 @@ mod tests {
         }
     }
 
+    /// Reads the first frame of a file with only this SMILES.
+    fn read_smiles(smiles: &str) -> crate::Result<Frame> {
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(file.path(), smiles).unwrap();
+        Trajectory::open(file.path()).unwrap().read_at(0)
+    }
+
     #[test]
     fn malformed_or_unsupported_chirality() {
-        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let read = |smiles: &str| {
-            std::fs::write(file.path(), smiles).unwrap();
-            Trajectory::open(file.path()).unwrap().read_at(0)
-        };
-        for smiles in ["C[C@T](F)Cl", "C[C@A", "C[C@O1]", "C[C@Sé]"] {
-            let error = read(smiles).unwrap_err().to_string();
-            assert!(
-                error.contains("unknown chirality at character 3"),
-                "{error}"
+        for (smiles, message) in [
+            ("C[C@T](F)Cl", "Unexpected character: 5"),
+            ("C[C@A", "Unexpected end of input"),
+            ("C[C@O1]", "Unexpected character: 5"),
+            ("C[C@Sé]", "Unexpected character: 5"),
+            ("C[Co@SP1H](F)Cl", "configuration of atom 1"),
+            ("C[Co@OH12H2](F)Cl", "configuration of atom 1"),
+            ("C[C@THH](F)Cl", "configuration of atom 1"),
+        ] {
+            let error = read_smiles(smiles).unwrap_err().to_string();
+            assert!(error.contains(message), "{smiles}: {error}");
+        }
+    }
+
+    #[test]
+    fn chirality_is_the_one_in_the_smiles() {
+        for (smiles, atom, chirality) in [
+            ("C[C@H](F)Cl", 1, "@"),
+            ("C[C@@H](F)Cl", 1, "@@"),
+            ("C[C@TH1H](F)Cl", 1, "@"),
+            ("C[Co@SP1](F)Cl", 1, "@SP1"),
+            ("C[Co@SP1H0](F)Cl", 1, "@SP1"),
+            // atoms without a parent
+            ("[C@H](F)(Cl)Br", 0, "@"),
+            ("[C@@H](F)(Cl)Br", 0, "@@"),
+            ("[Co@SP1H](F)(Cl)Br", 0, "@SP1"),
+            ("CC.[C@H](F)(Cl)Br", 2, "@"),
+            ("C(.[C@H](F)(Cl)Br)C", 1, "@"),
+            ("C1.[C@H]1(F)Cl", 1, "@"),
+        ] {
+            let frame = read_smiles(smiles).unwrap();
+            assert_eq!(
+                frame[atom].properties.get("chirality"),
+                Some(&Property::String(chirality.to_string())),
+                "{smiles}"
             );
         }
+    }
 
-        for smiles in ["C[Co@SP1H](F)Cl", "[Co@OH12H2](F)Cl", "C[C@THH](F)Cl"] {
-            let error = read(smiles).unwrap_err().to_string();
-            assert!(error.contains("unsupported chirality"), "{error}");
-        }
-
-        for smiles in [
-            "C[C@H](F)Cl",
-            "C[C@@H](F)Cl",
-            "C[C@TH1H](F)Cl",
-            "C[Co@SP1](F)Cl",
-            "C[Co@SP1H0](F)Cl",
-        ] {
-            assert_eq!(read(smiles).unwrap().len(), 4, "{smiles}");
+    #[test]
+    fn invalid_bonds() {
+        for smiles in ["C1CC", "C11", "C=1CC#1", r"C/C(\F)=C/C"] {
+            let error = read_smiles(smiles).unwrap_err().to_string();
+            assert!(error.contains(smiles), "{smiles}: {error}");
         }
     }
 
