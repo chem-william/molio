@@ -50,8 +50,8 @@ pub struct TrajectoryReader {
     strategy: FormatReader,
     /// Next index that will be read.
     index: usize,
-    /// Whether `strategy` is at another frame than `index`, after a rewind.
-    rewound: bool,
+    /// Whether `strategy` is not at the frame `index`, after a rewind or an error.
+    needs_seek: bool,
 }
 
 impl fmt::Debug for TrajectoryReader {
@@ -114,7 +114,7 @@ impl Trajectory {
             size,
             strategy,
             index: 0,
-            rewound: false,
+            needs_seek: false,
         })
     }
 
@@ -190,20 +190,20 @@ impl TrajectoryReader {
     ///
     /// # Errors
     ///
-    /// Returns an error if the format fails while reading.
+    /// Returns an error if the format fails while reading. The next call then
+    /// returns the frame after the one that failed.
     pub fn read(&mut self) -> Result<Option<Frame>> {
         if self.index >= self.size {
             return Ok(None);
         }
 
-        if self.rewound {
+        if self.needs_seek {
             return self.read_at(self.index).map(Some);
         }
 
-        let mut frame = self.strategy.read()?;
-        frame.set_frame_index(self.index);
-        self.index += 1;
-        Ok(Some(frame))
+        let index = self.index;
+        let result = self.strategy.read();
+        self.finish_read(index, result).map(Some)
     }
 
     /// Moves the reader back to the first frame, so that the next call to
@@ -211,11 +211,11 @@ impl TrajectoryReader {
     /// frames again.
     pub fn rewind(&mut self) {
         self.index = 0;
-        self.rewound = true;
+        self.needs_seek = true;
     }
 
     /// Reads a specific frame by index. The next call to [`Self::read`]
-    /// returns the frame after it.
+    /// returns the frame after it, even if this frame cannot be read.
     ///
     /// # Errors
     ///
@@ -242,10 +242,21 @@ impl TrajectoryReader {
             });
         }
 
-        let mut frame = self.strategy.read_at(index)?;
-        frame.set_frame_index(index);
+        let result = self.strategy.read_at(index);
+        self.finish_read(index, result)
+    }
+
+    /// Moves to the frame after `index`, which `strategy` just tried to read.
+    ///
+    /// This also happens after an error, as iterating over the reader would
+    /// otherwise never end.
+    fn finish_read(&mut self, index: usize, result: Result<Frame>) -> Result<Frame> {
         self.index = index + 1;
-        self.rewound = false;
+        // after an error, `strategy` can be anywhere in the file
+        self.needs_seek = result.is_err();
+
+        let mut frame = result?;
+        frame.set_frame_index(index);
         Ok(frame)
     }
 
@@ -507,6 +518,28 @@ mod tests {
             assert_eq!(frame.frame_index(), 1, "{path}");
             assert_eq!(frame.positions(), second.positions(), "{path}");
         }
+    }
+
+    #[test]
+    fn reading_continues_after_a_bad_frame() {
+        let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
+        let content = "1\n\nA 0 0 0\n1\n\nB 0 zz 0\n1\n\nC 0 0 0\n1\n\nD 0 zz 0\n";
+        std::fs::write(tmpfile.path(), content).unwrap();
+        let mut reader = Trajectory::open(tmpfile.path()).unwrap();
+
+        let read = |reader: &mut TrajectoryReader| -> Vec<Option<(usize, String)>> {
+            // the limit is only reached if the iteration does not end
+            reader
+                .take(10)
+                .map(|frame| frame.ok().map(|f| (f.frame_index(), f[0].name.clone())))
+                .collect()
+        };
+        let a = Some((0, "A".to_string()));
+        let c = Some((2, "C".to_string()));
+        assert_eq!(read(&mut reader), [a, None, c.clone(), None]);
+
+        assert!(reader.read_at(1).is_err());
+        assert_eq!(read(&mut reader), [c, None]);
     }
 
     #[test]

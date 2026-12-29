@@ -130,7 +130,8 @@ impl Frame {
 
     /// Adds an atom at the given position, with the given velocity.
     ///
-    /// The velocity is ignored if this frame has no velocities.
+    /// The velocity is ignored if this frame has no velocities. Call
+    /// [`Self::add_velocities`] first to store them.
     pub fn add_atom_with_velocity(&mut self, atom: Atom, position: [f64; 3], velocity: [f64; 3]) {
         self.topology.add_atom(atom);
         self.positions.push(position);
@@ -257,8 +258,22 @@ impl Frame {
         self.topology.remove_bond(i, j)
     }
 
-    #[cfg(any(test, feature = "amber", feature = "tng"))]
-    pub(crate) fn add_velocities(&mut self) {
+    /// Adds velocities to this frame, set to zero for the atoms it already has.
+    ///
+    /// If this frame already has velocities, this does nothing.
+    ///
+    /// ```
+    /// use molio::{Atom, Frame};
+    ///
+    /// let mut frame = Frame::new();
+    /// frame.add_atom(Atom::new("O"), [0.0; 3]);
+    /// assert_eq!(frame.velocities(), None);
+    ///
+    /// frame.add_velocities();
+    /// frame.add_atom_with_velocity(Atom::new("H"), [1.0, 0.0, 0.0], [0.0, 0.5, 0.0]);
+    /// assert_eq!(frame.velocities(), Some([[0.0; 3], [0.0, 0.5, 0.0]].as_slice()));
+    /// ```
+    pub fn add_velocities(&mut self) {
         if self.velocities.is_none() {
             self.velocities = Some(vec![[0.0; 3]; self.len()]);
         }

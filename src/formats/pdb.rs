@@ -14,6 +14,7 @@ use crate::property::Property;
 use crate::residue::{FullResidueId, Residue};
 use crate::unit_cell::UnitCell;
 use log::warn;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
@@ -105,10 +106,26 @@ pub fn get_record(line: &[u8]) -> Record {
 const DIGITS_UPPER: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS_LOWER: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
-/// Convert a byte slice to a str, panicking if invalid.
-/// PDB files are assumed to be valid ASCII.
-fn as_str(b: &[u8]) -> &str {
-    std::str::from_utf8(b).unwrap()
+/// Convert a byte slice to a str, for the values that are stored in a frame.
+fn as_str(b: &[u8]) -> Result<&str> {
+    std::str::from_utf8(b).map_err(|e| {
+        Error::Generic(format!(
+            "PDB format: '{}' is not valid UTF-8: {e}",
+            lossy(b)
+        ))
+    })
+}
+
+/// Convert a byte slice to text for a message, even if it is not valid UTF-8.
+fn lossy(b: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(b.trim_ascii_end())
+}
+
+/// Parse a floating point value, ignoring the spaces around it.
+fn parse_double(b: &[u8]) -> Result<f64> {
+    let text = as_str(b.trim_ascii())?;
+    text.parse()
+        .map_err(|e| Error::Generic(format!("PDB format: expected a number, got '{text}': {e}")))
 }
 
 fn decode_pure(s: &[u8]) -> i64 {
@@ -160,7 +177,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
     if line.len() > width {
         return Err(Error::Generic(format!(
             "length of '{}' is greater than the width '{width}'. this is a bug",
-            as_str(line)
+            lossy(line)
         )));
     }
     let trimmed_line = line.trim_ascii();
@@ -175,7 +192,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
         return Ok(0);
     } else if f == b'-' || f.is_ascii_digit() {
         // Try to parse as a number
-        return as_str(trimmed_line).parse().map_err(|_e| {
+        return as_str(trimmed_line)?.parse().map_err(|_e| {
             Error::Generic(format!("expected negative number. got '{}'", f as char))
         });
     }
@@ -188,7 +205,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
         if !is_valid {
             return Err(Error::Generic(format!(
                 "the value '{}' is not a valid hybrid 36 number",
-                as_str(trimmed_line)
+                lossy(trimmed_line)
             )));
         }
 
@@ -203,7 +220,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
         if !is_valid {
             return Err(Error::Generic(format!(
                 "the value '{}' is not a valid hybrid 36 number",
-                as_str(trimmed_line)
+                lossy(trimmed_line)
             )));
         }
 
@@ -212,7 +229,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
 
     Err(Error::Generic(format!(
         "the value '{}' is not a valid hybrid 36 number",
-        as_str(line)
+        lossy(line)
     )))
 }
 
@@ -277,55 +294,42 @@ impl PDBFormat {
         if line.len() < 54 {
             return Err(Error::InvalidRecord {
                 expected_record_type: "ATOM".to_string(),
-                actual_record_type: as_str(line).to_string(),
+                actual_record_type: lossy(line).to_string(),
                 reason: "line too short".to_string(),
             });
         }
 
         if self.atom_offsets.is_empty() {
-            let initial_offset = decode_hybrid36(5, &line[6..11]);
-            if initial_offset.is_err() {
-                warn!("initial offset was err");
-            }
-
-            let unwrapped = initial_offset.unwrap();
-            if unwrapped <= 0 {
-                warn!("'{unwrapped}' is too small, assuming id is '1'");
-                self.atom_offsets.push(0);
-            } else {
-                self.atom_offsets.push(
-                    usize::try_from(unwrapped).expect("decode_hybrid36 returned a negative number")
-                        - 1,
-                );
-            }
+            let serial = decode_hybrid36(5, &line[6..11]).unwrap_or_else(|e| {
+                warn!("invalid atom id, assuming it is '1': {e}");
+                1
+            });
+            let offset = serial
+                .checked_sub(1)
+                .and_then(|offset| usize::try_from(offset).ok())
+                .unwrap_or_else(|| {
+                    warn!("'{serial}' is too small, assuming id is '1'");
+                    0
+                });
+            self.atom_offsets.push(offset);
         }
 
-        let name = line[12..16].trim_ascii();
+        let name = as_str(line[12..16].trim_ascii())?;
         let mut atom = if line.len() >= 78 {
-            let atom_type = &line[76..78];
-            let name = as_str(name).to_string();
-            let symbol = as_str(atom_type.trim_ascii()).to_string();
-            Atom::with_symbol(name, symbol)
+            Atom::with_symbol(name, as_str(line[76..78].trim_ascii())?)
         } else {
             // Read just the atom name and hope for the best
-            let name = as_str(name).to_string();
             Atom::new(name)
         };
 
         let altloc = &line[16..17];
         if altloc != b" " {
-            atom.properties.insert("altloc", as_str(altloc).to_string());
+            atom.properties.insert("altloc", as_str(altloc)?);
         }
 
-        let x = as_str(line[30..38].trim_ascii())
-            .parse::<f64>()
-            .map_err(|e| Error::Generic(format!("expected double, found {e}")))?;
-        let y = as_str(line[38..46].trim_ascii())
-            .parse::<f64>()
-            .map_err(|e| Error::Generic(format!("expected double, found {e}")))?;
-        let z = as_str(line[46..54].trim_ascii())
-            .parse::<f64>()
-            .map_err(|e| Error::Generic(format!("expected double, found {e}")))?;
+        let x = parse_double(&line[30..38])?;
+        let y = parse_double(&line[38..46])?;
+        let z = parse_double(&line[46..54])?;
         frame.add_atom(atom, [x, y, z]);
 
         let atom_id = frame.len() - 1;
@@ -336,7 +340,7 @@ impl PDBFormat {
         };
 
         let chain = line[21] as char;
-        let resname = as_str(line[17..20].trim_ascii());
+        let resname = as_str(line[17..20].trim_ascii())?;
 
         // `self.residues` is sorted by resid, so the residues with this resid
         // are next to each other.
@@ -380,11 +384,9 @@ impl PDBFormat {
             // segment name is not part of the standard, but something added by
             // CHARM/NAMD in the un-used character range 73-76
             if line.len() > 72 {
-                let segname = line[72..76].trim_ascii();
+                let segname = line[72..line.len().min(76)].trim_ascii();
                 if !segname.is_empty() {
-                    residue
-                        .properties
-                        .insert("segname", as_str(segname).to_string());
+                    residue.properties.insert("segname", as_str(segname)?);
                 }
             }
 
@@ -421,68 +423,63 @@ impl PDBFormat {
         if line.len() < 54 {
             return Err(Error::InvalidRecord {
                 expected_record_type: "CRYST1".to_string(),
-                actual_record_type: as_str(line).to_string(),
+                actual_record_type: lossy(line).to_string(),
                 reason: "line too short".to_string(),
             });
         }
 
-        let parse_val = |input: &[u8]| {
-            std::str::from_utf8(input.trim_ascii())
-                .unwrap()
-                .parse::<f64>()
-                .map_err(|e| Error::Generic(format!("could not parse float: {e}")))
-        };
-        let a = parse_val(&line[6..15])?;
-        let b = parse_val(&line[15..24])?;
-        let c = parse_val(&line[24..33])?;
-        let alpha = parse_val(&line[33..40])?;
-        let beta = parse_val(&line[40..47])?;
-        let gamma = parse_val(&line[47..54])?;
+        let a = parse_double(&line[6..15])?;
+        let b = parse_double(&line[15..24])?;
+        let c = parse_double(&line[24..33])?;
+        let alpha = parse_double(&line[33..40])?;
+        let beta = parse_double(&line[40..47])?;
+        let gamma = parse_double(&line[47..54])?;
 
         let unit_cell = UnitCell::from_lengths_angles([a, b, c], [alpha, beta, gamma])?;
         frame.set_unit_cell(unit_cell);
 
         if line.len() >= 55 {
-            let space_group_slice = &line[55..line.len().min(65)];
-            // TODO: handle this as a warning (somehow)?
-            let space_group = std::str::from_utf8(space_group_slice).unwrap();
+            let space_group = lossy(&line[55..line.len().min(65)]);
             if !space_group.contains("P 1") && !space_group.contains("P1") {
-                warn!(
-                    "ignoring custom space group ({}), using P1 instead",
-                    std::str::from_utf8(space_group_slice).unwrap()
-                );
+                warn!("ignoring custom space group ({space_group}), using P1 instead");
             }
         }
 
         Ok(())
     }
-    fn read_index(&self, line: &[u8], initial: usize) -> Result<usize> {
-        debug_assert!(line.len() >= 5); // otherwise the indexing fails
-        let mut pdb_atom_id = decode_hybrid36(5, &line[initial..initial + 5])?;
 
-        // Find the lower bound index
-        let lower = self
-            .atom_offsets
-            .binary_search(&(pdb_atom_id as usize))
-            .unwrap_or_else(|insert_pos| insert_pos)
-            - 1;
-        pdb_atom_id -= lower as i64;
+    /// Reads the atom serial number that starts at column `initial`, and returns
+    /// the index of its atom, or `None` if it comes before the first atom.
+    fn read_index(&self, line: &[u8], initial: usize) -> Result<Option<usize>> {
+        let end = line.len().min(initial + 5);
+        let serial = decode_hybrid36(5, &line[initial.min(end)..end])?;
 
-        // TODO: is this correct?
-        pdb_atom_id -= 1;
-        Ok(usize::try_from(pdb_atom_id).unwrap() - self.atom_offsets.first().unwrap())
+        // The first offset is one less than the serial of the first atom, and the
+        // others are the serials of the TER records, which do not have an atom.
+        let Ok(serial) = usize::try_from(serial) else {
+            return Ok(None);
+        };
+        let offsets_before = self.atom_offsets.partition_point(|&offset| offset < serial);
+        Ok(match self.atom_offsets.first() {
+            Some(first) if offsets_before > 0 => serial.checked_sub(offsets_before + first),
+            _ => None,
+        })
     }
 
-    fn add_bond(frame: &mut Frame, line: &[u8], i: usize, j: usize) -> Result<()> {
-        if i >= frame.len() || j >= frame.len() {
-            warn!(
-                "ignoring CONECT ('{}') with atomic indexes bigger than frame size ({})",
-                as_str(line.trim_ascii()),
-                frame.len()
-            );
-            return Ok(());
+    fn add_bond(frame: &mut Frame, line: &[u8], i: Option<usize>, j: Option<usize>) -> Result<()> {
+        match (i, j) {
+            (Some(i), Some(j)) if i < frame.len() && j < frame.len() => {
+                frame.add_bond(i, j, BondOrder::Unknown)
+            }
+            _ => {
+                warn!(
+                    "ignoring CONECT ('{}') with atoms that are not in the frame, which has {} atoms",
+                    lossy(line),
+                    frame.len()
+                );
+                Ok(())
+            }
         }
-        frame.add_bond(i, j, BondOrder::Unknown)
     }
 
     fn parse_conect(&self, frame: &mut Frame, line: &[u8]) -> Result<()> {
@@ -502,11 +499,11 @@ impl PDBFormat {
         Ok(())
     }
 
-    fn parse_helix(&mut self, line: &[u8]) {
+    fn parse_helix(&mut self, line: &[u8]) -> Result<()> {
         // the helix class in columns 39-40 is the last field we need
         if line.len() < 40 {
-            warn!("HELIX record too short: {}", as_str(line));
-            return;
+            warn!("HELIX record too short: {}", lossy(line));
+            return Ok(());
         }
 
         let chain_start = line[19] as char;
@@ -520,32 +517,33 @@ impl PDBFormat {
             decode_hybrid36(4, &line[21..25]),
             decode_hybrid36(4, &line[33..37]),
         ) else {
-            warn!("HELIX record contains invalid numbers: '{}'", as_str(line));
-            return;
+            warn!("HELIX record contains invalid numbers: '{}'", lossy(line));
+            return Ok(());
         };
 
         if chain_start != chain_end {
             warn!("HELIX chain {chain_start} and {chain_end} are not the same");
-            return;
+            return Ok(());
         }
 
         let start = FullResidueId {
             chain: chain_start,
             resid: resid_start,
-            resname: as_str(resname_start).to_string(),
+            resname: as_str(resname_start)?.to_string(),
             insertion_code: inscode_start,
         };
 
         let end = FullResidueId {
             chain: chain_end,
             resid: resid_end,
-            resname: as_str(resname_end).to_string(),
+            resname: as_str(resname_end)?.to_string(),
             insertion_code: inscode_end,
         };
 
-        let Ok(helix_type) = as_str(line[38..40].trim_ascii()).parse::<usize>() else {
-            warn!("could not parse helix type: '{}'", as_str(&line[38..40]));
-            return;
+        let helix_type = lossy(line[38..40].trim_ascii());
+        let Ok(helix_type) = helix_type.parse::<usize>() else {
+            warn!("could not parse helix type: '{helix_type}'");
+            return Ok(());
         };
 
         match helix_type.checked_sub(1).and_then(helix_type_name) {
@@ -554,12 +552,13 @@ impl PDBFormat {
             }
             None => warn!("invalid HELIX type {helix_type}"),
         }
+        Ok(())
     }
 
-    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) {
+    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> Result<()> {
         if line.len() < end + 10 {
-            warn!("secondary structure record too short: '{}'", as_str(line));
-            return;
+            warn!("secondary structure record too short: '{}'", lossy(line));
+            return Ok(());
         }
 
         let resname_start = line[start..start + 3].trim_ascii();
@@ -569,7 +568,7 @@ impl PDBFormat {
 
         if chain_start != chain_end {
             warn!("secondary structure chain {chain_start} and {chain_end} are not the same");
-            return;
+            return Ok(());
         }
 
         let (Ok(resid_start), Ok(resid_end)) = (
@@ -578,9 +577,9 @@ impl PDBFormat {
         ) else {
             warn!(
                 "secondary structure record contains invalid numbers: '{}'",
-                as_str(line)
+                lossy(line)
             );
-            return;
+            return Ok(());
         };
         let inscode_start = line[start + 9] as char;
         let inscode_end = line[end + 9] as char;
@@ -588,18 +587,19 @@ impl PDBFormat {
         let start = FullResidueId {
             chain: chain_start,
             resid: resid_start,
-            resname: as_str(resname_start).to_string(),
+            resname: as_str(resname_start)?.to_string(),
             insertion_code: inscode_start,
         };
 
         let end = FullResidueId {
             chain: chain_end,
             resid: resid_end,
-            resname: as_str(resname_end).to_string(),
+            resname: as_str(resname_end)?.to_string(),
             insertion_code: inscode_end,
         };
 
         self.secinfo.insert(start, (end, "extended"));
+        Ok(())
     }
 
     fn chain_ended(&mut self, frame: &mut Frame) {
@@ -860,21 +860,19 @@ impl Codec for PDBFormat {
             match record {
                 Record::HEADER => {
                     if line.len() >= 50 {
-                        frame.properties.insert(
-                            "classification",
-                            as_str(line[10..50].trim_ascii()).to_string(),
-                        );
+                        frame
+                            .properties
+                            .insert("classification", as_str(line[10..50].trim_ascii())?);
                     }
                     if line.len() >= 59 {
-                        frame.properties.insert(
-                            "deposition_date",
-                            as_str(line[50..59].trim_ascii()).to_string(),
-                        );
+                        frame
+                            .properties
+                            .insert("deposition_date", as_str(line[50..59].trim_ascii())?);
                     }
                     if line.len() >= 66 {
                         frame
                             .properties
-                            .insert("pdb_idcode", as_str(line[62..66].trim_ascii()).to_string());
+                            .insert("pdb_idcode", as_str(line[62..66].trim_ascii())?);
                     }
                 }
                 Record::TITLE => {
@@ -883,22 +881,22 @@ impl Codec for PDBFormat {
                         continue;
                     }
                     let end = line.len().min(80);
-                    let title = line[10..end].trim_ascii();
+                    let title = as_str(line[10..end].trim_ascii())?;
                     let current = frame
                         .properties
                         .get("name")
                         .and_then(|p| p.as_string())
                         .unwrap_or_default();
                     let new_title = if current.is_empty() {
-                        as_str(title).to_string()
+                        title.to_string()
                     } else {
-                        format!("{current} {}", as_str(title))
+                        format!("{current} {title}")
                     };
                     frame.properties.insert("name", new_title);
                 }
-                Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line).unwrap(),
-                Record::ATOM => self.parse_atom(&mut frame, line, false).unwrap(),
-                Record::HETATM => self.parse_atom(&mut frame, line, true).unwrap(),
+                Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line)?,
+                Record::ATOM => self.parse_atom(&mut frame, line, false)?,
+                Record::HETATM => self.parse_atom(&mut frame, line, true)?,
                 Record::CONECT => self.parse_conect(&mut frame, line)?,
                 Record::MODEL => self.models += 1,
                 Record::ENDMDL => {
@@ -917,19 +915,19 @@ impl Codec for PDBFormat {
                     // Else we have read a frame
                     got_end = true;
                 }
-                Record::HELIX => self.parse_helix(line),
-                Record::SHEET => self.parse_secondary(line, 17, 28),
-                Record::TURN => self.parse_secondary(line, 15, 26),
+                Record::HELIX => self.parse_helix(line)?,
+                Record::SHEET => self.parse_secondary(line, 17, 28)?,
+                Record::TURN => self.parse_secondary(line, 15, 26)?,
                 Record::TER => {
                     if line.len() >= 12 {
-                        let ter_serial =
-                            decode_hybrid36(5, &line[6..11]).expect("TER record not numeric");
-                        if ter_serial != 0 {
+                        let ter_serial = decode_hybrid36(5, &line[6..11])
+                            .ok()
+                            .and_then(|serial| usize::try_from(serial).ok());
+                        match ter_serial {
                             // This happens if the TER serial number is blank
-                            self.atom_offsets.push(
-                                usize::try_from(ter_serial)
-                                    .expect("could not parse ter_serial to usize"),
-                            );
+                            Some(0) => {}
+                            Some(serial) => self.atom_offsets.push(serial),
+                            None => warn!("TER record not numeric: {}", lossy(line)),
                         }
                     }
                     self.chain_ended(&mut frame);
@@ -937,7 +935,7 @@ impl Codec for PDBFormat {
                 Record::END => got_end = true,
                 Record::IGNORED_ => {}
                 Record::UNKNOWN_ => {
-                    warn!("ignoring unknown record: {}", as_str(line));
+                    warn!("ignoring unknown record: {}", lossy(line));
                 }
             }
             buf.clear();
@@ -1187,6 +1185,7 @@ mod tests {
         atom::Atom,
         bond::{Bond, BondOrder},
         dihedral::Dihedral,
+        error::Result,
         formats::pdb::{decode_hybrid36, encode_hybrid36},
         frame::Frame,
         property::Property,
@@ -1930,6 +1929,120 @@ mod tests {
             error.to_string(),
             "generic error: the value '*0000' is not a valid hybrid 36 number"
         );
+    }
+
+    const ATOMS: &str = "\
+ATOM      1  N   ALA A   1       1.000   2.000   3.000  1.00  0.00           N
+HETATM    2  O   HOH A   2       4.000   5.000   6.000  1.00  0.00           O
+";
+
+    fn read_content(content: impl AsRef<[u8]>) -> Result<Frame> {
+        let file = Builder::new().suffix(".pdb").tempfile().unwrap();
+        std::fs::write(file.path(), content).unwrap();
+        Trajectory::open(file.path())?.read_at(0)
+    }
+
+    #[test]
+    fn malformed_records() {
+        let cell = "CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1\n";
+        for (content, message) in [
+            (
+                ATOMS.replace("1.000 ", "x.000 "),
+                "expected a number, got 'x.000'",
+            ),
+            (
+                ATOMS.replace("6.000 ", "      "),
+                "expected a number, got ''",
+            ),
+            ("ATOM      1  N   ALA\n".to_string(), "line too short"),
+            ("CRYST1   10.000\n".to_string(), "line too short"),
+            (cell.replace(" 90.00", "  0.00"), "zero angle found"),
+            (
+                cell.replacen("10.000", "10.0.0", 1),
+                "expected a number, got '10.0.0'",
+            ),
+        ] {
+            let error = read_content(&content).unwrap_err().to_string();
+            assert!(error.contains(message), "{content}: {error}");
+        }
+    }
+
+    #[test]
+    fn invalid_utf8() {
+        // in all the columns of these records
+        let secondary = "\
+HELIX    1  HA GLY A   86  GLY A   94  1                                   9
+SHEET    1   A 5 THR A 107  ARG A 110  0
+TURN     1 S1A GLY A  16  GLN A  18     SURFACE
+";
+        let other = "\
+HEADER    EXTRACELLULAR MATRIX                    22-JAN-98   1A3I
+TITLE     X-RAY CRYSTALLOGRAPHIC DETERMINATION OF A COLLAGEN-LIKE
+CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1
+FOO   an unknown record
+";
+        let content = format!("{other}{secondary}{ATOMS}TER       3\nCONECT    1    2\nEND\n");
+        assert_eq!(read_content(&content).unwrap().len(), 2);
+        for i in 0..content.len() {
+            let mut bytes = content.clone().into_bytes();
+            bytes[i] = 0xe9;
+            // this only has to return
+            let _ = read_content(&bytes);
+        }
+
+        let error = read_content(b"TITLE     caf\xe9\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("'caf\u{fffd}' is not valid UTF-8"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn invalid_serial_numbers() {
+        // like in chemfiles, the first atom is then number 1
+        for serial in ["  1#1", "   -5", "    0", "     "] {
+            let atoms = ATOMS.replacen("    1", serial, 1);
+            let frame = read_content(format!("{atoms}CONECT    1    2\nEND\n")).unwrap();
+            assert_eq!(frame.len(), 2, "{serial}");
+            assert!(frame.topology().bond_order(0, 1).is_ok(), "{serial}");
+        }
+        for serial in ["abc#5", "   -5", "     "] {
+            let frame = read_content(format!("{ATOMS}TER   {serial}      HOH A   2\nEND\n"));
+            assert_eq!(frame.unwrap().len(), 2, "{serial}");
+        }
+    }
+
+    #[test]
+    fn conect_with_missing_atoms() {
+        for (before, after) in [
+            ("CONECT    1    2\n", ""),
+            ("", "CONECT\n"),
+            ("", "CONECT 1\n"),
+            ("", "CONECT    1\n"),
+            ("", "CONECT    0    1\n"),
+            ("", "CONECT    1   -1\n"),
+            ("", "CONECT    1    3\n"),
+        ] {
+            let frame = read_content(format!("{before}{ATOMS}{after}END\n")).unwrap();
+            assert_eq!(frame.topology().bonds().len(), 0, "{before}{after}");
+        }
+
+        // the file can end before the last column of a serial number
+        let frame = read_content(format!("{ATOMS}CONECT    1   2")).unwrap();
+        assert_eq!(frame.topology().bonds().len(), 1);
+    }
+
+    #[test]
+    fn short_segment_name() {
+        let line = "ATOM      1  N   ALA A   1       1.000   2.000   3.000  1.00  0.00      ";
+        for (segment, expected) in [("", None), ("AB", Some("AB")), ("ABCD", Some("ABCD"))] {
+            let frame = read_content(format!("{line}{segment}\nEND\n")).unwrap();
+            let residue = &frame.topology().residues()[0];
+            let segname = residue.get("segname").map(Property::expect_string);
+            assert_eq!(segname, expected);
+        }
     }
 
     #[test]
