@@ -15,8 +15,8 @@ use std::slice;
 
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
-    /// Index of the grame in the file
-    pub(crate) index: usize,
+    /// Index of the frame in the file
+    index: usize,
 
     /// Unit cell of the system
     unit_cell: UnitCell,

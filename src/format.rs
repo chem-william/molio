@@ -36,7 +36,7 @@ use crate::formats::tng::TNGFormat;
 use crate::formats::xyz::XYZFormat;
 use crate::frame::Frame;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufReader, BufWriter, Seek, Write};
 use std::path::Path;
 
 /// Supported trajectory file formats.
@@ -165,7 +165,9 @@ pub(crate) trait Codec {
     /// # Errors
     ///
     /// Returns an error if finalization fails.
-    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<()>;
+    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// Text-format reader with frame indexing via byte offset scanning.
@@ -202,7 +204,10 @@ impl<C: Codec> TextReader<C> {
             .frame_positions
             .get(index)
             .ok_or_else(|| Error::Generic("frame index out of bounds".to_string()))?;
-        self.reader.seek(SeekFrom::Start(position))?;
+        // A relative seek keeps the buffer when the frame starts inside of it.
+        let current = self.reader.stream_position()?;
+        self.reader
+            .seek_relative(position.cast_signed() - current.cast_signed())?;
         self.codec.read_next(&mut self.reader)
     }
 
@@ -296,9 +301,9 @@ impl FormatReader {
             #[cfg(feature = "xyz")]
             FormatKind::Xyz => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(path, PDBFormat::new())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(path, PDBFormat::default())?)),
             #[cfg(feature = "smi")]
-            FormatKind::Smi => Ok(Self::Smi(TextReader::open(path, SMIFormat::default())?)),
+            FormatKind::Smi => Ok(Self::Smi(TextReader::open(path, SMIFormat)?)),
             #[cfg(feature = "sdf")]
             FormatKind::Sdf => Ok(Self::Sdf(TextReader::open(path, SDFFormat)?)),
             #[cfg(feature = "amber")]
@@ -389,9 +394,9 @@ impl FormatWriter {
             #[cfg(feature = "xyz")]
             FormatKind::Xyz => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::Pdb => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::new())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::default())?)),
             #[cfg(feature = "smi")]
-            FormatKind::Smi => Ok(Self::Smi(TextWriter::create(path, SMIFormat::default())?)),
+            FormatKind::Smi => Ok(Self::Smi(TextWriter::create(path, SMIFormat)?)),
             #[cfg(feature = "sdf")]
             FormatKind::Sdf => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),
             #[cfg(feature = "amber")]

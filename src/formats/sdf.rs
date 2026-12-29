@@ -7,8 +7,9 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
+use std::ops::Range;
 
-use crate::property::matrix_to_columns;
+use crate::property::{join_values, matrix_to_columns};
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
     error::{Error, Result},
@@ -35,9 +36,21 @@ pub struct SDFFormat;
 
 /// Write the numbers of a property value on a single line, separated by spaces.
 fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
-    let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
-    writeln!(writer, "{}\n", values.join(" "))?;
+    writeln!(writer, "{}\n", join_values(values))?;
     Ok(())
+}
+
+/// Parses the numbers of atoms and bonds at the start of the counts line.
+fn parse_counts(line: &str) -> Result<(usize, usize)> {
+    let count = |columns: Range<usize>, what: &str| {
+        let text = &line[columns];
+        text.trim().parse::<usize>().map_err(|_| {
+            Error::Generic(format!(
+                "could not parse {what} count in SDF file: '{text}'"
+            ))
+        })
+    };
+    Ok((count(0..3, "atom")?, count(3..6, "bond")?))
 }
 
 impl Codec for SDFFormat {
@@ -48,28 +61,14 @@ impl Codec for SDFFormat {
 
         let name = line.trim();
         if !name.is_empty() {
-            frame
-                .properties
-                .insert("name".to_string(), Property::String(name.to_string()));
+            frame.properties.insert("name", name.to_string());
         }
         reader.read_line(&mut line)?; // Program line - skip it
         reader.read_line(&mut line)?; // Comment line - skip it
 
         line.clear();
         reader.read_line(&mut line)?;
-        let natoms = line[..3].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse atom count in SDF file: '{}'",
-                &line[..3]
-            ))
-        })?;
-
-        let nbonds = line[3..6].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse bond count in SDF file: '{}'",
-                &line[3..6]
-            ))
-        })?;
+        let (natoms, nbonds) = parse_counts(&line)?;
 
         frame.reserve(natoms);
         for _ in 0..natoms {
@@ -157,10 +156,9 @@ impl Codec for SDFFormat {
                 if property_name.is_empty() {
                     warn!("missing property name");
                 }
-                frame.properties.insert(
-                    property_name.clone(),
-                    Property::String(property_value.clone()),
-                );
+                frame
+                    .properties
+                    .insert(property_name.clone(), property_value.clone());
                 line.clear();
             } else if line.starts_with("$$$$") {
                 // Molecule ending block
@@ -199,7 +197,9 @@ impl Codec for SDFFormat {
             )));
         }
         for value in frame.positions().iter().flatten() {
-            if format!("{value:.4}").len() > COORDINATE_WIDTH {
+            // Values in this range always fit, so only the others are formatted to check.
+            if !(-9999.0..99999.0).contains(value) && format!("{value:.4}").len() > COORDINATE_WIDTH
+            {
                 return Err(Error::Generic(format!(
                     "the coordinate {value} is too big for representation in SDF format"
                 )));
@@ -217,7 +217,7 @@ impl Codec for SDFFormat {
             frame_name = &frame_name[..80];
         }
         writeln!(writer, "{frame_name}")?;
-        // // TODO: this line can contain more data (file creation time and energy in particular)
+        // TODO: this line can contain more data (file creation time and energy in particular)
         writeln!(writer)?;
         writeln!(writer, "created by molio")?;
         writeln!(
@@ -228,11 +228,11 @@ impl Codec for SDFFormat {
         )?;
 
         for (atom, pos) in topology.atoms().iter().zip(frame.positions()) {
-            let mut symbol = atom.symbol.clone();
-
-            if symbol.is_empty() || symbol.len() > 3 {
-                symbol = "Xxx".to_string();
-            }
+            let symbol = if atom.symbol.is_empty() || atom.symbol.len() > 3 {
+                "Xxx"
+            } else {
+                &atom.symbol
+            };
 
             let charge_int = atom.charge.trunc() as i64;
             let charge_code = match charge_int {
@@ -252,27 +252,22 @@ impl Codec for SDFFormat {
             writeln!(
                 writer,
                 "{:>10.4}{:>10.4}{:>10.4} {:3} 0{:3}  0  0  0  0  0  0  0  0  0  0",
-                pos[0],
-                pos[1],
-                pos[2],
-                symbol.clone(),
-                charge_code
+                pos[0], pos[1], pos[2], symbol, charge_code
             )?;
         }
 
         for (bond, order) in topology.bonds() {
             let bond_order = match order {
-                BondOrder::Single => "  1".to_string(),
-                BondOrder::Double => "  2".to_string(),
-                BondOrder::Triple => "  3".to_string(),
-                BondOrder::Aromatic => "  4".to_string(),
-                BondOrder::Unknown => "  8".to_string(),
-                _ => "  8".to_string(),
+                BondOrder::Single => 1,
+                BondOrder::Double => 2,
+                BondOrder::Triple => 3,
+                BondOrder::Aromatic => 4,
+                _ => 8,
             };
 
             writeln!(
                 writer,
-                "{:>3}{:>3}{}  0  0  0  0",
+                "{:>3}{:>3}{:>3}  0  0  0  0",
                 bond[0] + 1,
                 bond[1] + 1,
                 bond_order
@@ -334,18 +329,7 @@ impl Codec for SDFFormat {
         let counts_line = std::str::from_utf8(&buf)
             .map_err(|_| Error::Generic("invalid UTF-8 in counts line".to_string()))?;
 
-        let natoms = counts_line[..3].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse atom count in SDF file: '{}'",
-                &counts_line[..3]
-            ))
-        })?;
-        let nbonds = counts_line[3..6].trim().parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
-                "could not parse bond count in SDF file: '{}'",
-                &counts_line[3..6]
-            ))
-        })?;
+        let (natoms, nbonds) = parse_counts(counts_line)?;
 
         for _ in 0..(natoms + nbonds) {
             buf.clear();
@@ -374,11 +358,6 @@ impl Codec for SDFFormat {
         // return the start of this step
         let position = reader.stream_position()?;
         Ok(Some(position))
-    }
-
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
-        // SDF format doesn't need any special finalization
-        Ok(())
     }
 }
 
@@ -684,10 +663,7 @@ $$$$
         frame.add_bond(0, 2, BondOrder::Single).unwrap();
         frame.add_bond(1, 2, BondOrder::Double).unwrap();
         frame.add_bond(2, 3, BondOrder::Triple).unwrap();
-        frame.properties.insert(
-            "string-property".to_string(),
-            Property::String("prop1".to_string()),
-        );
+        frame.properties.insert("string-property", "prop1");
         trajectory.write(&frame).unwrap();
 
         frame.add_atom(Atom::new("E"), [4.0, 5.0, 6.0]);
@@ -708,9 +684,7 @@ $$$$
 
         frame.add_bond(9, 10, BondOrder::Aromatic).unwrap();
         frame.add_bond(8, 9, BondOrder::Unknown).unwrap();
-        frame
-            .properties
-            .insert("name".to_string(), Property::String("TEST".to_string()));
+        frame.properties.insert("name", "TEST");
         trajectory.write(&frame).unwrap();
 
         frame.clear_bonds();
@@ -722,25 +696,16 @@ $$$$
 
         // name is too long for SDF specification
         let mut frame = Frame::new();
-        frame.properties.insert("name".to_string(), Property::String("abc dfe ghi jkl mno pqr stu vwx yz 123 456 789 ABC DFE GHI JKL MNO PQR STU VWX YZ 123 456 789".to_string()));
+        frame.properties.insert("name", "abc dfe ghi jkl mno pqr stu vwx yz 123 456 789 ABC DFE GHI JKL MNO PQR STU VWX YZ 123 456 789");
         trajectory.write(&frame).unwrap();
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, EXPECTED);
 
-        frame
-            .properties
-            .insert("float property".to_string(), Property::Double(1.23));
-        frame
-            .properties
-            .insert("integer property".to_string(), Property::Integer(-7));
-        frame
-            .properties
-            .insert("bool property".to_string(), Property::Bool(false));
-        frame.properties.insert(
-            "vector property".to_string(),
-            Property::Vector3D([1.0, 2.0, 3.0]),
-        );
+        frame.properties.insert("float property", 1.23);
+        frame.properties.insert("integer property", -7);
+        frame.properties.insert("bool property", false);
+        frame.properties.insert("vector property", [1.0, 2.0, 3.0]);
         trajectory.write(&frame).unwrap();
 
         // we have to check the properties separately as Properties is a HashMap thus
@@ -787,12 +752,8 @@ $$$$
         let matrix = Property::Matrix3x3([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.5]]);
         let vector = Property::VectorXD(vec![1.0, 2.5, 3.0, 4.0]);
         let mut frame = Frame::new();
-        frame
-            .properties
-            .insert("matrix".to_string(), matrix.clone());
-        frame
-            .properties
-            .insert("vector".to_string(), vector.clone());
+        frame.properties.insert("matrix", matrix.clone());
+        frame.properties.insert("vector", vector.clone());
 
         let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();

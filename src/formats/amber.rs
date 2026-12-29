@@ -38,8 +38,8 @@ struct VariableWithScale {
 struct Variables {
     coordinates: Option<VariableWithScale>,
     velocities: Option<VariableWithScale>,
-    cell_lengths: Option<VariableWithScale>,
-    cell_angles: Option<VariableWithScale>,
+    /// The lengths and the angles of the unit cell.
+    cell: Option<(VariableWithScale, VariableWithScale)>,
     time: Option<VariableWithScale>,
 }
 
@@ -128,7 +128,7 @@ impl RecordWriter {
             (None, Some(_)) => warn!("this file has no time, it will not be saved"),
             _ => {}
         }
-        if let (Some(lengths), Some(angles)) = (&variables.cell_lengths, &variables.cell_angles) {
+        if let Some((lengths, angles)) = &variables.cell {
             self.set(&mut record, lengths, &cell.lengths())?;
             self.set(&mut record, angles, &cell.angles())?;
         } else if cell.shape() != CellShape::Infinite {
@@ -240,7 +240,7 @@ pub struct AMBERTrajFormat {
     file_title: String,
     n_atoms: usize,
     convention: Convention,
-    file_path: Option<PathBuf>,
+    file_path: PathBuf,
     /// `None` when reading, and for a new file until the first frame is written.
     writer: Option<RecordWriter>,
 
@@ -493,6 +493,37 @@ fn scale_for_time(units: &str) -> f64 {
     }
 }
 
+fn scale_for_angle(units: &str) -> f64 {
+    match units.to_lowercase().as_str() {
+        "" | "degrees" | "degree" => 1.0,
+        "radians" | "radian" => 180.0 / f64::consts::PI,
+        unknown => {
+            warn!("unknown unit ({unknown}) for angles");
+            1.0
+        }
+    }
+}
+
+/// Pairs `variable` with the factor that converts its values to the units of
+/// molio. `unit_scale` gives the factor for the `units` attribute of the
+/// variable, and `what` names the values in the logs.
+fn scaled_variable(
+    variable: &Variable,
+    what: &str,
+    unit_scale: fn(&str) -> f64,
+) -> Result<VariableWithScale> {
+    let mut scale = scale_factor(variable)?;
+    if let Some(units) = variable.get_attr_as_string("units") {
+        scale *= unit_scale(&units);
+    } else {
+        debug!("not scaling {what}");
+    }
+    Ok(VariableWithScale {
+        var: variable.clone(),
+        scale,
+    })
+}
+
 fn scale_factor(variable: &Variable) -> Result<f64> {
     if let Some(scale) = variable
         .get_attr_f32("scale_factor")
@@ -526,82 +557,21 @@ enum FortranFormat {
     Real { width: u16, repeat: u16 },
 }
 
+/// The sections of a parm7 file that are read, see https://ambermd.org/prmtop.pdf
 #[derive(Copy, Clone, Debug)]
 enum Section {
     Title,
-
-    /// Information about how many parameters are present in all of the sections.
     Pointers,
-
-    /// The atom name for every atom.
     AtomName,
-
-    /// The charge for every atom. There are `NATOM` floating point numbers in this section.
     Charge,
-
-    /// The atomic number of every atom. There are `NATOM` integers in this section
     AtomicNumber,
     Mass,
-    AtomTypeIndex,
-    NumberExcludedAtoms,
-    NonbondedParmIndex,
-
-    /// Contains the residue name for every residue. There are `NRES` 4-character strings in this section
     ResidueLabel,
-
-    /// Lists the first atom in each residue. There are `ǸRES` integers in this section.
     ResiduePointer,
-
-    /// Lists all of the bond force constants (k in Eq. 2) in units kcal mol−1 Å^{−2} for each unique bond type.
-    BondForceConstant,
-    BondEquilValue,
-    AngleForceConstant,
-    AngleEquilValue,
-    DihedralForceConstant,
-    DihedralPeriodicity,
-    DihedralPhase,
-    SceeScaleFactor,
-    ScnbScaleFactor,
-
-    /// This section is currently unused, and while ‘future use’ is planned, this assertion has lain dormant for some time.
-    Solty,
-
-    /// the LJ A-coefficients (ai,j in Eq. 5) for all pairs of distinct LJ types.
-    LennardJonesAcoef,
-
-    /// the LJ B-coefficients (bi,j in Eq. 5) for all pairs of distinct LJ types.
-    LennardJonesBcoef,
-
-    /// list of every bond in the system in which at least one atom is Hydrogen.
-    /// Each bond is identified by 3 integers—the two
-    /// atoms involved in the bond and the index into the `BOND FORCE CONSTANT` and `BOND EQUIL VALUE`
-    /// There are 3 x `NBONH` integers in this section
     BondsIncHydrogen,
-
-    /// There are 3 x `NBONA` integers in this section
     BondsWithoutHydrogen,
-    AnglesIncHydrogen,
-    AnglesWithoutHydrogen,
-    DihedralsIncHydrogen,
-    DihedralsWithoutHydrogen,
-    ExcludedAtomsList,
-    HbondAcoef,
-    HbondBcoef,
-    HBCut,
-    AmberAtomType,
-    TreeChainClassification,
-    JoinArray,
-    Irotat,
-    SolventPointers,
-    AtomsPerMolecule,
-    BoxDimensions,
-    CapInfo,
-    CapInfo2,
-    RadiusSet,
-    Radii,
-    Ipol,
-    Screen,
-    Polarizability,
+    /// A known section that is not used.
+    Ignored,
 }
 
 impl FromStr for Section {
@@ -615,47 +585,47 @@ impl FromStr for Section {
             "CHARGE" => Ok(Section::Charge),
             "ATOMIC_NUMBER" => Ok(Section::AtomicNumber),
             "MASS" => Ok(Section::Mass),
-            "ATOM_TYPE_INDEX" => Ok(Section::AtomTypeIndex),
-            "NUMBER_EXCLUDED_ATOMS" => Ok(Section::NumberExcludedAtoms),
-            "NONBONDED_PARM_INDEX" => Ok(Section::NonbondedParmIndex),
             "RESIDUE_LABEL" => Ok(Section::ResidueLabel),
             "RESIDUE_POINTER" => Ok(Section::ResiduePointer),
-            "BOND_FORCE_CONSTANT" => Ok(Section::BondForceConstant),
-            "BOND_EQUIL_VALUE" => Ok(Section::BondEquilValue),
-            "ANGLE_FORCE_CONSTANT" => Ok(Section::AngleForceConstant),
-            "ANGLE_EQUIL_VALUE" => Ok(Section::AngleEquilValue),
-            "DIHEDRAL_FORCE_CONSTANT" => Ok(Section::DihedralForceConstant),
-            "DIHEDRAL_PERIODICITY" => Ok(Section::DihedralPeriodicity),
-            "DIHEDRAL_PHASE" => Ok(Section::DihedralPhase),
-            "SCEE_SCALE_FACTOR" => Ok(Section::SceeScaleFactor),
-            "SCNB_SCALE_FACTOR" => Ok(Section::ScnbScaleFactor),
-            "SOLTY" => Ok(Section::Solty),
-            "LENNARD_JONES_ACOEF" => Ok(Section::LennardJonesAcoef),
-            "LENNARD_JONES_BCOEF" => Ok(Section::LennardJonesBcoef),
             "BONDS_INC_HYDROGEN" => Ok(Section::BondsIncHydrogen),
             "BONDS_WITHOUT_HYDROGEN" => Ok(Section::BondsWithoutHydrogen),
-            "ANGLES_INC_HYDROGEN" => Ok(Section::AnglesIncHydrogen),
-            "ANGLES_WITHOUT_HYDROGEN" => Ok(Section::AnglesWithoutHydrogen),
-            "DIHEDRALS_INC_HYDROGEN" => Ok(Section::DihedralsIncHydrogen),
-            "DIHEDRALS_WITHOUT_HYDROGEN" => Ok(Section::DihedralsWithoutHydrogen),
-            "EXCLUDED_ATOMS_LIST" => Ok(Section::ExcludedAtomsList),
-            "HBOND_ACOEF" => Ok(Section::HbondAcoef),
-            "HBOND_BCOEF" => Ok(Section::HbondBcoef),
-            "HBCUT" => Ok(Section::HBCut),
-            "AMBER_ATOM_TYPE" => Ok(Section::AmberAtomType),
-            "TREE_CHAIN_CLASSIFICATION" => Ok(Section::TreeChainClassification),
-            "JOIN_ARRAY" => Ok(Section::JoinArray),
-            "IROTAT" => Ok(Section::Irotat),
-            "SOLVENT_POINTERS" => Ok(Section::SolventPointers),
-            "ATOMS_PER_MOLECULE" => Ok(Section::AtomsPerMolecule),
-            "BOX_DIMENSIONS" => Ok(Section::BoxDimensions),
-            "CAP_INFO" => Ok(Section::CapInfo),
-            "CAP_INFO2" => Ok(Section::CapInfo2),
-            "RADIUS_SET" => Ok(Section::RadiusSet),
-            "RADII" => Ok(Section::Radii),
-            "IPOL" => Ok(Section::Ipol),
-            "SCREEN" => Ok(Section::Screen),
-            "POLARIZABILITY" => Ok(Section::Polarizability),
+            "ATOM_TYPE_INDEX"
+            | "NUMBER_EXCLUDED_ATOMS"
+            | "NONBONDED_PARM_INDEX"
+            | "BOND_FORCE_CONSTANT"
+            | "BOND_EQUIL_VALUE"
+            | "ANGLE_FORCE_CONSTANT"
+            | "ANGLE_EQUIL_VALUE"
+            | "DIHEDRAL_FORCE_CONSTANT"
+            | "DIHEDRAL_PERIODICITY"
+            | "DIHEDRAL_PHASE"
+            | "SCEE_SCALE_FACTOR"
+            | "SCNB_SCALE_FACTOR"
+            | "SOLTY"
+            | "LENNARD_JONES_ACOEF"
+            | "LENNARD_JONES_BCOEF"
+            | "ANGLES_INC_HYDROGEN"
+            | "ANGLES_WITHOUT_HYDROGEN"
+            | "DIHEDRALS_INC_HYDROGEN"
+            | "DIHEDRALS_WITHOUT_HYDROGEN"
+            | "EXCLUDED_ATOMS_LIST"
+            | "HBOND_ACOEF"
+            | "HBOND_BCOEF"
+            | "HBCUT"
+            | "AMBER_ATOM_TYPE"
+            | "TREE_CHAIN_CLASSIFICATION"
+            | "JOIN_ARRAY"
+            | "IROTAT"
+            | "SOLVENT_POINTERS"
+            | "ATOMS_PER_MOLECULE"
+            | "BOX_DIMENSIONS"
+            | "CAP_INFO"
+            | "CAP_INFO2"
+            | "RADIUS_SET"
+            | "RADII"
+            | "IPOL"
+            | "SCREEN"
+            | "POLARIZABILITY" => Ok(Section::Ignored),
             unknown_section => Err(Error::Generic(format!(
                 "this section has not yet been implemented: {unknown_section}"
             ))),
@@ -663,113 +633,19 @@ impl FromStr for Section {
     }
 }
 
+/// The values of the `POINTERS` section that are used, named as in the
+/// specification: https://ambermd.org/prmtop.pdf
 #[derive(Copy, Clone, Debug, Default)]
-enum PeriodicBox {
-    #[default]
-    None,
-    Orthorhombic,
-    TruncatedOctahedron,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-/// The following descriptions are directly from the specification: https://ambermd.org/prmtop.pdf
-#[expect(non_snake_case, dead_code)]
+#[expect(non_snake_case)]
 struct Pointers {
     /// Number of atoms
     NATOM: u64,
-
-    /// Number of distinct Lennard-Jones atom types
-    NTYPES: u64,
-
     /// Number of bonds containing Hydrogen
     NBONH: u64,
-
     /// Number of bonds not containing Hydrogen
     MBONA: u64,
-
-    ///  Number of angles containing Hydrogen
-    NTHETH: u64,
-
-    /// Number of angles not containing Hydrogen
-    MTHETA: u64,
-
-    /// Number of torsions containing Hydrogen
-    NPHIH: u64,
-
-    /// Number of torsions not containing Hydrogen
-    MPHIA: u64,
-
-    /// Not currently used for anything
-    NHPARM: u64,
-
-    /// Used to determine if this is a LES-compatible prmtop
-    NPARM: u64,
-
-    /// Number of excluded atoms (length of total exclusion list)
-    NNB: u64,
-
     /// Number of residues
     NRES: u64,
-
-    /// MBONA + number of constraint bonds. AMBER codes no longer support constraints in the topology file
-    NBONA: u64,
-
-    /// MTHETA + number of constraint angles. AMBER codes no longer support constraints in the topology file
-    NTHETA: u64,
-
-    /// MPHIA + number of constraint torsions. AMBER codes no longer support constraints in the topology file
-    NPHIA: u64,
-
-    /// Number of unique bond types.
-    NUMBND: u64,
-
-    /// Number of unique angle types.
-    NUMANG: u64,
-
-    /// Number of unique torsion types.
-    NPTRA: u64,
-
-    /// Number of SOLTY terms. Currently unused.
-    NATYP: u64,
-
-    /// Number of distinct 10-12 hydrogen bond pair types. Modern AMBER force fields do not use a 10-12 potential
-    NPHB: u64,
-
-    /// Set to 1 if topology contains residue perturbation information. No AMBER codes support perturbed topologies anymore
-    IFPERT: u64,
-
-    /// Number of perturbed bonds. No AMBER codes support perturbed topologies anymore
-    NBPER: u64,
-
-    /// Number of perturbed angles. No AMBER codes support perturbed topologies anymore
-    NGPER: u64,
-
-    /// Number of perturbed torsions. No AMBER codes support perturbed topologies anymore
-    NDPER: u64,
-
-    /// Number of bonds in which both atoms are being perturbed. No AMBER codes support perturbed topologies anymore
-    MBPER: u64,
-
-    /// Number of angles in which all 3 atoms are being perturbed. No AMBER codes support perturbed topologies anymore
-    MGPER: u64,
-
-    /// Number of torsions in which all 4 atoms are being perturbed. No AMBER codes support perturbed topologies anymore
-    MDPER: u64,
-
-    /// Flag indicating whether a periodic box is present
-    IFBOX: PeriodicBox,
-
-    /// Number of atoms in the largest residue
-    NMXRS: u64,
-
-    /// Set to `true` if a solvent CAP is being used
-    IFCAP: bool,
-
-    /// Number of extra points in the topology file
-    NUMEXTRA: u64,
-
-    /// Number of PIMD slices or number of beads. It might not be present.
-    NCOPY: Option<u64>,
 }
 
 /// Get the symbol of an element, or an empty string if there is no element with this number.
@@ -827,42 +703,22 @@ fn is_possible_mass(symbol: &str, weight: f64, mass: f64) -> bool {
 fn symbol_from_mass(mass: f64) -> &'static str {
     atomic_weights()
         .min_by(|a, b| (a.0 - mass).abs().partial_cmp(&(b.0 - mass).abs()).unwrap())
-        .and_then(|(m, sym)| {
-            let diff = (m - mass).abs();
-            if diff > MASS_TOLERANCE {
-                None
-            } else {
-                Some(sym)
-            }
-        })
-        .map_or("", |sym| sym)
+        .filter(|(weight, _)| (weight - mass).abs() <= MASS_TOLERANCE)
+        .map_or("", |(_, symbol)| symbol)
 }
 
 impl AMBERTrajFormat {
     fn read_cell(&mut self) -> Result<Option<UnitCell>> {
-        if self.variables.cell_lengths.is_none() || self.variables.cell_angles.is_none() {
+        let Some((cell_lengths, cell_angles)) = &self.variables.cell else {
             return Ok(None);
-        }
-        let convention = self.convention;
-        let index = self.index;
+        };
         let reader = self
             .reader
             .as_mut()
             .expect("reader should've been initialized");
 
-        let cell_lengths = self
-            .variables
-            .cell_lengths
-            .as_ref()
-            .expect("we just checked for None");
-        let lengths = read_triplet(reader, index, convention, cell_lengths)?;
-
-        let cell_angles = self
-            .variables
-            .cell_angles
-            .as_ref()
-            .expect("we just checked for None");
-        let angles = read_triplet(reader, index, convention, cell_angles)?;
+        let lengths = read_triplet(reader, self.index, self.convention, cell_lengths)?;
+        let angles = read_triplet(reader, self.index, self.convention, cell_angles)?;
 
         Ok(Some(UnitCell::from_lengths_angles(lengths, angles)?))
     }
@@ -872,7 +728,7 @@ impl AMBERTrajFormat {
         let is_new = std::fs::metadata(path).map_or(true, |metadata| metadata.len() == 0);
         if mode == FileMode::Append && is_new {
             return Ok(Self {
-                file_path: Some(path.to_path_buf()),
+                file_path: path.to_path_buf(),
                 convention,
                 ..Default::default()
             });
@@ -894,98 +750,47 @@ impl AMBERTrajFormat {
             .size();
 
         // Get the variables actually defined in the file
-        let coordinates = if let Some(coordinates) = file_reader.data_set().get_var("coordinates") {
-            let mut coords = Some(VariableWithScale {
-                var: coordinates.clone(),
-                scale: scale_factor(coordinates)?,
-            });
-            if let Some(units) = coordinates.get_attr_as_string("units") {
-                coords.as_mut().expect("we just init'ed").scale *=
-                    scale_for_distance(units.as_str());
-            } else {
-                debug!("not scaling coordinates");
-            }
-            coords
+        let data_set = file_reader.data_set();
+        let coordinates = if let Some(coordinates) = data_set.get_var("coordinates") {
+            Some(scaled_variable(
+                coordinates,
+                "coordinates",
+                scale_for_distance,
+            )?)
         } else {
             warn!("the coordinates variable is not defined in this file.");
             None
         };
 
-        let velocities = if let Some(velocities) = file_reader.data_set().get_var("velocities") {
-            let mut velo = Some(VariableWithScale {
-                var: velocities.clone(),
-                scale: scale_factor(velocities)?,
-            });
-            if let Some(units) = velocities.get_attr_as_string("units") {
-                velo.as_mut().expect("we just init'ed").scale *= scale_for_velocity(units.as_str());
-            } else {
-                debug!("not scaling velocities");
-            }
-            velo
+        let velocities = if let Some(velocities) = data_set.get_var("velocities") {
+            Some(scaled_variable(
+                velocities,
+                "velocities",
+                scale_for_velocity,
+            )?)
         } else {
             debug!("the velocities variable is not defined in this file.");
             None
         };
 
-        let read_cell_lengths = file_reader.data_set().get_var("cell_lengths");
-        let read_cell_angles = file_reader.data_set().get_var("cell_angles");
-        let mut cell_lengths = None;
-        let mut cell_angles = None;
-        if let Some(read_cell_angles) = read_cell_angles
-            && let Some(read_cell_lengths) = read_cell_lengths
-        {
-            cell_lengths = Some(VariableWithScale {
-                var: read_cell_lengths.clone(),
-                scale: scale_factor(read_cell_lengths)?,
-            });
-            if let Some(units) = read_cell_lengths.get_attr_as_string("units") {
-                cell_lengths.as_mut().expect("we just init'ed it").scale *=
-                    scale_for_distance(units.as_str());
-            } else {
-                debug!("not scaling cell lengths");
-            }
-
-            cell_angles = Some(VariableWithScale {
-                var: read_cell_angles.clone(),
-                scale: scale_factor(read_cell_angles)?,
-            });
-            if let Some(units) = read_cell_angles.get_attr_as_string("units") {
-                let scaling_factor = match units.to_lowercase().as_str() {
-                    "" | "degrees" | "degree" => 1.0,
-                    "radians" | "radian" => 180.0 / f64::consts::PI,
-                    unknown => {
-                        warn!("unknown unit ({unknown}) for angles");
-                        1.0
-                    }
-                };
-                cell_angles.as_mut().expect("we just init'ed it").scale *= scaling_factor;
-            } else {
-                debug!("not scaling cell angles");
-            }
-        } else if read_cell_lengths.is_some() {
-            if read_cell_angles.is_none() {
+        let cell = match (
+            data_set.get_var("cell_lengths"),
+            data_set.get_var("cell_angles"),
+        ) {
+            (Some(lengths), Some(angles)) => Some((
+                scaled_variable(lengths, "cell lengths", scale_for_distance)?,
+                scaled_variable(angles, "cell angles", scale_for_angle)?,
+            )),
+            (Some(_), None) => {
                 return Err(Error::Generic(
                     "cell_lengths requires cell_angles to be defined".to_string(),
                 ));
             }
-            if coordinates.is_none() {
-                return Err(Error::Generic(
-                    "cell_lengths requires coordinates to be defined".to_string(),
-                ));
-            }
-        }
+            (None, _) => None,
+        };
 
-        let time = if let Some(time) = file_reader.data_set().get_var("time") {
-            let mut t = Some(VariableWithScale {
-                var: time.clone(),
-                scale: scale_factor(time)?,
-            });
-            if let Some(units) = time.get_attr_as_string("units") {
-                t.as_mut().expect("we just init'ed").scale *= scale_for_time(units.as_str());
-            } else {
-                debug!("not scaling time");
-            }
-            t
+        let time = if let Some(time) = data_set.get_var("time") {
+            Some(scaled_variable(time, "time", scale_for_time)?)
         } else {
             debug!("the time variable is not defined in this file.");
             None
@@ -994,8 +799,7 @@ impl AMBERTrajFormat {
         let variables = Variables {
             coordinates,
             velocities,
-            cell_lengths,
-            cell_angles,
+            cell,
             time,
         };
         let writer = match mode {
@@ -1008,7 +812,7 @@ impl AMBERTrajFormat {
             variables,
             n_atoms,
             convention,
-            file_path: Some(path.to_path_buf()),
+            file_path: path.to_path_buf(),
             writer,
             ..Default::default()
         };
@@ -1018,7 +822,7 @@ impl AMBERTrajFormat {
 
     pub fn create(path: &Path) -> Result<Self> {
         Ok(Self {
-            file_path: Some(path.to_path_buf()),
+            file_path: path.to_path_buf(),
             ..Default::default()
         })
     }
@@ -1054,10 +858,7 @@ impl AMBERTrajFormat {
         }
 
         if !self.file_title.is_empty() {
-            frame.properties.insert(
-                "name".to_string(),
-                crate::property::Property::String(self.file_title.clone()),
-            );
+            frame.properties.insert("name", self.file_title.clone());
         }
 
         frame.resize(self.n_atoms)?;
@@ -1097,9 +898,7 @@ impl AMBERTrajFormat {
                 time,
                 "invalid type for time variable",
             )?;
-            frame
-                .properties
-                .insert("time".to_string(), Property::Double(time_value));
+            frame.properties.insert("time", time_value);
         }
 
         if let Some(topology) = self.topology()? {
@@ -1155,7 +954,7 @@ impl AMBERTrajFormat {
         reader: &mut BufReader<File>,
         vec_size: usize,
         width: usize,
-    ) -> Result<(bool, bool, Vec<T>)> {
+    ) -> Result<(bool, Vec<T>)> {
         let mut data_vec: Vec<T> = Vec::with_capacity(vec_size);
 
         while reader
@@ -1164,7 +963,7 @@ impl AMBERTrajFormat {
             > 0
         {
             if line_buffer.contains("%FLAG") {
-                return Ok((false, true, data_vec));
+                return Ok((false, data_vec));
             }
 
             let trimmed = line_buffer.trim_end_matches(['\n', '\r']);
@@ -1182,11 +981,7 @@ impl AMBERTrajFormat {
             line_buffer.clear();
         }
 
-        if line_buffer.contains("%FLAG") {
-            Ok((false, true, data_vec))
-        } else {
-            Ok((true, false, data_vec))
-        }
+        Ok((!line_buffer.contains("%FLAG"), data_vec))
     }
 
     fn read_topology_file(&self) -> Result<Option<Topology>> {
@@ -1194,10 +989,10 @@ impl AMBERTrajFormat {
         let mut topology = Topology::default();
         topology.reserve(self.n_atoms);
 
-        let prmtop_path = match self.file_path.as_ref().map(|p| p.with_extension("parm7")) {
-            Some(p) if p.exists() => p,
-            _ => return Ok(None),
-        };
+        let prmtop_path = self.file_path.with_extension("parm7");
+        if !prmtop_path.exists() {
+            return Ok(None);
+        }
         let mut reader = BufReader::with_capacity(64 * 1024, File::open(&prmtop_path)?);
 
         let mut line = String::new();
@@ -1215,15 +1010,15 @@ impl AMBERTrajFormat {
         // If the topology file has a %FLAG TITLE then it is an AMBER topology.
         // If it has a %FLAG CTITLE instead, then it is a chamber topology
         let mut already_read_flag_header = false;
-        let mut residue_labels = None;
-        let mut residue_pointers = None;
+        let mut residue_labels: Option<Vec<String>> = None;
+        let mut residue_pointers: Option<Vec<u64>> = None;
         let mut pointers = Pointers::default();
-        let mut atom_names = None;
-        let mut charges = None;
-        let mut atomic_numbers = None;
-        let mut bonds_h = None;
-        let mut bonds_noh = None;
-        let mut masses = None;
+        let mut atom_names: Option<Vec<String>> = None;
+        let mut charges: Option<Vec<f64>> = None;
+        let mut atomic_numbers: Option<Vec<i64>> = None;
+        let mut bonds_h: Option<Vec<usize>> = None;
+        let mut bonds_noh: Option<Vec<usize>> = None;
+        let mut masses: Option<Vec<f64>> = None;
         while !end {
             // First line is the type of section
             if !already_read_flag_header {
@@ -1265,6 +1060,23 @@ impl AMBERTrajFormat {
                     "expected '%FORMAT(...)' line, got: {line}"
                 )));
             };
+
+            // Read the values of a section into `$target`, if it has the expected format.
+            macro_rules! read_into {
+                ($format:ident, $target:ident, $count:expr) => {
+                    if let FortranFormat::$format { width, .. } = fortran_format {
+                        let (at_end, values) = Self::read_section(
+                            &mut line,
+                            &mut reader,
+                            $count as usize,
+                            width as usize,
+                        )?;
+                        end = at_end;
+                        already_read_flag_header = !at_end;
+                        $target = Some(values);
+                    }
+                };
+            }
 
             // now the data of the section starts
             line.clear();
@@ -1318,189 +1130,22 @@ impl AMBERTrajFormat {
                     }
                     line.clear();
 
-                    let ifbox = match values[27] {
-                        0 => PeriodicBox::None,
-                        1 => PeriodicBox::Orthorhombic,
-                        2 => PeriodicBox::TruncatedOctahedron,
-                        _ => PeriodicBox::None,
-                    };
-
                     pointers = Pointers {
                         NATOM: values[0],
-                        NTYPES: values[1],
                         NBONH: values[2],
                         MBONA: values[3],
-                        NTHETH: values[4],
-                        MTHETA: values[5],
-                        NPHIH: values[6],
-                        MPHIA: values[7],
-                        NHPARM: values[8],
-                        NPARM: values[9],
-                        NNB: values[10],
                         NRES: values[11],
-                        NBONA: values[12],
-                        NTHETA: values[13],
-                        NPHIA: values[14],
-                        NUMBND: values[15],
-                        NUMANG: values[16],
-                        NPTRA: values[17],
-                        NATYP: values[18],
-                        NPHB: values[19],
-                        IFPERT: values[20],
-                        NBPER: values[21],
-                        NGPER: values[22],
-                        NDPER: values[23],
-                        MBPER: values[24],
-                        MGPER: values[25],
-                        MDPER: values[26],
-                        IFBOX: ifbox,
-                        NMXRS: values[28],
-                        IFCAP: values[29] != 0,
-                        NUMEXTRA: values[30],
-                        NCOPY: values.get(31).copied(),
                     };
                 }
-                Section::AtomName => {
-                    if let FortranFormat::Char { width, .. } = fortran_format {
-                        let result = Self::read_section::<String>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        atom_names = Some(result.2);
-                    }
-                }
-                Section::Charge => {
-                    if let FortranFormat::Real { width, .. } = fortran_format {
-                        let result = Self::read_section::<f64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        charges = Some(result.2);
-                    }
-                }
-                Section::AtomicNumber => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<i64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        atomic_numbers = Some(result.2);
-                    }
-                }
-                Section::Mass => {
-                    if let FortranFormat::Real { width, .. } = fortran_format {
-                        let result = Self::read_section::<f64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NATOM as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        masses = Some(result.2);
-                    }
-                }
-                Section::ResidueLabel => {
-                    if let FortranFormat::Char { width, .. } = fortran_format {
-                        let result = Self::read_section::<String>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NRES as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        residue_labels = Some(result.2);
-                    }
-                }
-                Section::ResiduePointer => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<u64>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NRES as usize,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        residue_pointers = Some(result.2);
-                    }
-                }
-                Section::BondsIncHydrogen => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<usize>(
-                            &mut line,
-                            &mut reader,
-                            pointers.NBONH as usize * 3,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        bonds_h = Some(result.2);
-                    }
-                }
-                Section::BondsWithoutHydrogen => {
-                    if let FortranFormat::Int { width, .. } = fortran_format {
-                        let result = Self::read_section::<usize>(
-                            &mut line,
-                            &mut reader,
-                            pointers.MBONA as usize * 3,
-                            width as usize,
-                        )?;
-                        end = result.0;
-                        already_read_flag_header = result.1;
-                        bonds_noh = Some(result.2);
-                    }
-                }
-                Section::AtomTypeIndex
-                | Section::NumberExcludedAtoms
-                | Section::NonbondedParmIndex
-                | Section::BondForceConstant
-                | Section::BondEquilValue
-                | Section::AngleForceConstant
-                | Section::AngleEquilValue
-                | Section::DihedralForceConstant
-                | Section::DihedralPeriodicity
-                | Section::DihedralPhase
-                | Section::SceeScaleFactor
-                | Section::ScnbScaleFactor
-                | Section::Solty
-                | Section::LennardJonesAcoef
-                | Section::LennardJonesBcoef
-                | Section::AnglesIncHydrogen
-                | Section::AnglesWithoutHydrogen
-                | Section::DihedralsIncHydrogen
-                | Section::DihedralsWithoutHydrogen
-                | Section::ExcludedAtomsList
-                | Section::HbondAcoef
-                | Section::HbondBcoef
-                | Section::HBCut
-                | Section::AmberAtomType
-                | Section::TreeChainClassification
-                | Section::JoinArray
-                | Section::Irotat
-                | Section::SolventPointers
-                | Section::AtomsPerMolecule
-                | Section::BoxDimensions
-                | Section::CapInfo
-                | Section::CapInfo2
-                | Section::RadiusSet
-                | Section::Radii
-                | Section::Ipol
-                | Section::Screen
-                | Section::Polarizability => {
+                Section::AtomName => read_into!(Char, atom_names, pointers.NATOM),
+                Section::Charge => read_into!(Real, charges, pointers.NATOM),
+                Section::AtomicNumber => read_into!(Int, atomic_numbers, pointers.NATOM),
+                Section::Mass => read_into!(Real, masses, pointers.NATOM),
+                Section::ResidueLabel => read_into!(Char, residue_labels, pointers.NRES),
+                Section::ResiduePointer => read_into!(Int, residue_pointers, pointers.NRES),
+                Section::BondsIncHydrogen => read_into!(Int, bonds_h, pointers.NBONH * 3),
+                Section::BondsWithoutHydrogen => read_into!(Int, bonds_noh, pointers.MBONA * 3),
+                Section::Ignored => {
                     end = Self::skip_section(&mut line, &mut reader, &mut already_read_flag_header);
                 }
             }
@@ -1597,7 +1242,7 @@ impl AMBERTrajFormat {
 
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
         if self.writer.is_none() {
-            let path = self.file_path.clone().expect("the path is always set");
+            let path = self.file_path.clone();
             create_file(&path, frame)?;
             *self = Self::open(&path, FileMode::Append, self.convention)?;
         }
@@ -2005,13 +1650,8 @@ mod tests {
         let mut frame = Frame::from_unit_cell(
             UnitCell::from_lengths_angles([2.0, 3.0, 4.0], [80.0, 90.0, 120.0]).unwrap(),
         );
-        frame.properties.insert(
-            "name".to_string(),
-            crate::property::Property::String("Test Title 123".to_string()),
-        );
-        frame
-            .properties
-            .insert("time".to_string(), crate::property::Property::Double(2.0));
+        frame.properties.insert("name", "Test Title 123");
+        frame.properties.insert("time", 2.0);
         frame.add_velocities();
         for i in 0..4 {
             frame.add_atom_with_velocity(
@@ -2027,7 +1667,7 @@ mod tests {
     #[test]
     fn write_integer_time() {
         let mut frame = generate_frame();
-        frame.properties.insert("time".to_string(), 3);
+        frame.properties.insert("time", 3);
         let file = Builder::new().suffix(".nc").tempfile().unwrap();
         let mut trajectory = Trajectory::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();

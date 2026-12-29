@@ -11,6 +11,7 @@ use crate::residue::Residue;
 use crate::topology::Topology;
 use crate::{error::Result, format::Codec, frame::Frame};
 use log::warn;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
@@ -21,16 +22,7 @@ use yowl::read::Trace;
 use yowl::read::read;
 
 /// Currently, we're not handling '`CurlySMILES`'
-#[derive(Default)]
-pub struct SMIFormat {
-    /// Residue information in the current step
-    pub residues: Vec<Residue>,
-
-    first_atom: bool,
-    previous_atom: usize,
-    current_atom: usize,
-    current_bond_order: BondOrder,
-}
+pub struct SMIFormat;
 
 /// A step in writing a molecule as SMILES.
 enum WriteStep {
@@ -90,29 +82,6 @@ impl SMIFormat {
         matches!(s, "TH" | "SP" | "TB" | "OH" | "AL")
     }
 
-    fn add_atom<'a>(&'a mut self, topology: &'a mut Topology, atom_name: &'a str) -> &'a mut Atom {
-        let new_atom_idx = topology.len();
-        topology.add_atom(Atom::new(atom_name));
-
-        if !self.first_atom {
-            self.current_atom += 1;
-        }
-
-        self.first_atom = false;
-        self.previous_atom = self.current_atom;
-        self.current_bond_order = BondOrder::Single;
-        self.residues
-            .last_mut()
-            .expect("at least one residue")
-            .add_atom(new_atom_idx);
-        &mut topology[new_atom_idx]
-    }
-
-    // Helper to check if all atoms have been hit/processed.
-    fn all_hit(hit: &[bool]) -> bool {
-        hit.iter().all(|&b| b)
-    }
-
     fn find_rings(adj_list: &[Vec<usize>]) -> HashMap<usize, usize> {
         let mut ring_atoms = HashMap::new();
 
@@ -121,12 +90,8 @@ impl SMIFormat {
         let mut hit_atoms = vec![false; n_atoms];
         let mut ring_bonds: HashSet<(usize, usize)> = HashSet::new();
 
-        while !SMIFormat::all_hit(&hit_atoms) {
-            // Find index of first `false` in `hit_atoms`.
-            let current_atom = hit_atoms
-                .iter()
-                .position(|&b| !b)
-                .expect("we just checked that not all are hit");
+        // Start from the first atom that was not processed yet.
+        while let Some(current_atom) = hit_atoms.iter().position(|&b| !b) {
             // Mark it as processed.
             hit_atoms[current_atom] = true;
 
@@ -204,6 +169,9 @@ impl SMIFormat {
         let mut visited = vec![false; adj_list.len()];
 
         for start in 0..adj_list.len() {
+            if visited[start] {
+                continue;
+            }
             let mut stack = vec![(start, start)];
             while let Some((previous, current)) = stack.pop() {
                 if visited[current] {
@@ -245,7 +213,7 @@ impl SMIFormat {
 
     fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> Result<()> {
         let mut needs_brackets = false;
-        let mut symbol = atom.symbol.clone();
+        let mut symbol = Cow::Borrowed(atom.symbol.as_str());
 
         // The mass must be an integer is the only check we need as all atoms in the
         // periodic table have non-integer masses. Therefore, if the the mass is
@@ -259,55 +227,32 @@ impl SMIFormat {
         let chirality = atom
             .properties
             .get("chirality")
-            .cloned()
-            .unwrap_or(Property::String(String::new()));
-        if !chirality.expect_string().is_empty() {
+            .map_or("", Property::expect_string);
+        if !chirality.is_empty() {
             needs_brackets = true;
         }
 
-        let smi_class = match atom
-            .properties
-            .get("smiles_class")
-            .and_then(SMIFormat::integer_property)
-        {
-            Some(val) if val >= 0 => {
-                needs_brackets = true;
-                Some(val)
+        let non_negative = |name: &str| {
+            let value = atom
+                .properties
+                .get(name)
+                .and_then(SMIFormat::integer_property)?;
+            if value < 0 {
+                warn!("the '{name}' property must be an integer >= 0: {value}");
+                return None;
             }
-            Some(val) => {
-                warn!("the 'smiles_class' property must be an integer >= 0: {val}");
-                None
-            }
-            None => None,
+            Some(value)
         };
-
-        let explicit_h = match atom
-            .properties
-            .get("hydrogen_count")
-            .and_then(SMIFormat::integer_property)
-        {
-            Some(val) if val >= 0 => {
-                needs_brackets = true;
-                Some(val)
-            }
-            Some(val) => {
-                warn!("the 'hydrogen_count' property must be an integer >= 0: {val}");
-                None
-            }
-            None => None,
-        };
+        let smi_class = non_negative("smiles_class");
+        let explicit_h = non_negative("hydrogen_count");
+        needs_brackets |= smi_class.is_some() || explicit_h.is_some();
 
         // Charge is similar to mass. It must be an integer, otherwise it is ignored
-        let charge_int = if let Some(charge_int) = SMIFormat::as_integer(atom.charge) {
-            // Use |= because we don't want to unset if charge_int is 0
-            needs_brackets |= charge_int != 0;
-            Some(charge_int)
-        } else {
-            None
-        };
+        let charge_int = SMIFormat::as_integer(atom.charge);
+        needs_brackets |= charge_int.is_some();
 
         // Before the atom is printed, we must know if we are prining a property set.
-        if !SMIFormat::is_aliphatic_organic(symbol.as_str()) {
+        if !SMIFormat::is_aliphatic_organic(&symbol) {
             needs_brackets = true;
         }
 
@@ -323,7 +268,7 @@ impl SMIFormat {
             if symbol.len() > 1 {
                 needs_brackets = true;
             }
-            symbol = symbol.to_ascii_lowercase();
+            symbol = Cow::Owned(symbol.to_ascii_lowercase());
         }
 
         if needs_brackets {
@@ -342,42 +287,38 @@ impl SMIFormat {
         }
 
         let mut is_good_tag = false;
-        let chirality_string = chirality.expect_string();
-        match chirality_string.len() {
+        match chirality.len() {
             0 => is_good_tag = true,
-            2 if chirality == Property::String("CW".to_string()) => {
+            2 if chirality == "CW" => {
                 is_good_tag = true;
                 write!(writer, "@@")?;
             }
-            3 if chirality == Property::String("CCW".to_string()) => {
+            3 if chirality == "CCW" => {
                 is_good_tag = true;
                 write!(writer, "@")?;
             }
-            7 if chirality_string.starts_with("CC")
-                && SMIFormat::is_chirality_tag(&chirality_string[4..6])
-                && chirality_string
-                    .as_bytes()
-                    .get(6)
-                    .is_some_and(u8::is_ascii_digit) =>
+            7 if chirality.starts_with("CC")
+                && SMIFormat::is_chirality_tag(&chirality[4..6])
+                && chirality.as_bytes().get(6).is_some_and(u8::is_ascii_digit) =>
             {
                 is_good_tag = true;
-                write!(writer, "@{}", &chirality_string[4..])?;
+                write!(writer, "@{}", &chirality[4..])?;
             }
-            8 if chirality_string.starts_with("CCW")
-                && SMIFormat::is_chirality_tag(&chirality_string[4..6])
-                && chirality_string
+            8 if chirality.starts_with("CCW")
+                && SMIFormat::is_chirality_tag(&chirality[4..6])
+                && chirality
                     .as_bytes()
                     .get(6..8)
                     .is_some_and(|b| b[0].is_ascii_digit() && b[1].is_ascii_digit()) =>
             {
                 is_good_tag = true;
-                write!(writer, "@{}", &chirality_string[4..])?;
+                write!(writer, "@{}", &chirality[4..])?;
             }
             _ => {}
         }
 
         if !is_good_tag {
-            warn!("invalid chirality tag '{chirality_string}'");
+            warn!("invalid chirality tag '{chirality}'");
         }
 
         if let Some(val) = explicit_h {
@@ -395,8 +336,7 @@ impl SMIFormat {
                 write!(writer, "+")?;
             }
 
-            let abs_val = val.abs();
-            if abs_val != 1 && abs_val != 0 {
+            if val.abs() != 1 {
                 write!(writer, "{val}")?;
             }
         }
@@ -415,17 +355,9 @@ impl SMIFormat {
 // CCl.[O-]>C(Cl)Cl>CO.[Cl-]
 impl Codec for SMIFormat {
     fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
-        self.residues.clear();
-
         let mut frame = Frame::new();
         let mut topology = Topology::default();
-        // TODO: this only needs to be mutable if we handle "<" and ">"
-        let groupid = 1;
-        self.current_atom = 0;
-        self.previous_atom = 0;
-        self.first_atom = true;
-        self.current_bond_order = BondOrder::Single;
-        self.residues.push(Residue::new(format!("group {groupid}")));
+        let mut residues = vec![Residue::new("group 1")];
 
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -441,9 +373,7 @@ impl Codec for SMIFormat {
         let name_part = parts.collect::<Vec<_>>().join(" ");
 
         if !name_part.is_empty() {
-            frame
-                .properties
-                .insert("name".to_string(), Property::String(name_part));
+            frame.properties.insert("name", name_part);
         }
 
         let smiles = smiles_part;
@@ -467,7 +397,7 @@ impl Codec for SMIFormat {
             // is the mirror of the SMILES' parent -> child
             yowl_atom.kind.invert_configuration();
 
-            if !self.first_atom {
+            if i > 0 {
                 // XXX: `yowl` does not emit information about '.' (that is, splits), we
                 // manually parse part of the SMILES to add the residues
                 let prev_range_end = trace.atom(i - 1).unwrap().end;
@@ -475,75 +405,62 @@ impl Codec for SMIFormat {
                 if curr_range_start - prev_range_end > 1 {
                     let check_hole = &smiles[prev_range_end + 1..curr_range_start];
                     if check_hole == "." {
-                        self.residues.push(Residue::new(format!("group {groupid}")));
+                        residues.push(Residue::new("group 1"));
                     }
                 }
             }
-            match yowl_atom.kind {
-                AtomKind::Symbol(Symbol::Star) => {
-                    self.add_atom(&mut topology, "*");
+
+            let symbol = match yowl_atom.kind {
+                AtomKind::Symbol(symbol) | AtomKind::Bracket { symbol, .. } => symbol,
+            };
+            let (name, is_aromatic) = match symbol {
+                Symbol::Star => ("*", false),
+                Symbol::Aliphatic(element) => (element.symbol(), false),
+                Symbol::Aromatic(element) => (element.symbol(), true),
+            };
+            let mut new_atom = Atom::new(name);
+            if is_aromatic {
+                new_atom.properties.insert("is_aromatic", true);
+            }
+
+            if let AtomKind::Bracket {
+                isotope,
+                configuration,
+                hcount,
+                charge,
+                map,
+                ..
+            } = yowl_atom.kind
+            {
+                if let Some(isotope) = isotope {
+                    new_atom.mass = f64::from(isotope.mass_number());
                 }
-                AtomKind::Symbol(Symbol::Aliphatic(element)) => {
-                    self.add_atom(&mut topology, element.symbol());
-                }
-                AtomKind::Symbol(Symbol::Aromatic(element)) => {
-                    let new_atom = self.add_atom(&mut topology, element.symbol());
+
+                if let Some(hcount) = hcount {
                     new_atom
                         .properties
-                        .insert("is_aromatic".to_string(), Property::Bool(true));
+                        .insert("hydrogen_count", i64::from(u8::from(&hcount)));
                 }
-                AtomKind::Bracket {
-                    isotope,
-                    symbol,
-                    configuration,
-                    hcount,
-                    charge,
-                    map,
-                } => {
-                    let new_atom = match symbol {
-                        Symbol::Star => self.add_atom(&mut topology, "*"),
-                        Symbol::Aliphatic(element) => {
-                            self.add_atom(&mut topology, element.symbol())
-                        }
-                        Symbol::Aromatic(element) => {
-                            let new_atom = self.add_atom(&mut topology, element.symbol());
-                            new_atom
-                                .properties
-                                .insert("is_aromatic".to_string(), Property::Bool(true));
-                            new_atom
-                        }
-                    };
 
-                    if let Some(isotope) = isotope {
-                        new_atom.mass = f64::from(isotope.mass_number());
-                    }
+                if let Some(charge) = charge {
+                    new_atom.charge = f64::from(i8::from(charge));
+                }
 
-                    if let Some(hcount) = hcount {
-                        new_atom.properties.insert(
-                            "hydrogen_count".to_string(),
-                            Property::Integer(i64::from(u8::from(&hcount))),
-                        );
-                    }
+                if let Some(map) = map {
+                    new_atom.properties.insert("smiles_class", map.to_string());
+                }
 
-                    if let Some(charge) = charge {
-                        new_atom.charge = f64::from(i8::from(charge));
-                    }
-
-                    if let Some(map) = map {
-                        new_atom.properties.insert(
-                            "smiles_class".to_string(),
-                            Property::String(map.to_string()),
-                        );
-                    }
-
-                    if let Some(configuration) = configuration {
-                        new_atom.properties.insert(
-                            "chirality".to_string(),
-                            Property::String(configuration.to_string()),
-                        );
-                    }
+                if let Some(configuration) = configuration {
+                    new_atom
+                        .properties
+                        .insert("chirality", configuration.to_string());
                 }
             }
+            residues
+                .last_mut()
+                .expect("at least one residue")
+                .add_atom(topology.len());
+            topology.add_atom(new_atom);
 
             // For each neighbor index < i, add a bond.
             for j in &yowl_atom.bonds {
@@ -553,9 +470,9 @@ impl Codec for SMIFormat {
             }
         }
 
-        for residue in &mut self.residues {
+        for residue in residues {
             topology
-                .add_residue(residue.clone())
+                .add_residue(residue)
                 .expect("able to add residues to topology");
         }
 
@@ -569,8 +486,7 @@ impl Codec for SMIFormat {
             writeln!(writer)?;
         }
 
-        let mut adj_list: Vec<Vec<usize>> = Vec::with_capacity(frame.len());
-        adj_list.extend((0..frame.len()).map(|_| Vec::new()));
+        let mut adj_list = vec![Vec::new(); frame.len()];
         for (bond, _) in frame.topology().bonds() {
             adj_list[bond[0]].push(bond[1]);
             adj_list[bond[1]].push(bond[0]);
@@ -585,15 +501,10 @@ impl Codec for SMIFormat {
 
         let mut first_atom = true;
 
-        while !SMIFormat::all_hit(&written) {
+        while let Some(start_atom) = written.iter().position(|&b| !b) {
             if !first_atom {
                 write!(writer, ".")?;
             }
-            // Find index of first `false` in `hit_atoms`.
-            let start_atom = written
-                .iter()
-                .position(|&b| !b)
-                .expect("we just checked that not all are hit");
             // We have found an atom that has not yet been printed! Now we must print it out
             // along with all of its connections (the entire component).
 
@@ -725,10 +636,6 @@ impl Codec for SMIFormat {
         }
 
         Ok(Some(pos))
-    }
-
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
-        Ok(())
     }
 }
 
@@ -1156,9 +1063,7 @@ O.O.O
         trajectory.write(&frame).unwrap();
 
         frame.add_bond(0, 5, BondOrder::Up).unwrap();
-        frame
-            .properties
-            .insert("name".to_string(), Property::String("test".to_string()));
+        frame.properties.insert("name", "test");
         trajectory.write(&frame).unwrap();
 
         frame.add_atom(Atom::new("I"), [0.0, 0.0, 0.0]);
@@ -1173,55 +1078,28 @@ O.O.O
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("W"), [0.0, 0.0, 0.0]);
         frame[0].charge = 3.0;
-        frame[0]
-            .properties
-            .insert("hydrogen_count".to_string(), Property::Double(5.0));
-        frame[0].properties.insert(
-            "chirality".to_string(),
-            Property::String("CCW TX99".to_string()),
-        );
+        frame[0].properties.insert("hydrogen_count", 5.0);
+        frame[0].properties.insert("chirality", "CCW TX99");
 
         frame.add_atom(Atom::new("Cl"), [0.0, 0.0, 0.0]);
         frame[1].charge = -1.0;
         frame[1].mass = 35.0;
-        frame[1]
-            .properties
-            .insert("hydrogen_count".to_string(), Property::Double(-1.0)); // warning
-        frame[1].properties.insert(
-            "smiles_class".to_string(),
-            Property::String("35-chloride".to_string()),
-        ); // warning
-        frame[1]
-            .properties
-            .insert("chirality".to_string(), Property::String("CXX".to_string())); // warning
+        frame[1].properties.insert("hydrogen_count", -1.0); // warning
+        frame[1].properties.insert("smiles_class", "35-chloride"); // warning
+        frame[1].properties.insert("chirality", "CXX"); // warning
 
         frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
-        frame[2]
-            .properties
-            .insert("is_aromatic".to_string(), Property::Bool(true));
-        frame[2]
-            .properties
-            .insert("smiles_class".to_string(), Property::Integer(1));
-        frame[2]
-            .properties
-            .insert("hydrogen_count".to_string(), Property::Integer(1));
-        frame[2]
-            .properties
-            .insert("chirality".to_string(), Property::String("CCW".to_string()));
+        frame[2].properties.insert("is_aromatic", true);
+        frame[2].properties.insert("smiles_class", 1);
+        frame[2].properties.insert("hydrogen_count", 1);
+        frame[2].properties.insert("chirality", "CCW");
 
         frame.add_atom(Atom::new("Te"), [0.0, 0.0, 0.0]);
-        frame[3]
-            .properties
-            .insert("is_aromatic".to_string(), Property::Bool(true));
-        frame[3].properties.insert(
-            "chirality".to_string(),
-            Property::String("CCW SP3".to_string()),
-        );
+        frame[3].properties.insert("is_aromatic", true);
+        frame[3].properties.insert("chirality", "CCW SP3");
 
         frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
-        frame[4]
-            .properties
-            .insert("chirality".to_string(), Property::String("CW".to_string()));
+        frame[4].properties.insert("chirality", "CW");
 
         frame.add_bond(1, 2, BondOrder::Single).unwrap(); // in chemfiles, this was DATIVE_R
         frame.add_bond(2, 3, BondOrder::Single).unwrap(); // in chemfiles, this was DATIVE_L

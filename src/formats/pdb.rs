@@ -246,6 +246,7 @@ pub(crate) fn encode_hybrid36(width: usize, value: i64) -> String {
     "*".repeat(width)
 }
 
+#[derive(Default)]
 pub struct PDBFormat {
     /// Residue information in the current step
     pub residues: Vec<(FullResidueId, Residue)>,
@@ -267,12 +268,6 @@ pub struct PDBFormat {
 
     /// Number of models read/written to the file
     models: usize,
-}
-
-impl Default for PDBFormat {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl PDBFormat {
@@ -319,8 +314,7 @@ impl PDBFormat {
 
         let altloc = &line[16..17];
         if altloc != b" " {
-            atom.properties
-                .insert("altloc", Property::String(as_str(altloc).to_string()));
+            atom.properties.insert("altloc", as_str(altloc).to_string());
         }
 
         let x = as_str(line[30..38].trim_ascii())
@@ -342,54 +336,46 @@ impl PDBFormat {
         };
 
         let chain = line[21] as char;
-        let resname = as_str(line[17..20].trim_ascii()).to_string();
-        let full_residue_id = FullResidueId {
-            chain,
-            resid,
-            resname: resname.clone(),
-            insertion_code,
-        };
+        let resname = as_str(line[17..20].trim_ascii());
 
-        // Find all matching residues
-        let mut matching_positions = self
-            .residues
-            .iter()
-            .enumerate()
-            .filter(|(_, (id, _))| *id == full_residue_id)
-            .map(|(pos, _)| pos)
-            .peekable();
-
-        if matching_positions.peek().is_some() {
-            let val = matching_positions.next().unwrap();
+        // `self.residues` is sorted by resid, so the residues with this resid
+        // are next to each other.
+        let start = self.residues.partition_point(|(id, _)| id.resid < resid);
+        let end = start + self.residues[start..].partition_point(|(id, _)| id.resid == resid);
+        if let Some((_, residue)) = self.residues[start..end].iter_mut().find(|(id, _)| {
+            id.chain == chain && id.insertion_code == insertion_code && id.resname == resname
+        }) {
             // Add atom to the first matching residue
-            self.residues[val].1.add_atom(atom_id);
+            residue.add_atom(atom_id);
         } else {
+            let full_residue_id = FullResidueId {
+                chain,
+                resid,
+                resname: resname.to_string(),
+                insertion_code,
+            };
             let mut residue = Residue::with_id(resname, resid);
             residue.add_atom(atom_id);
 
             if insertion_code != ' ' {
-                residue.properties.insert(
-                    "insertion_code",
-                    Property::String(insertion_code.to_string()),
-                );
+                residue
+                    .properties
+                    .insert("insertion_code", insertion_code.to_string());
             }
 
             // Set whether or not the residue is standardized
-            residue
-                .properties
-                .insert("is_standard_pdb", Property::Bool(!is_hetatm));
+            residue.properties.insert("is_standard_pdb", !is_hetatm);
 
             // This is saved as a string (instead of a number) on purpose
             // to match MMTF format
             residue
                 .properties
-                .insert("chainid", Property::String((line[21] as char).to_string()));
+                .insert("chainid", (line[21] as char).to_string());
 
             // PDB format makes no distinction between chainid and chainname
-            residue.properties.insert(
-                "chainname",
-                Property::String((line[21] as char).to_string()),
-            );
+            residue
+                .properties
+                .insert("chainname", (line[21] as char).to_string());
 
             // segment name is not part of the standard, but something added by
             // CHARM/NAMD in the un-used character range 73-76
@@ -398,16 +384,15 @@ impl PDBFormat {
                 if !segname.is_empty() {
                     residue
                         .properties
-                        .insert("segname", Property::String(as_str(segname).to_string()));
+                        .insert("segname", as_str(segname).to_string());
                 }
             }
 
             // Are we within a secondary information sequence?
             if let Some((end_residue_id, description)) = self.current_secinfo.as_ref() {
-                residue.properties.insert(
-                    "secondary_structure",
-                    Property::String((*description).to_string()),
-                );
+                residue
+                    .properties
+                    .insert("secondary_structure", (*description).to_string());
 
                 // Are we at the end of a secondary information sequence?
                 if *end_residue_id == full_residue_id {
@@ -419,39 +404,13 @@ impl PDBFormat {
             // Are we at the start of a secondary information sequence?
             if let Some(secinfo_for_residue) = self.secinfo.get(&full_residue_id) {
                 self.current_secinfo = Some(secinfo_for_residue.clone());
-                residue.properties.insert(
-                    "secondary_structure",
-                    Property::String(secinfo_for_residue.1.to_string()),
-                );
+                residue
+                    .properties
+                    .insert("secondary_structure", secinfo_for_residue.1.to_string());
             }
 
-            // Find the first spot where either
-            // 1) the existing resid is greater than ours → we should come before it, or
-            // 2) we hit our same resid → then we'll want to append after the last equal entry.
-            let insert_pos = match self
-                .residues
-                .iter()
-                .position(|(id, _)| id.resid >= full_residue_id.resid)
-            {
-                Some(pos) if self.residues[pos].0.resid == full_residue_id.resid => {
-                    // we found an existing block of equal IDs; extend to its end
-                    self.residues
-                        .iter()
-                        .rposition(|(id, _)| id.resid == full_residue_id.resid)
-                        .unwrap()
-                        + 1
-                }
-                Some(pos) => {
-                    // the first resid ≥ ours but not equal → insert here
-                    pos
-                }
-                None => {
-                    // all existing resids are smaller → push to the end
-                    self.residues.len()
-                }
-            };
-
-            self.residues.insert(insert_pos, (full_residue_id, residue));
+            // Keep the residues sorted: this one goes after the others with its resid.
+            self.residues.insert(end, (full_residue_id, residue));
         }
 
         Ok(())
@@ -533,24 +492,11 @@ impl PDBFormat {
 
         let index_i = self.read_index(line, 6)?;
 
-        if line_length > 11 {
-            let index_j = self.read_index(line, 11)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
-        }
-
-        if line_length > 16 {
-            let index_j = self.read_index(line, 16)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
-        }
-
-        if line_length > 21 {
-            let index_j = self.read_index(line, 21)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
-        }
-
-        if line_length > 26 {
-            let index_j = self.read_index(line, 26)?;
-            PDBFormat::add_bond(frame, line, index_i, index_j)?;
+        for start in [11, 16, 21, 26] {
+            if line_length > start {
+                let index_j = self.read_index(line, start)?;
+                PDBFormat::add_bond(frame, line, index_i, index_j)?;
+            }
         }
 
         Ok(())
@@ -656,17 +602,6 @@ impl PDBFormat {
         self.secinfo.insert(start, (end, "extended"));
     }
 
-    #[must_use]
-    pub fn new() -> Self {
-        PDBFormat {
-            residues: Vec::new(),
-            atom_offsets: Vec::new(),
-            current_secinfo: None,
-            secinfo: BTreeMap::new(),
-            models: 0,
-        }
-    }
-
     fn chain_ended(&mut self, frame: &mut Frame) {
         // We drain as a 'hack' to allow for badly formatted PDB files which restart
         // the residue ID after a TER residue in cases where they should not.
@@ -697,9 +632,9 @@ impl PDBFormat {
                 continue;
             };
 
-            let mut atom_name_to_index = HashMap::<String, usize>::new();
+            let mut atom_name_to_index = HashMap::<&str, usize>::new();
             for atom in residue {
-                atom_name_to_index.insert(frame[atom].name.clone(), atom);
+                atom_name_to_index.insert(frame[atom].name.as_str(), atom);
             }
 
             let amide_nitrogen = atom_name_to_index.get("N");
@@ -741,60 +676,42 @@ impl PDBFormat {
             }
 
             // A special case missed by the standards committee??
-            if atom_name_to_index.contains_key("HO5'")
-                && let (Some(&ho5), Some(&o5)) = (
-                    atom_name_to_index.get("HO5'"),
-                    atom_name_to_index.get("O5'"),
-                )
-            {
+            if let (Some(&ho5), Some(&o5)) = (
+                atom_name_to_index.get("HO5'"),
+                atom_name_to_index.get("O5'"),
+            ) {
                 bonds_to_add.push((ho5, o5));
             }
 
+            let find_atom = |interned: usize| {
+                let name = pdb_connectivity::INTERNER[interned];
+                let index = atom_name_to_index.get(name).copied();
+                if index.is_none() {
+                    let first_char = name.as_bytes()[0] as char;
+                    let second_char = name.as_bytes().get(1);
+
+                    if first_char != 'H'
+                        && name != "OXT"
+                        && first_char != 'P'
+                        && first_char != 'O'
+                        && second_char != Some(&b'P')
+                    {
+                        warn!(
+                            "could not find standard atom '{name}' in residue '{}' (resid {resid})",
+                            residue.name
+                        );
+                    }
+                }
+                index
+            };
             for link in residue_table {
-                let first_atom = atom_name_to_index.get(pdb_connectivity::INTERNER[link.0]);
-                let second_atom = atom_name_to_index.get(pdb_connectivity::INTERNER[link.1]);
-
-                if first_atom.is_none() {
-                    let first_name = pdb_connectivity::INTERNER[link.0];
-                    let first_char = first_name.as_bytes()[0] as char;
-                    let second_char = first_name.as_bytes().get(1);
-
-                    if first_char != 'H'
-                        && first_name != "OXT"
-                        && first_char != 'P'
-                        && first_char != 'O'
-                        && second_char != Some(&b'P')
-                    {
-                        warn!(
-                            "could not find standard atom '{first_name}' in residue '{}' (resid {resid})",
-                            residue.name
-                        );
-                    }
+                let Some(first) = find_atom(link.0) else {
                     continue;
-                }
-
-                if second_atom.is_none() {
-                    let second_name = pdb_connectivity::INTERNER[link.1];
-                    let first_char = second_name.as_bytes()[0] as char;
-                    let second_char = second_name.as_bytes().get(1);
-
-                    if first_char != 'H'
-                        && second_name != "OXT"
-                        && first_char != 'P'
-                        && first_char != 'O'
-                        && second_char != Some(&b'P')
-                    {
-                        warn!(
-                            "could not find standard atom '{second_name}' in residue '{}' (resid {resid})",
-                            residue.name
-                        );
-                    }
+                };
+                let Some(second) = find_atom(link.1) else {
                     continue;
-                }
-
-                if let (Some(&first), Some(&second)) = (first_atom, second_atom) {
-                    bonds_to_add.push((first, second));
-                }
+                };
+                bonds_to_add.push((first, second));
             }
         }
         // Now add all the bonds at once
@@ -812,12 +729,9 @@ impl PDBFormat {
         let max_pos = f64::powi(10.0, width) - 1.0;
         let max_neg = -f64::powi(10.0, width - 1) + 1.0;
 
-        if values[0] > max_pos
-            || values[1] > max_pos
-            || values[2] > max_pos
-            || values[0] < max_neg
-            || values[1] < max_neg
-            || values[2] < max_neg
+        if values
+            .iter()
+            .any(|&value| value > max_pos || value < max_neg)
         {
             return Err(Error::Generic(format!(
                 "value in {context} is too big for representation in PDB format"
@@ -926,16 +840,7 @@ impl PDBFormat {
     // and uses iterator arithmetic to calculate the adjustment. Note that `ters`
     // is expected to be sorted
     fn adjust_for_ter_residues(v: usize, ters: &[usize]) -> i64 {
-        let insertion_point = ters
-            .binary_search_by(|&ter| {
-                if ter < v + 1 {
-                    std::cmp::Ordering::Less
-                } else {
-                    std::cmp::Ordering::Greater
-                }
-            })
-            .unwrap_err();
-        (v + insertion_point) as i64
+        (v + ters.partition_point(|&ter| ter < v + 1)) as i64
     }
 }
 
@@ -957,20 +862,19 @@ impl Codec for PDBFormat {
                     if line.len() >= 50 {
                         frame.properties.insert(
                             "classification",
-                            Property::String(as_str(line[10..50].trim_ascii()).to_string()),
+                            as_str(line[10..50].trim_ascii()).to_string(),
                         );
                     }
                     if line.len() >= 59 {
                         frame.properties.insert(
                             "deposition_date",
-                            Property::String(as_str(line[50..59].trim_ascii()).to_string()),
+                            as_str(line[50..59].trim_ascii()).to_string(),
                         );
                     }
                     if line.len() >= 66 {
-                        frame.properties.insert(
-                            "pdb_idcode",
-                            Property::String(as_str(line[62..66].trim_ascii()).to_string()),
-                        );
+                        frame
+                            .properties
+                            .insert("pdb_idcode", as_str(line[62..66].trim_ascii()).to_string());
                     }
                 }
                 Record::TITLE => {
@@ -990,7 +894,7 @@ impl Codec for PDBFormat {
                     } else {
                         format!("{current} {}", as_str(title))
                     };
-                    frame.properties.insert("name", Property::String(new_title));
+                    frame.properties.insert("name", new_title);
                 }
                 Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line).unwrap(),
                 Record::ATOM => self.parse_atom(&mut frame, line, false).unwrap(),
@@ -1099,18 +1003,10 @@ impl Codec for PDBFormat {
 
         // Only use numbers bigger than the biggest residue id as "resSeq" for
         // atoms without associated residue.
-        let mut max_resid = 0;
-        for residue in frame.topology().residues() {
-            if let Some(resid) = residue.id
-                && resid > max_resid
-            {
-                max_resid = resid;
-            }
-        }
+        let residues = frame.topology().residues();
+        let mut max_resid = residues.iter().filter_map(|r| r.id).fold(0, i64::max);
 
         // Used to skip writing unnecessary connect record
-        // use std::deque because std::vector<bool> have a surprising behavior due
-        // to C++ standard requiring it to pack multiple bool in a byte
         let mut is_atom_record = vec![false; frame.len()];
 
         // Used for writing TER records.
@@ -1174,7 +1070,6 @@ impl Codec for PDBFormat {
                 resinfo.resname,
                 resinfo.chainid,
                 resinfo.resid,
-                // 444,
                 resinfo.insertion_code,
                 pos[0],
                 pos[1],
@@ -1184,11 +1079,7 @@ impl Codec for PDBFormat {
                 resinfo.segment,
                 frame[idx].symbol
             )?;
-            if residue.is_some() {
-                last_residue = Some(resinfo);
-            } else {
-                last_residue = None;
-            }
+            last_residue = residue.map(|_| resinfo);
         }
 
         let mut connect = vec![Vec::new(); frame.len()];
@@ -2299,12 +2190,8 @@ END
         let atom = Atom::new("D");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         frame.add_bond(0, 1, BondOrder::Unknown).unwrap();
-        frame[0]
-            .properties
-            .insert("altloc", Property::String("A".into()));
-        frame[1]
-            .properties
-            .insert("altloc", Property::String("BB".into()));
+        frame[0].properties.insert("altloc", "A");
+        frame[1].properties.insert("altloc", "BB");
 
         trajectory.write(&frame).unwrap();
 
@@ -2327,29 +2214,18 @@ END
         let mut residue = Residue::with_id("foo", 3);
         residue.add_atom(1);
         residue.add_atom(2);
+        residue.properties.insert("chainid", "A");
+        residue.properties.insert("is_standard_pdb", true);
         residue
             .properties
-            .insert("chainid", Property::String("A".into()));
-        residue
-            .properties
-            .insert("is_standard_pdb", Property::Bool(true));
-        residue.properties.insert(
-            "composition_type",
-            Property::String("L-PEPTIDE LINKING".into()),
-        );
+            .insert("composition_type", "L-PEPTIDE LINKING");
         frame.add_residue(residue).unwrap();
 
         residue = Residue::new("barbar"); // Name will be truncated in output
         residue.add_atom(3);
-        residue
-            .properties
-            .insert("chainid", Property::String("CB".into()));
-        residue
-            .properties
-            .insert("insertion_code", Property::String("BB".into()));
-        residue
-            .properties
-            .insert("segname", Property::String("SEGMENT".into()));
+        residue.properties.insert("chainid", "CB");
+        residue.properties.insert("insertion_code", "BB");
+        residue.properties.insert("segname", "SEGMENT");
         frame.add_residue(residue).unwrap();
 
         residue = Residue::with_id("baz", -2);

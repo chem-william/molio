@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::Codec;
 use crate::frame::Frame;
-use crate::property::{Property, PropertyKind, matrix_to_columns};
+use crate::property::{Property, PropertyKind, join_values, matrix_to_columns};
 use crate::unit_cell::{self, UnitCell};
 use log::warn;
 use std::collections::{BTreeMap, HashSet};
@@ -47,20 +47,15 @@ impl XYZFormat {
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
     ) -> Result<()> {
+        let mut next = || tokens.next().ok_or(Error::MissingToken);
         for &(ref name, kind) in properties {
-            if kind == PropertyKind::Vector3D {
-                // For Vector3D, collect all three components first
-                let x = tokens.next().ok_or(Error::MissingToken)?;
-                let y = tokens.next().ok_or(Error::MissingToken)?;
-                let z = tokens.next().ok_or(Error::MissingToken)?;
-                let value = format!("{x} {y} {z}");
-                let property = Property::parse_value(&value, kind)?;
-                atom.properties.insert(name.clone(), property);
+            let property = if kind == PropertyKind::Vector3D {
+                // The three columns of a vector are one property
+                Property::parse_vector3d([next()?, next()?, next()?])?
             } else {
-                let value = tokens.next().ok_or(Error::MissingToken)?;
-                let property = Property::parse_value(value, kind)?;
-                atom.properties.insert(name.clone(), property);
-            }
+                Property::parse_value(next()?, kind)?
+            };
+            atom.properties.insert(name.clone(), property);
         }
 
         Ok(())
@@ -137,26 +132,16 @@ impl XYZFormat {
     }
 
     fn parse_frame_property(value: &str) -> Property {
-        // Try parsing as bool first
-        let lowercased = value.to_lowercase();
-        if ["t", "true", "f", "false"].contains(&lowercased.as_str()) {
-            return Property::parse_value(&lowercased, PropertyKind::Bool)
-                .unwrap_or_else(|_| Property::String(value.to_string()));
-        }
-
         // The comment line has no types, so numbers are always read as `Double`.
-        // Try parsing as vector/matrix
-        let parts: Vec<&str> = value.split_whitespace().collect();
-        match parts.len() {
-            1 => Property::parse_value(value, PropertyKind::Double)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-            3 => Property::parse_value(value, PropertyKind::Vector3D)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-            9 => Property::parse_value(value, PropertyKind::Matrix3x3)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-            _ => Property::parse_value(value, PropertyKind::VectorXD)
-                .unwrap_or_else(|_| Property::String(value.to_string())),
-        }
+        let numeric = match value.split_whitespace().count() {
+            1 => PropertyKind::Double,
+            3 => PropertyKind::Vector3D,
+            9 => PropertyKind::Matrix3x3,
+            _ => PropertyKind::VectorXD,
+        };
+        Property::parse_value(value, PropertyKind::Bool)
+            .or_else(|_| Property::parse_value(value, numeric))
+            .unwrap_or_else(|_| Property::String(value.to_string()))
     }
 
     fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<PropertiesList> {
@@ -272,11 +257,9 @@ impl XYZFormat {
                         partially_defined_already_warned.insert(prop_name.clone());
                         false // Remove this property
                     }
-                    Some(prop)
-                        if prop.as_vectorxd().map(<[f64]>::len)
-                            != first_atom.properties[prop_name]
-                                .as_vectorxd()
-                                .map(<[f64]>::len) =>
+                    Some(Property::VectorXD(vector))
+                        if vector.len()
+                            != first_atom.properties[prop_name].expect_vectorxd().len() =>
                     {
                         // All the atoms have the same columns
                         warn!(
@@ -303,14 +286,6 @@ impl XYZFormat {
         }
 
         all_properties.into_iter().collect()
-    }
-
-    fn join_values(values: &[f64]) -> String {
-        values
-            .iter()
-            .map(|value| format!("{value:?}"))
-            .collect::<Vec<_>>()
-            .join(" ")
     }
 
     fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> String {
@@ -340,12 +315,7 @@ impl XYZFormat {
                 .unit_cell()
                 .matrix()
                 .map(|row| row.map(|m| if m.abs() < 1e-12 { 0.0 } else { m }));
-            write!(
-                result,
-                " Lattice=\"{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\"",
-                m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]
-            )
-            .unwrap();
+            write!(result, " Lattice=\"{}\"", join_values(m.as_flattened())).unwrap();
         }
 
         // sort properties to have reproducible output
@@ -388,24 +358,19 @@ impl XYZFormat {
                 Property::Integer(value) => write!(result, "{value}").unwrap(),
                 Property::Double(value) => write!(result, "{value:?}").unwrap(),
                 Property::Vector3D(vector) => {
-                    write!(result, "\"{}\"", Self::join_values(vector)).unwrap();
+                    write!(result, "\"{}\"", join_values(vector)).unwrap();
                 }
                 Property::Matrix3x3(matrix) => {
-                    write!(
-                        result,
-                        "\"{}\"",
-                        Self::join_values(&matrix_to_columns(matrix))
-                    )
-                    .unwrap();
+                    write!(result, "\"{}\"", join_values(&matrix_to_columns(matrix))).unwrap();
                 }
                 Property::VectorXD(vector) => {
                     let values = match (item.0, vector.as_slice()) {
                         // ASE uses these six components for the stress, but in extended XYZ it
                         // only accepts the full matrix.
                         ("stress", &[xx, yy, zz, yz, xz, xy]) => {
-                            Self::join_values(&[xx, xy, xz, xy, yy, yz, xz, yz, zz])
+                            join_values(&[xx, xy, xz, xy, yy, yz, xz, yz, zz])
                         }
-                        (_, values) => Self::join_values(values),
+                        (_, values) => join_values(values),
                     };
                     write!(result, "\"{values}\"").unwrap();
                 }
@@ -488,11 +453,11 @@ impl Codec for XYZFormat {
         )?;
 
         for (atom, pos) in frame.iter().zip(positions) {
-            let mut name = atom.name.clone();
-
-            if name.is_empty() {
-                name = "X".to_string();
-            }
+            let name = if atom.name.is_empty() {
+                "X"
+            } else {
+                &atom.name
+            };
             write!(writer, "{name} {:?} {:?} {:?}", pos[0], pos[1], pos[2])?;
 
             for property in &properties {
@@ -525,11 +490,6 @@ impl Codec for XYZFormat {
             writeln!(writer)?;
         }
 
-        Ok(())
-    }
-
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
-        // XYZ format doesn't need any special finalization
         Ok(())
     }
 }
@@ -802,12 +762,8 @@ F 4.0 5.0 6.0
         // Write the expected content into the temp file
         let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
         let mut frame = Frame::new();
-        frame
-            .properties
-            .insert("name".to_string(), Property::String("Test".to_string()));
-        frame
-            .properties
-            .insert("stress".to_string(), Property::Matrix3x3([[0.0; 3]; 3]));
+        frame.properties.insert("name", "Test");
+        frame.properties.insert("stress", [[0.0; 3]; 3]);
         let atom = Atom::with_symbol("A", "O");
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
         let atom = Atom::new("B");
@@ -818,112 +774,50 @@ F 4.0 5.0 6.0
         frame.add_atom(atom, [1.0, 2.0, 3.0]);
 
         // atomic properties
-        frame[0]
-            .properties
-            .insert("string".to_string(), Property::String("atom_0".to_string()));
-        frame[1]
-            .properties
-            .insert("string".to_string(), Property::String("atom_1".to_string()));
-        frame[2]
-            .properties
-            .insert("string".to_string(), Property::String("atom_2".to_string()));
-        frame[3]
-            .properties
-            .insert("string".to_string(), Property::String("atom_2".to_string()));
+        frame[0].properties.insert("string", "atom_0");
+        frame[1].properties.insert("string", "atom_1");
+        frame[2].properties.insert("string", "atom_2");
+        frame[3].properties.insert("string", "atom_2");
 
-        frame[0]
-            .properties
-            .insert("bool".to_string(), Property::Bool(true));
-        frame[1]
-            .properties
-            .insert("bool".to_string(), Property::Bool(false));
-        frame[2]
-            .properties
-            .insert("bool".to_string(), Property::Bool(true));
-        frame[3]
-            .properties
-            .insert("bool".to_string(), Property::Bool(true));
+        frame[0].properties.insert("bool", true);
+        frame[1].properties.insert("bool", false);
+        frame[2].properties.insert("bool", true);
+        frame[3].properties.insert("bool", true);
 
-        frame[0]
-            .properties
-            .insert("double".to_string(), Property::Double(10.0));
-        frame[1]
-            .properties
-            .insert("double".to_string(), Property::Double(11.0));
-        frame[2]
-            .properties
-            .insert("double".to_string(), Property::Double(12.0));
-        frame[3]
-            .properties
-            .insert("double".to_string(), Property::Double(13.0));
+        frame[0].properties.insert("double", 10.0);
+        frame[1].properties.insert("double", 11.0);
+        frame[2].properties.insert("double", 12.0);
+        frame[3].properties.insert("double", 13.0);
 
-        frame[0]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([10.0, 20.0, 30.0]));
-        frame[1]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([11.0, 21.0, 31.0]));
-        frame[2]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([12.0, 22.0, 32.0]));
-        frame[3]
-            .properties
-            .insert("vector".to_string(), Property::Vector3D([13.0, 23.0, 33.0]));
+        frame[0].properties.insert("vector", [10.0, 20.0, 30.0]);
+        frame[1].properties.insert("vector", [11.0, 21.0, 31.0]);
+        frame[2].properties.insert("vector", [12.0, 22.0, 32.0]);
+        frame[3].properties.insert("vector", [13.0, 23.0, 33.0]);
 
         // not saved, bad property name
-        frame[0]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
-        frame[1]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
-        frame[2]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
-        frame[3]
-            .properties
-            .insert("value with spaces".to_string(), Property::Double(0.0));
+        frame[0].properties.insert("value with spaces", 0.0);
+        frame[1].properties.insert("value with spaces", 0.0);
+        frame[2].properties.insert("value with spaces", 0.0);
+        frame[3].properties.insert("value with spaces", 0.0);
 
         // not saved, different types
-        frame[0]
-            .properties
-            .insert("value".to_string(), Property::Double(0.0));
-        frame[1]
-            .properties
-            .insert("value".to_string(), Property::String("0.0".to_string()));
-        frame[2]
-            .properties
-            .insert("value".to_string(), Property::Bool(false));
-        frame[3]
-            .properties
-            .insert("value".to_string(), Property::Double(0.0));
+        frame[0].properties.insert("value", 0.0);
+        frame[1].properties.insert("value", "0.0");
+        frame[2].properties.insert("value", false);
+        frame[3].properties.insert("value", 0.0);
 
         trajectory.write(&frame).unwrap();
 
         frame.set_unit_cell(UnitCell::from_lengths([12.0, 13.0, 14.0]).unwrap());
-        frame
-            .properties
-            .insert("is_open".to_string(), Property::Bool(false));
-        frame
-            .properties
-            .insert("speed".to_string(), Property::Double(33.4));
-        frame
-            .properties
-            .insert("direction".to_string(), Property::Vector3D([1.0, 0.0, 2.0]));
-        frame
-            .properties
-            .insert("with space".to_string(), Property::Bool(true));
-        frame
-            .properties
-            .insert("quotes'".to_string(), Property::Bool(true));
-        frame
-            .properties
-            .insert("quotes\"".to_string(), Property::Bool(true));
+        frame.properties.insert("is_open", false);
+        frame.properties.insert("speed", 33.4);
+        frame.properties.insert("direction", [1.0, 0.0, 2.0]);
+        frame.properties.insert("with space", true);
+        frame.properties.insert("quotes'", true);
+        frame.properties.insert("quotes\"", true);
 
         // properties with two types of quotes are skipped
-        frame
-            .properties
-            .insert("all_quotes'\"".to_string(), Property::Bool(true));
+        frame.properties.insert("all_quotes'\"", true);
 
         let atom = Atom::new("E");
         frame.add_atom(atom, [4.0, 5.0, 6.0]);
@@ -995,9 +889,7 @@ X 0.0 0.0 0.0
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("H"), [0.0; 3]);
         for (key, value) in [("value", "a\nb"), ("k\ney", "x"), ("kept", "a b")] {
-            frame
-                .properties
-                .insert(key.to_string(), Property::String(value.to_string()));
+            frame.properties.insert(key.to_string(), value.to_string());
         }
 
         let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
@@ -1022,9 +914,7 @@ X 0.0 0.0 0.0
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("H"), [0.0; 3]);
         for (key, value) in properties {
-            frame
-                .properties
-                .insert(key.to_string(), Property::String(value.to_string()));
+            frame.properties.insert(key.to_string(), value.to_string());
         }
 
         let named_tmpfile = Builder::new()

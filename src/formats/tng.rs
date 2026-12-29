@@ -21,43 +21,17 @@ struct TNGFile {
 
 impl TNGFile {
     fn open(path: &Path) -> Result<TNGFile> {
-        // TODO: make this inputtable
-        let mode = 'r';
-
         let mut traj = tng_rs::trajectory::Trajectory::new();
-        traj.util_trajectory_open(path, mode)
+        traj.util_trajectory_open(path, 'r')
             .map_err(|e| Error::Generic(e.to_string()))?;
 
-        match mode {
-            'r' => {
-                if traj.file_headers_read(true).is_err() {
-                    traj.util_trajectory_close()
-                        .map_err(|e| Error::Generic(e.to_string()))?;
-                    return Err(Error::Generic(format!(
-                        "could not open file at '{}'",
-                        path.to_string_lossy()
-                    )));
-                }
-            }
-            'w' | 'a' => {
-                traj.last_program_name_set("molio");
-                // TODO: for now we just use user-molio instead of grabbing the real name
-                traj.last_user_name_set("user-molio");
-                // TODO: for now we just use host-molio instead of grabbing the real name
-                traj.last_computer_name_set("host-molio");
-
-                if mode == 'w' {
-                    traj.set_first_program_name("molio");
-                    traj.first_user_name_set("molio");
-                    traj.first_computer_name_set("host-molio");
-                }
-
-                traj.file_headers_write(true)
-                    .map_err(|e| Error::Generic(e.to_string()))?;
-            }
-            _ => {
-                return Err(Error::Generic(format!("unsupported mode. Got '{mode}")));
-            }
+        if traj.file_headers_read(true).is_err() {
+            traj.util_trajectory_close()
+                .map_err(|e| Error::Generic(e.to_string()))?;
+            return Err(Error::Generic(format!(
+                "could not open file at '{}'",
+                path.to_string_lossy()
+            )));
         }
 
         Ok(TNGFile { traj })
@@ -83,9 +57,6 @@ pub struct TNGFormat {
     distance_scale_factor: f64,
     /// All the simulation steps in this file.
     simulation_steps: Vec<i64>,
-    // As frames can have a varying amount of atoms, this number is frame-dependent
-    // Therefore, it can't be set upon opening the file
-    natoms: Option<usize>,
 }
 impl TNGFormat {
     pub(crate) fn open(path: &Path) -> Result<Self> {
@@ -130,7 +101,6 @@ impl TNGFormat {
             index: 0,
             distance_scale_factor,
             simulation_steps,
-            natoms: None,
         })
     }
 
@@ -149,24 +119,15 @@ impl TNGFormat {
             .insert("simulation_step", self.simulation_steps[self.index]);
         let natoms = self.tng.traj.num_particles_get() as usize;
         debug_assert!(natoms > 0);
-        self.natoms = Some(natoms);
         frame.resize(natoms)?;
 
-        if let Ok(time) = self
+        // TNG stores time in seconds, convert to picoseconds
+        let time = self
             .tng
             .traj
             .util_time_of_frame_get(self.simulation_steps[self.index])
-        {
-            // TNG stores time in seconds
-            // convert to picoseconds
-            frame
-                .properties
-                .insert("time", crate::property::Property::Double(time * 1e12));
-        } else {
-            frame
-                .properties
-                .insert("time", crate::property::Property::Double(0.0));
-        }
+            .map_or(0.0, |time| time * 1e12);
+        frame.properties.insert("time", time);
 
         self.read_positions(&mut frame)?;
         self.read_velocities(&mut frame)?;
@@ -197,7 +158,7 @@ impl TNGFormat {
 
     fn read_topology(&self, frame: &mut Frame) -> Result<()> {
         let mut topology = Topology::default();
-        topology.reserve(self.natoms.expect("Some atoms to be present"));
+        topology.reserve(frame.len());
 
         let moltypes = self.tng.traj.num_molecule_types_get() as usize;
         let molecules_count = self.tng.traj.molecule_cnt_list_get();
@@ -272,15 +233,9 @@ impl TNGFormat {
     }
 
     fn read_cell(&mut self, frame: &mut Frame) -> Result<()> {
-        let result = self.tng.traj.util_box_shape_read_range(
-            self.simulation_steps[self.index],
-            self.simulation_steps[self.index],
-        );
-
-        match result {
-            Ok(_) => {
-                // Continue
-            }
+        let step = self.simulation_steps[self.index];
+        let (box_shape, _stride) = match self.tng.traj.util_box_shape_read_range(step, step) {
+            Ok(result) => result,
             Err(TngError::Critical(_)) => {
                 return Err(Error::Generic(
                     "a critical error happened while reading the cell shape".to_string(),
@@ -291,9 +246,7 @@ impl TNGFormat {
                 frame.set_unit_cell(UnitCell::new());
                 return Ok(());
             }
-        }
-
-        let (box_shape, _stride) = result.expect("we should've returned if it was Err");
+        };
         let matrix = std::array::from_fn(|row| {
             std::array::from_fn(|column| box_shape[3 * row + column] * self.distance_scale_factor)
         });
@@ -303,14 +256,9 @@ impl TNGFormat {
     }
 
     fn read_velocities(&mut self, frame: &mut Frame) -> Result<()> {
-        let result = self.tng.traj.util_vel_read_range(
-            self.simulation_steps[self.index],
-            self.simulation_steps[self.index],
-        );
-        match result {
-            Ok(_) => {
-                // Continue
-            }
+        let step = self.simulation_steps[self.index];
+        let (velocities, _stride) = match self.tng.traj.util_vel_read_range(step, step) {
+            Ok(result) => result,
             Err(TngError::Critical(_)) => {
                 return Err(Error::Generic(
                     "a critical error happened while reading velocities".to_string(),
@@ -320,10 +268,9 @@ impl TNGFormat {
                 // No velocity in this frame
                 return Ok(());
             }
-        }
+        };
 
         frame.add_velocities();
-        let (velocities, _stride) = result.expect("we should've returned if it was Err");
         for (i, vel) in frame
             .velocities_mut()
             .expect("we just added velocities")
@@ -339,13 +286,11 @@ impl TNGFormat {
     }
 
     fn read_positions(&mut self, frame: &mut Frame) -> Result<()> {
+        let step = self.simulation_steps[self.index];
         let (positions, _stride) = self
             .tng
             .traj
-            .util_pos_read_range(
-                self.simulation_steps[self.index],
-                self.simulation_steps[self.index],
-            )
+            .util_pos_read_range(step, step)
             .map_err(|e| Error::Generic(e.to_string()))?;
 
         for (i, pos) in frame.positions_mut().iter_mut().enumerate() {

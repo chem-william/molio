@@ -457,16 +457,71 @@ impl Property {
     #[cfg_attr(not(feature = "xyz"), allow(dead_code))]
     pub(crate) fn parse_value(value: &str, kind: PropertyKind) -> Result<Property> {
         match kind {
-            PropertyKind::String => StringParser::parse(value),
-            PropertyKind::Bool => BoolParser::parse(value),
-            PropertyKind::Integer => IntegerParser::parse(value),
-            PropertyKind::Double => DoubleParser::parse(value),
-            PropertyKind::Vector3D => Vector3DParser::parse(value),
-            PropertyKind::Matrix3x3 => Matrix3x3Parser::parse(value),
-            PropertyKind::VectorXD => VectorXDParser::parse(value),
+            PropertyKind::String => Ok(Property::String(value.to_string())),
+            PropertyKind::Bool => match value.to_lowercase().as_str() {
+                "t" | "true" => Ok(Property::Bool(true)),
+                "f" | "false" => Ok(Property::Bool(false)),
+                _ => Err(Error::Generic(format!("invalid boolean value: {value}"))),
+            },
+            PropertyKind::Integer => value
+                .parse()
+                .map(Property::Integer)
+                .map_err(|e| Error::Generic(format!("failed to parse integer '{value}': {e}"))),
+            PropertyKind::Double => value
+                .parse()
+                .map(Property::Double)
+                .map_err(|e| Error::Generic(format!("failed to parse number: {e}"))),
+            PropertyKind::Vector3D => Self::parse_vector3d(split_components(value, "Vector3D")?),
+            PropertyKind::Matrix3x3 => {
+                let components: [&str; 9] = split_components(value, "Matrix3x3")?;
+                let values = parse_components(components, "matrix")?;
+                Ok(Property::Matrix3x3(matrix_from_columns(&values)))
+            }
+            PropertyKind::VectorXD => {
+                parse_components(value.split_whitespace(), "vector").map(Property::VectorXD)
+            }
         }
     }
+
+    /// Parses the x, y and z `components` into a [`Property::Vector3D`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a component is not a number.
+    pub(crate) fn parse_vector3d(components: [&str; 3]) -> Result<Property> {
+        let mut vector = [0.0; 3];
+        for ((entry, component), axis) in vector.iter_mut().zip(components).zip("xyz".chars()) {
+            *entry = component
+                .parse()
+                .map_err(|e| Error::Generic(format!("failed to parse {axis} component: {e}")))?;
+        }
+        Ok(Property::Vector3D(vector))
+    }
 }
+
+/// Splits `value` at whitespace into the `N` components that a `kind` property has.
+fn split_components<'a, const N: usize>(value: &'a str, kind: &str) -> Result<[&'a str; N]> {
+    let components: Vec<&str> = value.split_whitespace().collect();
+    components.try_into().map_err(|components: Vec<&str>| {
+        Error::Generic(format!(
+            "{kind} requires exactly {N} components, got {}: {components:?}",
+            components.len()
+        ))
+    })
+}
+
+/// Parses the components of a `kind` ("vector" or "matrix") property.
+fn parse_components<'a>(
+    components: impl IntoIterator<Item = &'a str>,
+    kind: &str,
+) -> Result<Vec<f64>> {
+    components
+        .into_iter()
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|e| Error::Generic(format!("failed to parse {kind} components: {e}")))
+}
+
 /// Builds a matrix from its nine values in column-major order, which is how
 /// the text formats store a matrix.
 fn matrix_from_columns(values: &[f64]) -> [[f64; 3]; 3] {
@@ -480,97 +535,15 @@ pub(crate) fn matrix_to_columns(matrix: &[[f64; 3]; 3]) -> [f64; 9] {
     std::array::from_fn(|i| matrix[i % 3][i / 3])
 }
 
-/// Helper trait for parsing values into Property
-trait ValueParser {
-    fn parse(value: &str) -> Result<Property>;
-}
-
-struct StringParser;
-struct BoolParser;
-struct IntegerParser;
-struct DoubleParser;
-struct Vector3DParser;
-struct Matrix3x3Parser;
-struct VectorXDParser;
-
-impl ValueParser for StringParser {
-    fn parse(value: &str) -> Result<Property> {
-        Ok(Property::String(value.to_string()))
-    }
-}
-
-impl ValueParser for BoolParser {
-    fn parse(value: &str) -> Result<Property> {
-        match value.to_lowercase().as_str() {
-            "t" | "true" => Ok(Property::Bool(true)),
-            "f" | "false" => Ok(Property::Bool(false)),
-            _ => Err(Error::Generic(format!("invalid boolean value: {value}"))),
-        }
-    }
-}
-
-impl ValueParser for IntegerParser {
-    fn parse(value: &str) -> Result<Property> {
-        value
-            .parse::<i64>()
-            .map(Property::Integer)
-            .map_err(|e| Error::Generic(format!("failed to parse integer '{value}': {e}")))
-    }
-}
-
-impl ValueParser for DoubleParser {
-    fn parse(value: &str) -> Result<Property> {
-        value
-            .parse::<f64>()
-            .map(Property::Double)
-            .map_err(|e| Error::Generic(format!("failed to parse number: {e}")))
-    }
-}
-
-impl ValueParser for Vector3DParser {
-    fn parse(value: &str) -> Result<Property> {
-        let parts: Vec<&str> = value.split_whitespace().collect();
-        if parts.len() != 3 {
-            return Err(Error::Generic(format!(
-                "Vector3D requires exactly 3 components, got {}: {parts:?}",
-                parts.len()
-            )));
-        }
-        let x = parts[0]
-            .parse::<f64>()
-            .map_err(|e| Error::Generic(format!("failed to parse x component: {e}")))?;
-        let y = parts[1]
-            .parse::<f64>()
-            .map_err(|e| Error::Generic(format!("failed to parse y component: {e}")))?;
-        let z = parts[2]
-            .parse::<f64>()
-            .map_err(|e| Error::Generic(format!("failed to parse z component: {e}")))?;
-        Ok(Property::Vector3D([x, y, z]))
-    }
-}
-
-impl ValueParser for Matrix3x3Parser {
-    fn parse(value: &str) -> Result<Property> {
-        let parts: Vec<&str> = value.split_whitespace().collect();
-        if parts.len() != 9 {
-            return Err(Error::Generic(format!(
-                "Matrix3x3 requires exactly 9 components, got {}: {parts:?}",
-                parts.len()
-            )));
-        }
-        let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
-        nums.map(|n| Property::Matrix3x3(matrix_from_columns(&n)))
-            .map_err(|e| Error::Generic(format!("failed to parse matrix components: {e}")))
-    }
-}
-
-impl ValueParser for VectorXDParser {
-    fn parse(value: &str) -> Result<Property> {
-        let parts: Vec<&str> = value.split_whitespace().collect();
-        let nums: Result<Vec<f64>, _> = parts.iter().map(|s| s.parse::<f64>()).collect();
-        nums.map(Property::VectorXD)
-            .map_err(|e| Error::Generic(format!("failed to parse vector components: {e}")))
-    }
+/// Formats `values` with all their digits and separated by spaces, which is
+/// how the text formats store the values of a vector or a matrix.
+#[cfg(any(feature = "xyz", feature = "sdf"))]
+pub(crate) fn join_values(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|value| format!("{value:?}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -809,55 +782,56 @@ mod tests {
 
     #[test]
     fn test_parse_bool() {
-        assert_eq!(BoolParser::parse("true").unwrap(), Property::Bool(true));
-        assert_eq!(BoolParser::parse("True").unwrap(), Property::Bool(true));
-        assert_eq!(BoolParser::parse("t").unwrap(), Property::Bool(true));
-        assert_eq!(BoolParser::parse("T").unwrap(), Property::Bool(true));
+        let parse = |value: &str| Property::parse_value(value, PropertyKind::Bool);
+        assert_eq!(parse("true").unwrap(), Property::Bool(true));
+        assert_eq!(parse("True").unwrap(), Property::Bool(true));
+        assert_eq!(parse("t").unwrap(), Property::Bool(true));
+        assert_eq!(parse("T").unwrap(), Property::Bool(true));
 
-        assert_eq!(BoolParser::parse("false").unwrap(), Property::Bool(false));
-        assert_eq!(BoolParser::parse("False").unwrap(), Property::Bool(false));
-        assert_eq!(BoolParser::parse("f").unwrap(), Property::Bool(false));
-        assert_eq!(BoolParser::parse("F").unwrap(), Property::Bool(false));
+        assert_eq!(parse("false").unwrap(), Property::Bool(false));
+        assert_eq!(parse("False").unwrap(), Property::Bool(false));
+        assert_eq!(parse("f").unwrap(), Property::Bool(false));
+        assert_eq!(parse("F").unwrap(), Property::Bool(false));
 
-        assert!(BoolParser::parse("invalid").is_err());
+        assert!(parse("invalid").is_err());
     }
 
     #[test]
     fn test_parse_double() {
+        let parse = |value: &str| Property::parse_value(value, PropertyKind::Double);
         assert_approx_eq!(
-            DoubleParser::parse(&std::f64::consts::PI.to_string())
+            parse(&std::f64::consts::PI.to_string())
                 .unwrap()
                 .expect_double(),
             std::f64::consts::PI
         );
-        assert_approx_eq!(DoubleParser::parse("-1.5").unwrap().expect_double(), -1.5);
-        assert_approx_eq!(DoubleParser::parse("0").unwrap().expect_double(), 0.0);
-        assert_approx_eq!(
-            DoubleParser::parse("1e6").unwrap().expect_double(),
-            1_000_000.0
-        );
+        assert_approx_eq!(parse("-1.5").unwrap().expect_double(), -1.5);
+        assert_approx_eq!(parse("0").unwrap().expect_double(), 0.0);
+        assert_approx_eq!(parse("1e6").unwrap().expect_double(), 1_000_000.0);
 
-        assert!(DoubleParser::parse("not_a_number").is_err());
+        assert!(parse("not_a_number").is_err());
     }
 
     #[test]
     fn test_parse_vector3d() {
-        let result = Vector3DParser::parse("1.0 2.0 3.0").unwrap();
+        let parse = |value: &str| Property::parse_value(value, PropertyKind::Vector3D);
+        let result = parse("1.0 2.0 3.0").unwrap();
         assert_eq!(result.as_vector3d().unwrap(), [1.0, 2.0, 3.0]);
 
         // Not enough components
-        assert!(Vector3DParser::parse("1.0 2.0").is_err());
+        assert!(parse("1.0 2.0").is_err());
 
         // Too many components
-        assert!(Vector3DParser::parse("1.0 2.0 3.0 4.0").is_err());
+        assert!(parse("1.0 2.0 3.0 4.0").is_err());
 
         // Invalid components
-        assert!(Vector3DParser::parse("1.0 invalid 3.0").is_err());
+        assert!(parse("1.0 invalid 3.0").is_err());
     }
 
     #[test]
     fn test_parse_matrix3x3() {
-        let result = Matrix3x3Parser::parse("1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0").unwrap();
+        let parse = |value: &str| Property::parse_value(value, PropertyKind::Matrix3x3);
+        let result = parse("1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0").unwrap();
         let matrix = result.as_matrix3x3().unwrap();
 
         // the values are the columns of the matrix, one after the other
@@ -868,18 +842,19 @@ mod tests {
         );
 
         // Not enough components
-        assert!(Matrix3x3Parser::parse("1.0 2.0 3.0 4.0").is_err());
+        assert!(parse("1.0 2.0 3.0 4.0").is_err());
 
         // Too many components
-        assert!(Matrix3x3Parser::parse("1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0 10.0").is_err());
+        assert!(parse("1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0 10.0").is_err());
 
         // Invalid components
-        assert!(Matrix3x3Parser::parse("1.0 2.0 3.0 4.0 invalid 6.0 7.0 8.0 9.0").is_err());
+        assert!(parse("1.0 2.0 3.0 4.0 invalid 6.0 7.0 8.0 9.0").is_err());
     }
 
     #[test]
     fn test_parse_vectorxd() {
-        let result = VectorXDParser::parse("1.0 2.0 3.0 4.0 5.0").unwrap();
+        let parse = |value: &str| Property::parse_value(value, PropertyKind::VectorXD);
+        let result = parse("1.0 2.0 3.0 4.0 5.0").unwrap();
 
         match result {
             Property::VectorXD(vec) => {
@@ -894,14 +869,14 @@ mod tests {
         }
 
         // Empty input should give empty vector
-        let empty_result = VectorXDParser::parse("").unwrap();
+        let empty_result = parse("").unwrap();
         match empty_result {
             Property::VectorXD(vec) => assert_eq!(vec.len(), 0),
             _ => panic!("Expected VectorXD property"),
         }
 
         // Invalid components
-        assert!(VectorXDParser::parse("1.0 2.0 invalid 4.0").is_err());
+        assert!(parse("1.0 2.0 invalid 4.0").is_err());
     }
 
     #[test]

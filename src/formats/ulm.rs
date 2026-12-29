@@ -21,7 +21,7 @@
 
 use std::borrow::Cow;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
 use serde_json::{Map, Value};
@@ -303,7 +303,10 @@ impl UlmReader {
         }
         let size = usize::try_from(size).map_err(|e| error(e.to_string()))?;
         let mut bytes = vec![0; size];
-        self.reader.seek(SeekFrom::Start(offset))?;
+        // A relative seek keeps the buffer when `offset` is inside of it.
+        let current = self.reader.stream_position()?;
+        self.reader
+            .seek_relative(offset.cast_signed() - current.cast_signed())?;
         self.reader.read_exact(&mut bytes)?;
         Ok(bytes)
     }
