@@ -1363,6 +1363,7 @@ mod tests {
 
     use super::{guess_symbol, symbol_from_atomic_number};
     use crate::{
+        atom::Atom,
         bond::Bond,
         frame::Frame,
         trajectory::Trajectory,
@@ -1839,6 +1840,21 @@ WAT HYD
         }
 
         frame
+    }
+
+    #[test]
+    fn write_velocities_of_new_frame() {
+        let mut frame = Frame::new();
+        frame.add_velocities();
+        frame.add_atom_with_velocity(Atom::new("O"), [0.0; 3], [1.0, 2.0, 3.0]);
+
+        let file = Builder::new().suffix(".nc").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+        assert_eq!(frame.velocities(), Some([[1.0, 2.0, 3.0]].as_slice()));
     }
 
     #[test]
