@@ -2,12 +2,15 @@
 name = "molio"
 version = "0.5.0"
 edition = "2024"
-description = "A library for reading chemical file formats"
+description = "Read and write chemistry file formats: XYZ, PDB, SDF, SMILES, AMBER NetCDF, TNG, ASE"
 readme = "README.md"
 repository = "https://github.com/chem-william/molio"
 license = "BSD-3-Clause"
-keywords = ["chemistry", "parser"]
-categories = ["text-processing", "science", "parser-implementations"]
+keywords = ["chemistry", "molecular-dynamics", "cheminformatics", "pdb", "xyz"]
+categories = [
+  "science::computational-chemistry::cheminformatics",
+  "parser-implementations",
+]
 exclude = [
   "/src/tests-data/",
   "/benchmark_chem/",
