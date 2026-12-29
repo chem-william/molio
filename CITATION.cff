@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+type: software
+title: molio
+authors:
+  - family-names: Bro-Jørgensen
+    given-names: William
+    affiliation: ETH Zurich
+    orcid: https://orcid.org/0000-0001-8171-6374
+license: BSD-3-Clause
+repository-code: https://github.com/chem-william/molio
