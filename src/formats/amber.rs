@@ -241,6 +241,8 @@ pub struct AMBERTrajFormat {
     n_atoms: usize,
     convention: Convention,
     file_path: PathBuf,
+    /// Size of the file in bytes when it was opened.
+    file_size: u64,
     /// `None` when reading, and for a new file until the first frame is written.
     writer: Option<RecordWriter>,
 
@@ -718,8 +720,8 @@ impl AMBERTrajFormat {
 
     pub(crate) fn open(path: &Path, mode: FileMode, convention: Convention) -> Result<Self> {
         // Other files that can not be opened might be damaged, do not overwrite them
-        let is_new = std::fs::metadata(path).map_or(true, |metadata| metadata.len() == 0);
-        if mode == FileMode::Append && is_new {
+        let file_size = std::fs::metadata(path).map_or(0, |metadata| metadata.len());
+        if mode == FileMode::Append && file_size == 0 {
             return Ok(Self {
                 file_path: path.to_path_buf(),
                 convention,
@@ -806,6 +808,7 @@ impl AMBERTrajFormat {
             n_atoms,
             convention,
             file_path: path.to_path_buf(),
+            file_size,
             writer,
             ..Default::default()
         };
@@ -852,11 +855,10 @@ impl AMBERTrajFormat {
         // The values of an atom are at least three `f32`
         const BYTES_PER_ATOM: u64 = 12;
 
-        let file_size = std::fs::metadata(&self.file_path)?.len();
-        if (self.n_atoms as u64).saturating_mul(BYTES_PER_ATOM) > file_size {
+        if (self.n_atoms as u64).saturating_mul(BYTES_PER_ATOM) > self.file_size {
             return Err(Error::Generic(format!(
-                "the file is too small ({file_size} bytes) for the {} atoms of its 'atom' dimension",
-                self.n_atoms
+                "the file is too small ({} bytes) for the {} atoms of its 'atom' dimension",
+                self.file_size, self.n_atoms
             )));
         }
 
@@ -865,17 +867,32 @@ impl AMBERTrajFormat {
 
     /// Reads the frame at `self.index`.
     fn read_current(&mut self) -> Result<Frame> {
-        let mut frame = Frame::new();
-        if let Some(unitcell) = self.read_cell()? {
-            frame.set_unit_cell(unitcell);
+        let unit_cell = self.read_cell()?;
+        self.check_atom_count()?;
+
+        let n_atoms = self.n_atoms;
+        let mut frame = if let Some(topology) = self.topology()? {
+            if topology.len() != n_atoms {
+                return Err(Error::Generic(format!(
+                    "the topology contains {} atoms, but the frame contains {n_atoms} atoms",
+                    topology.len(),
+                )));
+            }
+            // `Frame::resize` would create atoms only to replace them
+            Frame::from_topology(topology.clone())
+        } else {
+            let mut frame = Frame::new();
+            frame.resize(n_atoms)?;
+            frame
+        };
+
+        if let Some(unit_cell) = unit_cell {
+            frame.set_unit_cell(unit_cell);
         }
 
         if !self.file_title.is_empty() {
             frame.properties.insert("name", self.file_title.clone());
         }
-
-        self.check_atom_count()?;
-        frame.resize(self.n_atoms)?;
 
         let convention = self.convention;
         let index = self.index;
@@ -913,10 +930,6 @@ impl AMBERTrajFormat {
                 "invalid type for time variable",
             )?;
             frame.properties.insert("time", time_value);
-        }
-
-        if let Some(topology) = self.topology()? {
-            frame.set_topology(topology.clone())?;
         }
 
         Ok(frame)

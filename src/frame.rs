@@ -48,6 +48,17 @@ impl Frame {
         }
     }
 
+    /// Creates a frame with the atoms, bonds and residues of `topology`. The
+    /// positions are zero.
+    #[cfg(feature = "amber")]
+    pub(crate) fn from_topology(topology: Topology) -> Self {
+        Self {
+            positions: vec![[0.0; 3]; topology.len()],
+            topology,
+            ..Self::default()
+        }
+    }
+
     /// Index of the frame in the file.
     ///
     /// This is set by [`TrajectoryReader`](crate::TrajectoryReader) when reading.
@@ -194,7 +205,8 @@ impl Frame {
 
     /// Resizes this frame to contain `size` atoms.
     ///
-    /// New atoms are named "X", and their positions and velocities are zero.
+    /// New atoms have no name and no symbol, and their positions and velocities
+    /// are zero.
     ///
     /// # Errors
     ///

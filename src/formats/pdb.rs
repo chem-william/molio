@@ -8,7 +8,7 @@ use super::pdb_connectivity::{self, find};
 use crate::atom::Atom;
 use crate::bond::BondOrder;
 use crate::error::{Error, Result};
-use crate::format::Codec;
+use crate::format::{Codec, TextFile};
 use crate::frame::Frame;
 use crate::property::Property;
 use crate::residue::{FullResidueId, Residue};
@@ -17,7 +17,7 @@ use log::warn;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
+use std::io::{BufRead, BufWriter, Seek, Write};
 
 /// Maximum value for a width 4 number
 const MAX_HYBRID36_W4_NUMBER: i64 = 2_436_111;
@@ -865,7 +865,7 @@ impl PDBFormat {
 }
 
 impl Codec for PDBFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
         self.residues.clear();
         self.atom_offsets.clear();
 
@@ -970,7 +970,7 @@ impl Codec for PDBFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
         let mut buf = Vec::new();
         let start = reader.stream_position()?;
 

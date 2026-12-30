@@ -6,14 +6,14 @@
 //
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
+use std::io::{BufRead, BufWriter, Seek, Write};
 use std::ops::Range;
 
 use crate::property::{join_values, matrix_to_columns};
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
     error::{Error, Result},
-    format::Codec,
+    format::{Codec, TextFile},
     frame::Frame,
 };
 use log::warn;
@@ -67,7 +67,7 @@ fn parse_counts(line: &str) -> Result<(usize, usize)> {
 }
 
 impl Codec for SDFFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
         let mut line = String::new();
         let mut frame = Frame::new();
         let _ = reader.read_line(&mut line)?;
@@ -328,7 +328,7 @@ impl Codec for SDFFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
         let mut buf = Vec::with_capacity(256); // Pre-allocate a reasonable size
 
         // Ignore header lines: molecule name, metadata, and general comment line

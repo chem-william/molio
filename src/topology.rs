@@ -87,7 +87,9 @@ impl Topology {
 
     /// Resizes the topology to contain `size` atoms.
     ///
-    /// If `size` is larger than the current number of atoms, new atoms with element name "X" will be appended.
+    /// If `size` is larger than the current number of atoms, new atoms without
+    /// a name or a symbol are appended.
+    ///
     /// # Errors
     /// Returns an error if any existing bond or residue contains an atom index >= `size`.
     /// Remove them first with [`Self::remove_bond`] and [`Self::remove_residue`].
@@ -105,7 +107,7 @@ impl Topology {
                 "can not resize the topology to contain {size} atoms as atom {atom_id} is in a residue"
             )));
         }
-        self.atoms.resize(size, Atom::new("X"));
+        self.atoms.resize(size, Atom::default());
         Ok(())
     }
 
@@ -367,6 +369,8 @@ mod tests {
         // Resize to a larger size should succeed
         assert!(topology.resize(3).is_ok());
         assert_eq!(topology.len(), 3);
+        assert_eq!(topology[0], Atom::new("C"));
+        assert_eq!(topology[2], Atom::default());
 
         // Resize to the same size should succeed
         assert!(topology.resize(3).is_ok());
