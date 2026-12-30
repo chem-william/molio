@@ -7,7 +7,7 @@
 use std::collections::{HashMap, hash_map};
 use std::ops::Index;
 
-use crate::error::{Error, Result};
+use crate::error::{FormatError, FormatResult};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PropertyKind {
@@ -449,22 +449,23 @@ impl Property {
     /// Returns an error if `value` cannot be parsed into the requested kind.
     // Only the XYZ format parses properties.
     #[cfg_attr(not(feature = "xyz"), allow(dead_code))]
-    pub(crate) fn parse_value(value: &str, kind: PropertyKind) -> Result<Property> {
+    pub(crate) fn parse_value(value: &str, kind: PropertyKind) -> FormatResult<Property> {
         match kind {
             PropertyKind::String => Ok(Property::String(value.to_string())),
             PropertyKind::Bool => match value.to_lowercase().as_str() {
                 "t" | "true" => Ok(Property::Bool(true)),
                 "f" | "false" => Ok(Property::Bool(false)),
-                _ => Err(Error::Generic(format!("invalid boolean value: {value}"))),
+                _ => Err(FormatError::Message(format!(
+                    "invalid boolean value: {value}"
+                ))),
             },
-            PropertyKind::Integer => value
-                .parse()
-                .map(Property::Integer)
-                .map_err(|e| Error::Generic(format!("failed to parse integer '{value}': {e}"))),
+            PropertyKind::Integer => value.parse().map(Property::Integer).map_err(|e| {
+                FormatError::Message(format!("failed to parse integer '{value}': {e}"))
+            }),
             PropertyKind::Double => value
                 .parse()
                 .map(Property::Double)
-                .map_err(|e| Error::Generic(format!("failed to parse number: {e}"))),
+                .map_err(|e| FormatError::Message(format!("failed to parse number: {e}"))),
             PropertyKind::Vector3D => Self::parse_vector3d(split_components(value, "Vector3D")?),
             PropertyKind::Matrix3x3 => {
                 let components: [&str; 9] = split_components(value, "Matrix3x3")?;
@@ -482,22 +483,22 @@ impl Property {
     /// # Errors
     ///
     /// Returns an error if a component is not a number.
-    pub(crate) fn parse_vector3d(components: [&str; 3]) -> Result<Property> {
+    pub(crate) fn parse_vector3d(components: [&str; 3]) -> FormatResult<Property> {
         let mut vector = [0.0; 3];
         for ((entry, component), axis) in vector.iter_mut().zip(components).zip("xyz".chars()) {
-            *entry = component
-                .parse()
-                .map_err(|e| Error::Generic(format!("failed to parse {axis} component: {e}")))?;
+            *entry = component.parse().map_err(|e| {
+                FormatError::Message(format!("failed to parse {axis} component: {e}"))
+            })?;
         }
         Ok(Property::Vector3D(vector))
     }
 }
 
 /// Splits `value` at whitespace into the `N` components that a `kind` property has.
-fn split_components<'a, const N: usize>(value: &'a str, kind: &str) -> Result<[&'a str; N]> {
+fn split_components<'a, const N: usize>(value: &'a str, kind: &str) -> FormatResult<[&'a str; N]> {
     let components: Vec<&str> = value.split_whitespace().collect();
     components.try_into().map_err(|components: Vec<&str>| {
-        Error::Generic(format!(
+        FormatError::Message(format!(
             "{kind} requires exactly {N} components, got {}: {components:?}",
             components.len()
         ))
@@ -508,12 +509,12 @@ fn split_components<'a, const N: usize>(value: &'a str, kind: &str) -> Result<[&
 fn parse_components<'a>(
     components: impl IntoIterator<Item = &'a str>,
     kind: &str,
-) -> Result<Vec<f64>> {
+) -> FormatResult<Vec<f64>> {
     components
         .into_iter()
         .map(str::parse)
         .collect::<Result<_, _>>()
-        .map_err(|e| Error::Generic(format!("failed to parse {kind} components: {e}")))
+        .map_err(|e| FormatError::Message(format!("failed to parse {kind} components: {e}")))
 }
 
 /// Builds a matrix from its nine values in column-major order, which is how

@@ -12,7 +12,7 @@ use std::ops::Range;
 use crate::property::{join_values, matrix_to_columns};
 use crate::{atom::Atom, bond::BondOrder, property::Property};
 use crate::{
-    error::{Error, Result},
+    error::{FormatError, FormatResult},
     format::{Codec, TextFile},
     frame::Frame,
 };
@@ -35,16 +35,16 @@ const COORDINATE_WIDTH: usize = 10;
 pub struct SDFFormat;
 
 /// Write the numbers of a property value on a single line, separated by spaces.
-fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> Result<()> {
+fn write_values(writer: &mut BufWriter<File>, values: &[f64]) -> FormatResult<()> {
     writeln!(writer, "{}\n", join_values(values))?;
     Ok(())
 }
 
 /// Returns the text in the given `columns` of `line`, without the spaces around it.
-fn field(line: &str, columns: Range<usize>) -> Result<&str> {
+fn field(line: &str, columns: Range<usize>) -> FormatResult<&str> {
     // `get` also fails if the columns split a character that is not ASCII
     line.get(columns.clone()).map(str::trim).ok_or_else(|| {
-        Error::Generic(format!(
+        FormatError::Message(format!(
             "expected a value in columns {}-{} of the SDF line '{}'",
             columns.start + 1,
             columns.end,
@@ -54,11 +54,11 @@ fn field(line: &str, columns: Range<usize>) -> Result<&str> {
 }
 
 /// Parses the numbers of atoms and bonds at the start of the counts line.
-fn parse_counts(line: &str) -> Result<(usize, usize)> {
+fn parse_counts(line: &str) -> FormatResult<(usize, usize)> {
     let count = |columns: Range<usize>, what: &str| {
         let text = field(line, columns)?;
         text.parse::<usize>().map_err(|_| {
-            Error::Generic(format!(
+            FormatError::Message(format!(
                 "could not parse {what} count in SDF file: '{text}'"
             ))
         })
@@ -67,7 +67,7 @@ fn parse_counts(line: &str) -> Result<(usize, usize)> {
 }
 
 impl Codec for SDFFormat {
-    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> FormatResult<Frame> {
         let mut line = String::new();
         let mut frame = Frame::new();
         let _ = reader.read_line(&mut line)?;
@@ -89,7 +89,7 @@ impl Codec for SDFFormat {
             let _ = reader.read_line(&mut line)?;
 
             if line.len() < 34 {
-                return Err(Error::Generic(format!(
+                return Err(FormatError::Message(format!(
                     "atom line is too small for SDF: '{line}'"
                 )));
             }
@@ -139,7 +139,7 @@ impl Codec for SDFFormat {
             };
             // the atoms are numbered from 1
             let (Some(i), Some(j)) = (atom1.checked_sub(1), atom2.checked_sub(1)) else {
-                return Err(Error::Generic(format!(
+                return Err(FormatError::Message(format!(
                     "invalid atom number 0 in the SDF bond line '{}'",
                     line.trim_end()
                 )));
@@ -214,13 +214,13 @@ impl Codec for SDFFormat {
         Ok(frame)
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()> {
         let topology = frame.topology();
         debug_assert!(frame.len() == topology.len());
 
         // check the sizes before writing anything, to avoid a partial write
         if frame.len() > MAX_ATOMS_OR_BONDS || topology.bonds().len() > MAX_ATOMS_OR_BONDS {
-            return Err(Error::Generic(format!(
+            return Err(FormatError::Message(format!(
                 "can not write SDF V2000 records with more than {MAX_ATOMS_OR_BONDS} atoms or bonds"
             )));
         }
@@ -228,7 +228,7 @@ impl Codec for SDFFormat {
             // Values in this range always fit, so only the others are formatted to check.
             if !(-9999.0..99999.0).contains(value) && format!("{value:.4}").len() > COORDINATE_WIDTH
             {
-                return Err(Error::Generic(format!(
+                return Err(FormatError::Message(format!(
                     "the coordinate {value} is too big for representation in SDF format"
                 )));
             }
@@ -328,7 +328,7 @@ impl Codec for SDFFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut buf = Vec::with_capacity(256); // Pre-allocate a reasonable size
 
         // Ignore header lines: molecule name, metadata, and general comment line
@@ -348,7 +348,7 @@ impl Codec for SDFFormat {
             return Ok(None);
         }
         if bytes_read < 10 {
-            return Err(Error::Generic(format!(
+            return Err(FormatError::Message(format!(
                 "counts line must have at least 10 characters in SDF file. It has {bytes_read} bytes: '{}'",
                 String::from_utf8_lossy(&buf)
             )));
@@ -356,14 +356,16 @@ impl Codec for SDFFormat {
 
         // Parse atom and bond counts
         let counts_line = std::str::from_utf8(&buf)
-            .map_err(|_| Error::Generic("invalid UTF-8 in counts line".to_string()))?;
+            .map_err(|_| FormatError::Message("invalid UTF-8 in counts line".to_string()))?;
 
         let (natoms, nbonds) = parse_counts(counts_line)?;
 
         for _ in 0..(natoms + nbonds) {
             buf.clear();
             if reader.read_until(b'\n', &mut buf)? == 0 {
-                return Err(Error::Generic("unexpected EOF in SDF format".to_string()));
+                return Err(FormatError::Message(
+                    "unexpected EOF in SDF format".to_string(),
+                ));
             }
         }
 

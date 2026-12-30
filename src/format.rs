@@ -19,7 +19,7 @@
     allow(dead_code, unused_variables, clippy::large_enum_variant)
 )]
 
-use crate::error::{Error, Result};
+use crate::error::{Error, FormatError, FormatResult, Result};
 #[cfg(feature = "amber")]
 use crate::formats::amber::{AMBERTrajFormat, Convention, FileMode};
 #[cfg(feature = "ase")]
@@ -206,7 +206,7 @@ pub(crate) trait Codec {
     ///
     /// # Errors
     /// Returns an error if reading or parsing the frame fails.
-    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame>;
+    fn read_next(&mut self, reader: &mut TextFile) -> FormatResult<Frame>;
 
     /// Advances past the current frame, returning the byte offset of the next
     /// frame start. Returns `None` at end-of-file.
@@ -214,21 +214,21 @@ pub(crate) trait Codec {
     /// # Errors
     ///
     /// Returns an error if an I/O or parsing error occurs.
-    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>>;
+    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>>;
 
     /// Writes the next [`Frame`] to `writer`.
     ///
     /// # Errors
     ///
     /// Returns an error if writing fails.
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()>;
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()>;
 
     /// Finalizes the file output, performing any necessary cleanup.
     ///
     /// # Errors
     ///
     /// Returns an error if finalization fails.
-    fn finalize(&self, _writer: &mut BufWriter<File>) -> Result<()> {
+    fn finalize(&self, _writer: &mut BufWriter<File>) -> FormatResult<()> {
         Ok(())
     }
 }
@@ -242,18 +242,29 @@ pub(crate) struct TextReader<C: Codec> {
 }
 
 impl<C: Codec> TextReader<C> {
-    pub(crate) fn open(path: &Path, codec: C) -> Result<Self> {
+    /// Opens the file at `path` and finds where its frames start.
+    ///
+    /// This is the one function of the formats that returns an [`Error`], as
+    /// only it knows which frame is the invalid one in the file.
+    pub(crate) fn open(path: &Path, kind: FormatKind, codec: C) -> Result<Self> {
+        let io = |error: io::Error| FormatError::from(error).decode(path, kind, None);
         let file = TrackedFile {
-            file: File::open(path)?,
+            file: File::open(path).map_err(io)?,
             position: 0,
         };
         let mut reader = BufReader::with_capacity(64 * 1024, file);
 
         let mut frame_positions = vec![0];
-        while let Some(pos) = codec.forward(&mut reader)? {
-            frame_positions.push(pos);
+        loop {
+            // the frame that `forward` goes over
+            let frame = frame_positions.len() - 1;
+            match codec.forward(&mut reader) {
+                Ok(Some(position)) => frame_positions.push(position),
+                Ok(None) => break,
+                Err(error) => return Err(error.decode(path, kind, Some(frame))),
+            }
         }
-        reader.rewind()?;
+        reader.rewind().map_err(io)?;
 
         Ok(Self {
             codec,
@@ -262,15 +273,15 @@ impl<C: Codec> TextReader<C> {
         })
     }
 
-    pub(crate) fn read(&mut self) -> Result<Frame> {
+    pub(crate) fn read(&mut self) -> FormatResult<Frame> {
         self.codec.read_next(&mut self.reader)
     }
 
-    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame> {
+    pub(crate) fn read_at(&mut self, index: usize) -> FormatResult<Frame> {
         let position = *self
             .frame_positions
             .get(index)
-            .ok_or_else(|| Error::Generic("frame index out of bounds".to_string()))?;
+            .ok_or_else(|| FormatError::Message("frame index out of bounds".to_string()))?;
         // A relative seek keeps the buffer when the frame starts inside of it.
         let current = self.reader.stream_position()?;
         self.reader
@@ -278,7 +289,7 @@ impl<C: Codec> TextReader<C> {
         self.codec.read_next(&mut self.reader)
     }
 
-    pub(crate) fn len(&self) -> Result<usize> {
+    pub(crate) fn len(&self) -> FormatResult<usize> {
         Ok(self.frame_positions.len().saturating_sub(1))
     }
 }
@@ -290,20 +301,20 @@ pub(crate) struct TextWriter<C: Codec> {
 }
 
 impl<C: Codec> TextWriter<C> {
-    pub(crate) fn create(path: &Path, codec: C) -> Result<Self> {
+    pub(crate) fn create(path: &Path, codec: C) -> FormatResult<Self> {
         Ok(Self {
             codec,
             writer: BufWriter::new(File::create(path)?),
         })
     }
 
-    pub(crate) fn write(&mut self, frame: &Frame) -> Result<()> {
+    pub(crate) fn write(&mut self, frame: &Frame) -> FormatResult<()> {
         self.codec.write_next(&mut self.writer, frame)?;
         self.writer.flush()?;
         Ok(())
     }
 
-    pub(crate) fn finish(&mut self) -> Result<()> {
+    pub(crate) fn finish(&mut self) -> FormatResult<()> {
         self.codec.finalize(&mut self.writer)?;
         self.writer.flush()?;
         Ok(())
@@ -364,43 +375,48 @@ pub(crate) enum FormatReader {
 
 impl FormatReader {
     pub(crate) fn open(path: &Path, kind: FormatKind) -> Result<Self> {
+        let invalid = |error: FormatError| error.decode(path, kind, None);
         match kind {
             #[cfg(feature = "xyz")]
-            FormatKind::Xyz => Ok(Self::Xyz(TextReader::open(path, XYZFormat)?)),
+            FormatKind::Xyz => Ok(Self::Xyz(TextReader::open(path, kind, XYZFormat)?)),
             #[cfg(feature = "pdb")]
-            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(path, PDBFormat::default())?)),
+            FormatKind::Pdb => Ok(Self::Pdb(TextReader::open(
+                path,
+                kind,
+                PDBFormat::default(),
+            )?)),
             #[cfg(feature = "smi")]
-            FormatKind::Smi => Ok(Self::Smi(TextReader::open(path, SMIFormat)?)),
+            FormatKind::Smi => Ok(Self::Smi(TextReader::open(path, kind, SMIFormat)?)),
             #[cfg(feature = "sdf")]
-            FormatKind::Sdf => Ok(Self::Sdf(TextReader::open(path, SDFFormat)?)),
+            FormatKind::Sdf => Ok(Self::Sdf(TextReader::open(path, kind, SDFFormat)?)),
             #[cfg(feature = "amber")]
-            FormatKind::Amber => Ok(Self::Amber(AMBERTrajFormat::open(
-                path,
-                FileMode::Read,
-                Convention::Amber,
-            )?)),
+            FormatKind::Amber => AMBERTrajFormat::open(path, FileMode::Read, Convention::Amber)
+                .map(Self::Amber)
+                .map_err(invalid),
             #[cfg(feature = "amber")]
-            FormatKind::AmberRestart => Ok(Self::Amber(AMBERTrajFormat::open(
-                path,
-                FileMode::Read,
-                Convention::Restart,
-            )?)),
+            FormatKind::AmberRestart => {
+                AMBERTrajFormat::open(path, FileMode::Read, Convention::Restart)
+                    .map(Self::Amber)
+                    .map_err(invalid)
+            }
             #[cfg(feature = "tng")]
-            FormatKind::Tng => Ok(Self::Tng(TNGFormat::open(path)?)),
+            FormatKind::Tng => TNGFormat::open(path).map(Self::Tng).map_err(invalid),
             #[cfg(feature = "ase")]
-            FormatKind::AseTraj => Ok(Self::AseTraj(ASETrajFormat::open(path)?)),
+            FormatKind::AseTraj => ASETrajFormat::open(path)
+                .map(Self::AseTraj)
+                .map_err(invalid),
         }
     }
 
-    pub(crate) fn read(&mut self) -> Result<Frame> {
+    pub(crate) fn read(&mut self) -> FormatResult<Frame> {
         format_dispatch!(self, read)
     }
 
-    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame> {
+    pub(crate) fn read_at(&mut self, index: usize) -> FormatResult<Frame> {
         format_dispatch!(self, read_at, index)
     }
 
-    pub(crate) fn len(&self) -> Result<usize> {
+    pub(crate) fn len(&self) -> FormatResult<usize> {
         format_dispatch!(self, len)
     }
 }
@@ -446,39 +462,54 @@ impl FormatWriter {
             #[cfg(feature = "ase")]
             FormatKind::AseTraj => Err(unsupported(kind, "appending")),
             #[cfg(feature = "amber")]
-            FormatKind::Amber => Ok(Self::Amber(AMBERTrajFormat::open(
-                path,
-                FileMode::Append,
-                Convention::Amber,
-            )?)),
+            FormatKind::Amber => {
+                AMBERTrajFormat::open(path, FileMode::Append, Convention::Amber)
+                    .map(Self::Amber)
+                    // an existing file is read first, to append to its frames
+                    .map_err(|error| error.decode(path, kind, None))
+            }
         }
     }
+
     pub(crate) fn create(path: &Path, kind: FormatKind) -> Result<Self> {
+        let invalid = |error: FormatError| error.encode(path, kind, None);
         match kind {
             #[cfg(feature = "xyz")]
-            FormatKind::Xyz => Ok(Self::Xyz(TextWriter::create(path, XYZFormat)?)),
+            FormatKind::Xyz => TextWriter::create(path, XYZFormat)
+                .map(Self::Xyz)
+                .map_err(invalid),
             #[cfg(feature = "pdb")]
-            FormatKind::Pdb => Ok(Self::Pdb(TextWriter::create(path, PDBFormat::default())?)),
+            FormatKind::Pdb => TextWriter::create(path, PDBFormat::default())
+                .map(Self::Pdb)
+                .map_err(invalid),
             #[cfg(feature = "smi")]
-            FormatKind::Smi => Ok(Self::Smi(TextWriter::create(path, SMIFormat)?)),
+            FormatKind::Smi => TextWriter::create(path, SMIFormat)
+                .map(Self::Smi)
+                .map_err(invalid),
             #[cfg(feature = "sdf")]
-            FormatKind::Sdf => Ok(Self::Sdf(TextWriter::create(path, SDFFormat)?)),
+            FormatKind::Sdf => TextWriter::create(path, SDFFormat)
+                .map(Self::Sdf)
+                .map_err(invalid),
             #[cfg(feature = "amber")]
-            FormatKind::Amber => Ok(Self::Amber(AMBERTrajFormat::create(path)?)),
+            FormatKind::Amber => AMBERTrajFormat::create(path)
+                .map(Self::Amber)
+                .map_err(invalid),
             #[cfg(feature = "amber")]
             FormatKind::AmberRestart => Err(unsupported(kind, "writing")),
             #[cfg(feature = "tng")]
-            FormatKind::Tng => Ok(Self::Tng(TNGFormat::create(path)?)),
+            FormatKind::Tng => TNGFormat::create(path).map(Self::Tng).map_err(invalid),
             #[cfg(feature = "ase")]
-            FormatKind::AseTraj => Ok(Self::AseTraj(ASETrajFormat::create(path)?)),
+            FormatKind::AseTraj => ASETrajFormat::create(path)
+                .map(Self::AseTraj)
+                .map_err(invalid),
         }
     }
 
-    pub(crate) fn write(&mut self, frame: &Frame) -> Result<()> {
+    pub(crate) fn write(&mut self, frame: &Frame) -> FormatResult<()> {
         format_dispatch!(self, write, frame)
     }
 
-    pub(crate) fn finish(&mut self) -> Result<()> {
+    pub(crate) fn finish(&mut self) -> FormatResult<()> {
         format_dispatch!(self, finish)
     }
 }

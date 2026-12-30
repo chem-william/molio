@@ -7,7 +7,7 @@
 use super::pdb_connectivity::{self, find};
 use crate::atom::Atom;
 use crate::bond::BondOrder;
-use crate::error::{Error, Result};
+use crate::error::{FormatError, FormatResult};
 use crate::format::{Codec, TextFile};
 use crate::frame::Frame;
 use crate::property::Property;
@@ -107,13 +107,9 @@ const DIGITS_UPPER: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS_LOWER: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 /// Convert a byte slice to a str, for the values that are stored in a frame.
-fn as_str(b: &[u8]) -> Result<&str> {
-    std::str::from_utf8(b).map_err(|e| {
-        Error::Generic(format!(
-            "PDB format: '{}' is not valid UTF-8: {e}",
-            lossy(b)
-        ))
-    })
+fn as_str(b: &[u8]) -> FormatResult<&str> {
+    std::str::from_utf8(b)
+        .map_err(|e| FormatError::Message(format!("'{}' is not valid UTF-8: {e}", lossy(b))))
 }
 
 /// Convert a byte slice to text for a message, even if it is not valid UTF-8.
@@ -122,10 +118,10 @@ fn lossy(b: &[u8]) -> Cow<'_, str> {
 }
 
 /// Parse a floating point value, ignoring the spaces around it.
-fn parse_double(b: &[u8]) -> Result<f64> {
+fn parse_double(b: &[u8]) -> FormatResult<f64> {
     let text = as_str(b.trim_ascii())?;
     text.parse()
-        .map_err(|e| Error::Generic(format!("PDB format: expected a number, got '{text}': {e}")))
+        .map_err(|e| FormatError::Message(format!("expected a number, got '{text}': {e}")))
 }
 
 fn decode_pure(s: &[u8]) -> i64 {
@@ -173,9 +169,9 @@ fn pow_int(base: usize, power: usize) -> i64 {
     (base.pow(power as u32)) as i64
 }
 
-pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
+pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> FormatResult<i64> {
     if line.len() > width {
-        return Err(Error::Generic(format!(
+        return Err(FormatError::Message(format!(
             "length of '{}' is greater than the width '{width}'. this is a bug",
             lossy(line)
         )));
@@ -193,7 +189,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
     } else if f == b'-' || f.is_ascii_digit() {
         // Try to parse as a number
         return as_str(trimmed_line)?.parse().map_err(|_e| {
-            Error::Generic(format!("expected negative number. got '{}'", f as char))
+            FormatError::Message(format!("expected negative number. got '{}'", f as char))
         });
     }
 
@@ -203,7 +199,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
             .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase());
 
         if !is_valid {
-            return Err(Error::Generic(format!(
+            return Err(FormatError::Message(format!(
                 "the value '{}' is not a valid hybrid 36 number",
                 lossy(trimmed_line)
             )));
@@ -218,7 +214,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
             .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase());
 
         if !is_valid {
-            return Err(Error::Generic(format!(
+            return Err(FormatError::Message(format!(
                 "the value '{}' is not a valid hybrid 36 number",
                 lossy(trimmed_line)
             )));
@@ -227,7 +223,7 @@ pub(crate) fn decode_hybrid36(width: usize, line: &[u8]) -> Result<i64> {
         return Ok(decode_pure(trimmed_line) + 16 * pow_int(36, width - 1) + pow_int(10, width));
     }
 
-    Err(Error::Generic(format!(
+    Err(FormatError::Message(format!(
         "the value '{}' is not a valid hybrid 36 number",
         lossy(line)
     )))
@@ -288,15 +284,14 @@ pub struct PDBFormat {
 }
 
 impl PDBFormat {
-    fn parse_atom(&mut self, frame: &mut Frame, line: &[u8], is_hetatm: bool) -> Result<()> {
+    fn parse_atom(&mut self, frame: &mut Frame, line: &[u8], is_hetatm: bool) -> FormatResult<()> {
         debug_assert!(&line[..6] == b"ATOM  " || &line[..6] == b"HETATM");
 
         if line.len() < 54 {
-            return Err(Error::InvalidRecord {
-                expected_record_type: "ATOM".to_string(),
-                actual_record_type: lossy(line).to_string(),
-                reason: "line too short".to_string(),
-            });
+            return Err(FormatError::Message(format!(
+                "ATOM record '{}': line too short",
+                lossy(line)
+            )));
         }
 
         if self.atom_offsets.is_empty() {
@@ -418,14 +413,13 @@ impl PDBFormat {
         Ok(())
     }
 
-    fn parse_cryst1(frame: &mut Frame, line: &[u8]) -> Result<()> {
+    fn parse_cryst1(frame: &mut Frame, line: &[u8]) -> FormatResult<()> {
         assert_eq!(&line[..6], b"CRYST1");
         if line.len() < 54 {
-            return Err(Error::InvalidRecord {
-                expected_record_type: "CRYST1".to_string(),
-                actual_record_type: lossy(line).to_string(),
-                reason: "line too short".to_string(),
-            });
+            return Err(FormatError::Message(format!(
+                "CRYST1 record '{}': line too short",
+                lossy(line)
+            )));
         }
 
         let a = parse_double(&line[6..15])?;
@@ -450,7 +444,7 @@ impl PDBFormat {
 
     /// Reads the atom serial number that starts at column `initial`, and returns
     /// the index of its atom, or `None` if it comes before the first atom.
-    fn read_index(&self, line: &[u8], initial: usize) -> Result<Option<usize>> {
+    fn read_index(&self, line: &[u8], initial: usize) -> FormatResult<Option<usize>> {
         let end = line.len().min(initial + 5);
         let serial = decode_hybrid36(5, &line[initial.min(end)..end])?;
 
@@ -466,10 +460,15 @@ impl PDBFormat {
         })
     }
 
-    fn add_bond(frame: &mut Frame, line: &[u8], i: Option<usize>, j: Option<usize>) -> Result<()> {
+    fn add_bond(
+        frame: &mut Frame,
+        line: &[u8],
+        i: Option<usize>,
+        j: Option<usize>,
+    ) -> FormatResult<()> {
         match (i, j) {
             (Some(i), Some(j)) if i < frame.len() && j < frame.len() => {
-                frame.add_bond(i, j, BondOrder::Unknown)
+                Ok(frame.add_bond(i, j, BondOrder::Unknown)?)
             }
             _ => {
                 warn!(
@@ -482,7 +481,7 @@ impl PDBFormat {
         }
     }
 
-    fn parse_conect(&self, frame: &mut Frame, line: &[u8]) -> Result<()> {
+    fn parse_conect(&self, frame: &mut Frame, line: &[u8]) -> FormatResult<()> {
         debug_assert_eq!(&line[..6], b"CONECT");
 
         let line_length = line.trim_ascii().len();
@@ -499,7 +498,7 @@ impl PDBFormat {
         Ok(())
     }
 
-    fn parse_helix(&mut self, line: &[u8]) -> Result<()> {
+    fn parse_helix(&mut self, line: &[u8]) -> FormatResult<()> {
         // the helix class in columns 39-40 is the last field we need
         if line.len() < 40 {
             warn!("HELIX record too short: {}", lossy(line));
@@ -555,7 +554,7 @@ impl PDBFormat {
         Ok(())
     }
 
-    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> Result<()> {
+    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> FormatResult<()> {
         if line.len() < end + 10 {
             warn!("secondary structure record too short: '{}'", lossy(line));
             return Ok(());
@@ -730,7 +729,7 @@ impl PDBFormat {
         width: usize,
         precision: usize,
         context: &str,
-    ) -> Result<()> {
+    ) -> FormatResult<()> {
         // The decimal point takes a column, and a minus sign can take another.
         let digits = width - precision - 2;
         // A value below this fits even after rounding: "-998.9996" is written
@@ -740,7 +739,7 @@ impl PDBFormat {
             |value: f64| value.abs() < always_fits || format!("{value:.precision$}").len() <= width;
 
         if !values.into_iter().all(fits) {
-            return Err(Error::Generic(format!(
+            return Err(FormatError::Message(format!(
                 "value in {context} is too big for representation in PDB format"
             )));
         }
@@ -751,12 +750,12 @@ impl PDBFormat {
     /// Checks that `value` is ASCII. The columns of a record are counted in
     /// bytes, so any other text would move the values after it. `context`
     /// names the value in the error message.
-    fn check_ascii(value: &str, context: &str) -> Result<()> {
+    fn check_ascii(value: &str, context: &str) -> FormatResult<()> {
         if value.is_ascii() {
             return Ok(());
         }
 
-        Err(Error::Generic(format!(
+        Err(FormatError::Message(format!(
             "the {context} '{value}' is not ASCII, it can not be written in PDB format"
         )))
     }
@@ -870,7 +869,7 @@ impl PDBFormat {
 }
 
 impl Codec for PDBFormat {
-    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> FormatResult<Frame> {
         self.residues.clear();
         self.atom_offsets.clear();
 
@@ -975,7 +974,7 @@ impl Codec for PDBFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut buf = Vec::new();
         let start = reader.stream_position()?;
 
@@ -1008,7 +1007,7 @@ impl Codec for PDBFormat {
         }
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()> {
         writeln!(writer, "MODEL {:>4}", self.models + 1)?;
 
         let lengths = frame.unit_cell().lengths();
@@ -1174,7 +1173,7 @@ impl Codec for PDBFormat {
     /// Finalize the PDB file by writing the END record if needed
     ///
     /// This should be called when done writing to a PDB file to ensure it's properly closed
-    fn finalize(&self, writer: &mut BufWriter<File>) -> Result<()> {
+    fn finalize(&self, writer: &mut BufWriter<File>) -> FormatResult<()> {
         if self.models > 0 {
             writeln!(writer, "END")?;
         }
@@ -1924,7 +1923,7 @@ mod tests {
         let error = trajectory.read().unwrap_err();
         assert_eq!(
             error.to_string(),
-            "can not have a bond between atom 0 and itself"
+            "can not read frame 0 of `./src/tests-data/pdb/self-conect.pdb` as PDB: can not have a bond between atom 0 and itself"
         );
     }
 
@@ -1934,8 +1933,8 @@ mod tests {
         let mut trajectory = Trajectory::open(path).unwrap();
         let error = trajectory.read().unwrap_err();
         assert_eq!(
-            error.to_string(),
-            "generic error: the value '*0000' is not a valid hybrid 36 number"
+            error.message(),
+            "the value '*0000' is not a valid hybrid 36 number"
         );
     }
 
@@ -2360,22 +2359,22 @@ END
         frame.resize(1).unwrap();
         frame.set_unit_cell(UnitCell::from_lengths([1_234_567_890.0; 3]).unwrap());
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: value in cell lengths is too big for representation in PDB format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "value in cell lengths is too big for representation in PDB format"
         );
 
         frame.set_unit_cell(UnitCell::from_lengths([12.0; 3]).unwrap());
         frame.positions_mut()[0] = [123_456_789.0, 2.0, 3.0];
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: value in atomic position is too big for representation in PDB format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "value in atomic position is too big for representation in PDB format"
         );
 
         // negative values need one character for the sign
         frame.positions_mut()[0] = [-12_345_678.0, 2.0, 3.0];
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: value in atomic position is too big for representation in PDB format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "value in atomic position is too big for representation in PDB format"
         );
     }
 
@@ -2387,8 +2386,8 @@ END
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("C\u{3b1}"), [0.0; 3]);
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: the atom name 'C\u{3b1}' is not ASCII, it can not be written in PDB format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "the atom name 'C\u{3b1}' is not ASCII, it can not be written in PDB format"
         );
 
         // the reader takes the byte of a chain as one character
@@ -2396,8 +2395,8 @@ END
         bytes[21] = 0xe9;
         let frame = read_content(&bytes).unwrap();
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: the chain id '\u{e9}' is not ASCII, it can not be written in PDB format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "the chain id '\u{e9}' is not ASCII, it can not be written in PDB format"
         );
     }
 
@@ -2420,16 +2419,16 @@ END
         ] {
             frame.positions_mut()[0] = position;
             assert_eq!(
-                trajectory.write(&frame).unwrap_err().to_string(),
-                "generic error: value in atomic position is too big for representation in PDB format"
+                trajectory.write(&frame).unwrap_err().message(),
+                "value in atomic position is too big for representation in PDB format"
             );
         }
 
         frame.positions_mut()[0] = [0.0; 3];
         frame.set_unit_cell(UnitCell::from_lengths([100_000.0, 12.0, 12.0]).unwrap());
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: value in cell lengths is too big for representation in PDB format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "value in cell lengths is too big for representation in PDB format"
         );
         trajectory.finish().unwrap();
 

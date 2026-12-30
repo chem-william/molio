@@ -16,8 +16,7 @@ use serde_json::Value;
 
 use crate::{
     atom::Atom,
-    error::{Error, Result},
-    format::FormatKind,
+    error::{FormatError, FormatResult},
     formats::ulm::{Array, Item, UlmReader},
     frame::Frame,
     property::Property,
@@ -48,8 +47,8 @@ const ATOM_RESULTS: [&str; 6] = [
     "born_effective_charges",
 ];
 
-fn error(reason: impl AsRef<str>) -> Error {
-    Error::Generic(format!("ASE trajectory: {}", reason.as_ref()))
+fn error(reason: impl Into<String>) -> FormatError {
+    FormatError::Message(reason.into())
 }
 
 /// The data that is shared between frames.
@@ -62,7 +61,7 @@ struct Header {
 }
 
 impl Header {
-    fn read(ulm: &mut UlmReader, item: &Item) -> Result<Self> {
+    fn read(ulm: &mut UlmReader, item: &Item) -> FormatResult<Self> {
         let pbc = ulm
             .array(item, "pbc")?
             .filter(|pbc| pbc.shape == [3])
@@ -91,7 +90,7 @@ impl Header {
                 atom.mass = mass;
                 Ok(atom)
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<FormatResult<Vec<_>>>()?;
 
         if let Some(masses) = read_scalars(ulm, item, "masses", atoms.len())? {
             for (atom, mass) in atoms.iter_mut().zip(masses) {
@@ -115,7 +114,7 @@ pub(crate) struct ASETrajFormat {
 }
 
 impl ASETrajFormat {
-    pub(crate) fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> FormatResult<Self> {
         let mut ulm = UlmReader::open(path)?;
         if ulm.tag() != "ASE-Trajectory" {
             return Err(error(format!(
@@ -138,27 +137,27 @@ impl ASETrajFormat {
         })
     }
 
-    pub(crate) fn create(_path: &Path) -> Result<Self> {
+    pub(crate) fn create(_path: &Path) -> FormatResult<Self> {
         Err(write_not_supported())
     }
 
-    pub(crate) fn write(&mut self, _frame: &Frame) -> Result<()> {
+    pub(crate) fn write(&mut self, _frame: &Frame) -> FormatResult<()> {
         Err(write_not_supported())
     }
 
-    pub(crate) fn finish(&mut self) -> Result<()> {
+    pub(crate) fn finish(&mut self) -> FormatResult<()> {
         Err(write_not_supported())
     }
 
-    pub(crate) fn len(&self) -> Result<usize> {
+    pub(crate) fn len(&self) -> FormatResult<usize> {
         Ok(self.ulm.len())
     }
 
-    pub(crate) fn read(&mut self) -> Result<Frame> {
+    pub(crate) fn read(&mut self) -> FormatResult<Frame> {
         self.read_at(self.index)
     }
 
-    pub(crate) fn read_at(&mut self, index: usize) -> Result<Frame> {
+    pub(crate) fn read_at(&mut self, index: usize) -> FormatResult<Frame> {
         let item = self.ulm.item(index)?;
         let header = if item.contains("numbers") {
             Header::read(&mut self.ulm, &item)?
@@ -191,7 +190,7 @@ impl ASETrajFormat {
     }
 
     /// Create a frame with everything that ASE stores for each atom, except calculator results.
-    fn read_atoms(&mut self, item: &Item, atoms: Vec<Atom>) -> Result<Frame> {
+    fn read_atoms(&mut self, item: &Item, atoms: Vec<Atom>) -> FormatResult<Frame> {
         let size = atoms.len();
         let positions = self
             .read_vectors(item, "positions", size)?
@@ -240,16 +239,16 @@ impl ASETrajFormat {
         Ok(frame)
     }
 
-    fn read_cell(&mut self, item: &Item) -> Result<UnitCell> {
+    fn read_cell(&mut self, item: &Item) -> FormatResult<UnitCell> {
         let cell = self
             .ulm
             .array(item, "cell")?
             .filter(|cell| cell.shape == [3, 3])
             .ok_or_else(|| error("expected a 3x3 matrix for the cell"))?;
-        UnitCell::from_matrix(matrix_from_rows(&cell.values))
+        Ok(UnitCell::from_matrix(matrix_from_rows(&cell.values))?)
     }
 
-    fn read_results(&mut self, calculator: &Item, frame: &mut Frame) -> Result<()> {
+    fn read_results(&mut self, calculator: &Item, frame: &mut Frame) -> FormatResult<()> {
         for name in FRAME_RESULTS {
             if let Some(Array { shape, values }) = self.ulm.array(calculator, name)? {
                 let property = property_from_values(&shape, &values);
@@ -269,7 +268,7 @@ impl ASETrajFormat {
         name: &str,
         property: &str,
         frame: &mut Frame,
-    ) -> Result<()> {
+    ) -> FormatResult<()> {
         let Some(Array { shape, values }) = self.ulm.array(item, name)? else {
             return Ok(());
         };
@@ -290,7 +289,7 @@ impl ASETrajFormat {
         item: &Item,
         name: &str,
         size: usize,
-    ) -> Result<Option<Vec<[f64; 3]>>> {
+    ) -> FormatResult<Option<Vec<[f64; 3]>>> {
         let Some(array) = self.ulm.array(item, name)? else {
             return Ok(None);
         };
@@ -306,7 +305,7 @@ fn read_scalars(
     item: &Item,
     name: &str,
     size: usize,
-) -> Result<Option<Vec<f64>>> {
+) -> FormatResult<Option<Vec<f64>>> {
     let Some(array) = ulm.array(item, name)? else {
         return Ok(None);
     };
@@ -316,17 +315,14 @@ fn read_scalars(
     Ok(Some(array.values))
 }
 
-fn wrong_shape(name: &str, shape: &[usize], size: usize) -> Error {
+fn wrong_shape(name: &str, shape: &[usize], size: usize) -> FormatError {
     error(format!(
         "unexpected shape {shape:?} of '{name}' in a frame with {size} atoms"
     ))
 }
 
-fn write_not_supported() -> Error {
-    Error::UnsupportedOperation {
-        format: FormatKind::AseTraj,
-        operation: "writing",
-    }
+fn write_not_supported() -> FormatError {
+    FormatError::Unsupported("writing")
 }
 
 /// Returns `None` if no [`Property`] can hold this value.
@@ -736,7 +732,7 @@ mod tests {
     }
 
     /// Read a trajectory with a single frame.
-    fn read_json(tag: &str, frame: &Value) -> Result<Frame> {
+    fn read_json(tag: &str, frame: &Value) -> crate::Result<Frame> {
         let json = frame.to_string();
         let mut content = format!("- of Ulm{tag:16}").into_bytes();
         for int in [3, 1, 48, 56, json.len() as i64] {

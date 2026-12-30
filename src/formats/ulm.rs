@@ -26,15 +26,15 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::error::{Error, Result};
+use crate::error::{FormatError, FormatResult};
 
 const MAGIC: [&[u8; 8]; 2] = [b"- of Ulm", b"AFFormat"];
 
 /// Key of the objects that replace `NaN` and the infinities, which are not valid JSON.
 const NON_FINITE_KEY: &str = "__molio_float__";
 
-fn error(reason: impl AsRef<str>) -> Error {
-    Error::Generic(format!("ULM file: {}", reason.as_ref()))
+fn error(reason: impl AsRef<str>) -> FormatError {
+    FormatError::Message(format!("ULM file: {}", reason.as_ref()))
 }
 
 /// An n-dimensional array in row-major order. Scalars have an empty shape.
@@ -173,7 +173,7 @@ pub(crate) struct UlmReader {
 }
 
 impl UlmReader {
-    pub(crate) fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> FormatResult<Self> {
         let file = File::open(path)?;
         let file_size = file.metadata()?.len();
         let mut ulm = Self {
@@ -220,7 +220,7 @@ impl UlmReader {
         self.offsets.len()
     }
 
-    pub(crate) fn item(&mut self, index: usize) -> Result<Item> {
+    pub(crate) fn item(&mut self, index: usize) -> FormatResult<Item> {
         let offset = *self
             .offsets
             .get(index)
@@ -245,7 +245,7 @@ impl UlmReader {
     /// Read the numbers called `name` in `item`, stored as either binary data or JSON.
     ///
     /// Returns `None` if there is no such value, or if it is null.
-    pub(crate) fn array(&mut self, item: &Item, name: &str) -> Result<Option<Array>> {
+    pub(crate) fn array(&mut self, item: &Item, name: &str) -> FormatResult<Option<Array>> {
         let Some(array) = item.data.get(&format!("{name}.")) else {
             return match item.get(name) {
                 None | Some(Value::Null) => Ok(None),
@@ -281,7 +281,7 @@ impl UlmReader {
         }))
     }
 
-    fn read_int(&mut self, offset: u64) -> Result<u64> {
+    fn read_int(&mut self, offset: u64) -> FormatResult<u64> {
         let bytes = self.read_bytes(offset, 8)?;
         let mut int = [0; 8];
         int.copy_from_slice(&bytes);
@@ -290,7 +290,7 @@ impl UlmReader {
     }
 
     /// Read `size` bytes starting from `offset`.
-    fn read_bytes(&mut self, offset: u64, size: u64) -> Result<Vec<u8>> {
+    fn read_bytes(&mut self, offset: u64, size: u64) -> FormatResult<Vec<u8>> {
         // Check before allocating, since a corrupted size can be huge.
         if offset
             .checked_add(size)
@@ -367,7 +367,7 @@ mod tests {
         file
     }
 
-    fn read_array(json: &str, binary: &[u8]) -> Result<Option<Array>> {
+    fn read_array(json: &str, binary: &[u8]) -> FormatResult<Option<Array>> {
         let file = write_ulm(json, binary);
         let mut ulm = UlmReader::open(file.path())?;
         assert_eq!(ulm.tag(), "Test");
