@@ -254,6 +254,22 @@ impl Frame {
     /// Add a bond in the system, between the atoms at index `i` and
     /// `j`.
     ///
+    /// If there is already a bond between them, its order is set to
+    /// `bond_order`:
+    ///
+    /// ```
+    /// use molio::{Atom, BondOrder, Frame};
+    ///
+    /// let mut frame = Frame::new();
+    /// frame.add_atom(Atom::new("C"), [0.0; 3]);
+    /// frame.add_atom(Atom::new("O"), [1.2, 0.0, 0.0]);
+    ///
+    /// frame.add_bond(0, 1, BondOrder::Unknown)?;
+    /// frame.add_bond(0, 1, BondOrder::Triple)?;
+    /// assert_eq!(frame.topology().bond_order(0, 1), Some(BondOrder::Triple));
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.

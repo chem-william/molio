@@ -264,6 +264,9 @@ impl Topology {
 
     /// Adds a bond between the atoms at index `i` and `j`.
     ///
+    /// If there is already a bond between them, its order is set to
+    /// `bond_order`.
+    ///
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
@@ -419,6 +422,11 @@ mod tests {
 
         // Adding a valid bond should succeed
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
+
+        // Adding it again sets its order
+        assert!(topology.add_bond(1, 0, BondOrder::Double).is_ok());
+        assert_eq!(topology.bonds().len(), 1);
+        assert_eq!(topology.bond_order(0, 1), Some(BondOrder::Double));
 
         // Adding an out-of-bounds bond should fail
         let result = topology.add_bond(0, 2, BondOrder::Single);

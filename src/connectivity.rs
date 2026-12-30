@@ -99,9 +99,9 @@ impl Connectivity {
     }
 
     /// Add a bond between the atoms `i` and `j`. If the bond already exists,
-    /// its bond order is kept.
+    /// its bond order is set to `bond_order`.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) {
-        self.bonds.entry(Bond::new(i, j)).or_insert(bond_order);
+        self.bonds.insert(Bond::new(i, j), bond_order);
     }
 
     /// Remove the bond between the atoms `i` and `j`, and return its bond
@@ -145,15 +145,15 @@ mod tests {
         connectivity.add_bond(1, 2, BondOrder::Double);
         assert_eq!(connectivity.bonds.len(), 1);
 
-        // Check that the bond order was not updated
-        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Single));
+        // Check that the bond order was updated
+        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Double));
 
         // Adding the same bond in reverse order should not increase count
-        connectivity.add_bond(2, 1, BondOrder::Single);
+        connectivity.add_bond(2, 1, BondOrder::Triple);
         assert_eq!(connectivity.bonds.len(), 1);
 
         // Check the bond order was updated
-        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Single));
+        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Triple));
     }
 
     #[test]
