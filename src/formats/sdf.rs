@@ -609,7 +609,7 @@ mod tests {
         for (atom, bond, message) in [
             (ATOM, "  0  2  1", "invalid atom number 0"),
             (ATOM, "  1  0  1", "invalid atom number 0"),
-            (ATOM, "  1  3  1", "out of bounds atomic index"),
+            (ATOM, "  1  3  1", "atom index 2 is out of bounds"),
             (ATOM, "  1  2", "expected a value in columns 7-9"),
             (ATOM, "", "expected a value in columns 1-3"),
             // these split the `é` in two

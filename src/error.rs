@@ -35,6 +35,15 @@ pub enum Error {
     /// A frame index is past the end of a trajectory with `len` frames.
     #[error("frame index {index} is out of bounds for a trajectory with {len} frames")]
     FrameOutOfBounds { index: usize, len: usize },
+    /// An atom index is past the end of a frame or a topology with `len`
+    /// atoms.
+    #[error("atom index {index} is out of bounds for {len} atoms")]
+    AtomOutOfBounds { index: usize, len: usize },
+    /// A change to a frame or a topology was refused, because it would not be
+    /// valid afterwards: for example with a bond between an atom and itself,
+    /// or with an atom in two residues.
+    #[error("{message}")]
+    InvalidTopology { message: String },
     #[error("{expected_record_type} record '{actual_record_type}': {reason}")]
     InvalidRecord {
         expected_record_type: String,

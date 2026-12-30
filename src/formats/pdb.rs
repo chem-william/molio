@@ -1924,7 +1924,7 @@ mod tests {
         let error = trajectory.read().unwrap_err();
         assert_eq!(
             error.to_string(),
-            "generic error: can not have a bond between atom 0 and itself"
+            "can not have a bond between atom 0 and itself"
         );
     }
 

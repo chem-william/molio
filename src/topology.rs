@@ -91,21 +91,26 @@ impl Topology {
     /// a name or a symbol are appended.
     ///
     /// # Errors
-    /// Returns an error if any existing bond or residue contains an atom index >= `size`.
-    /// Remove them first with [`Self::remove_bond`] and [`Self::remove_residue`].
+    /// Returns [`Error::InvalidTopology`] if any existing bond or residue contains an atom
+    /// index >= `size`. Remove them first with [`Self::remove_bond`] and
+    /// [`Self::remove_residue`].
     pub fn resize(&mut self, size: usize) -> Result<()> {
         for bond in self.connect.bonds.keys() {
             if bond[0] >= size || bond[1] >= size {
-                return Err(Error::Generic(format!(
-                    "can not resize the topology to contain {size} as there is a bond between atoms {} - {}",
-                    bond[0], bond[1]
-                )));
+                return Err(Error::InvalidTopology {
+                    message: format!(
+                        "can not resize the topology to contain {size} atoms as there is a bond between atoms {} and {}",
+                        bond[0], bond[1]
+                    ),
+                });
             }
         }
         if let Some(atom_id) = self.residue_mapping.keys().find(|&&i| i >= size) {
-            return Err(Error::Generic(format!(
-                "can not resize the topology to contain {size} atoms as atom {atom_id} is in a residue"
-            )));
+            return Err(Error::InvalidTopology {
+                message: format!(
+                    "can not resize the topology to contain {size} atoms as atom {atom_id} is in a residue"
+                ),
+            });
         }
         self.atoms.resize(size, Atom::default());
         Ok(())
@@ -188,20 +193,22 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// Returns an error if any atom in the given [`Residue`] is out of bounds, or is already
-    /// part of another residue.
+    /// Returns [`Error::AtomOutOfBounds`] if any atom in the given [`Residue`] is out of
+    /// bounds, or [`Error::InvalidTopology`] if it is already part of another residue.
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         for atom_id in &residue {
             if atom_id >= self.len() {
-                return Err(Error::Generic(format!(
-                    "cannot add this residue: atom {atom_id} is out of bounds for a topology containing {} atoms",
-                    self.len()
-                )));
+                return Err(Error::AtomOutOfBounds {
+                    index: atom_id,
+                    len: self.len(),
+                });
             }
             if self.residue_mapping.contains_key(&atom_id) {
-                return Err(Error::Generic(format!(
-                    "cannot add this residue: atom {atom_id} is already in another residue"
-                )));
+                return Err(Error::InvalidTopology {
+                    message: format!(
+                        "can not add this residue: atom {atom_id} is already in another residue"
+                    ),
+                });
             }
         }
 
@@ -248,16 +255,14 @@ impl Topology {
     /// are different atoms ([`Bond::new`] panics otherwise).
     // TODO: should this check be moved to Connectivity?
     fn check_bond_indices(&self, i: usize, j: usize) -> Result<()> {
-        let amount_atoms = self.len();
-        if i >= amount_atoms || j >= amount_atoms {
-            return Err(Error::Generic(format!(
-                "out of bounds atomic index. We have {amount_atoms}, but the bond indices are {i} and {j}"
-            )));
+        let len = self.len();
+        if let Some(index) = [i, j].into_iter().find(|&index| index >= len) {
+            return Err(Error::AtomOutOfBounds { index, len });
         }
         if i == j {
-            return Err(Error::Generic(format!(
-                "can not have a bond between atom {i} and itself"
-            )));
+            return Err(Error::InvalidTopology {
+                message: format!("can not have a bond between atom {i} and itself"),
+            });
         }
         Ok(())
     }
@@ -269,7 +274,8 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
+    /// Returns [`Error::AtomOutOfBounds`] if `i` or `j` is out of bounds, or
+    /// [`Error::InvalidTopology`] if `i == j`.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<()> {
         self.check_bond_indices(i, j)?;
         self.connect.add_bond(i, j, bond_order);
@@ -383,7 +389,7 @@ impl ExactSizeIterator for Bonds<'_> {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Atom, BondOrder, Residue, Topology};
+    use super::{Atom, BondOrder, Error, Residue, Topology};
 
     #[test]
     fn check_size() {
@@ -452,8 +458,12 @@ mod tests {
         assert_eq!(topology.bond_order(0, 1), Some(BondOrder::Double));
 
         // Adding an out-of-bounds bond should fail
-        let result = topology.add_bond(0, 2, BondOrder::Single);
-        assert!(result.is_err());
+        let error = topology.add_bond(0, 2, BondOrder::Single).unwrap_err();
+        assert!(matches!(error, Error::AtomOutOfBounds { index: 2, len: 2 }));
+        assert_eq!(
+            error.to_string(),
+            "atom index 2 is out of bounds for 2 atoms"
+        );
     }
 
     #[test]
@@ -504,8 +514,12 @@ mod tests {
         residue2.add_atom(2);
 
         // Adding a residue with overlapping atoms should fail
-        let result = topology.add_residue(residue2);
-        assert!(result.is_err());
+        let error = topology.add_residue(residue2).unwrap_err();
+        assert!(matches!(error, Error::InvalidTopology { .. }));
+        assert_eq!(
+            error.to_string(),
+            "can not add this residue: atom 1 is already in another residue"
+        );
         assert_eq!(topology.residues().len(), 1);
     }
 
@@ -519,7 +533,7 @@ mod tests {
         residue.add_atom(1);
 
         let error = topology.add_residue(residue.clone()).unwrap_err();
-        assert!(error.to_string().contains("atom 1 is out of bounds"));
+        assert!(matches!(error, Error::AtomOutOfBounds { index: 1, len: 1 }));
         assert!(topology.residues().is_empty());
         assert!(topology.residue_for_atom(0).is_none());
 
@@ -537,6 +551,7 @@ mod tests {
         topology.add_residue(residue).unwrap();
 
         let error = topology.resize(1).unwrap_err();
+        assert!(matches!(error, Error::InvalidTopology { .. }));
         assert!(error.to_string().contains("atom 1 is in a residue"));
         assert_eq!(topology.len(), 3);
 
@@ -680,7 +695,8 @@ mod tests {
         topology.add_atom(Atom::new("H"));
         topology.add_bond(0, 1, BondOrder::Single).unwrap();
 
-        assert!(topology.add_bond(0, 0, BondOrder::Single).is_err());
+        let error = topology.add_bond(0, 0, BondOrder::Single).unwrap_err();
+        assert!(matches!(error, Error::InvalidTopology { .. }));
         assert_eq!(topology.remove_bond(1, 1), None);
         assert_eq!(topology.bond_order(0, 0), None);
 
