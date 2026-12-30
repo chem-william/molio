@@ -80,7 +80,7 @@ pub enum FormatKind {
 
 impl FormatKind {
     /// The name of the format, for error messages.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             #[cfg(feature = "xyz")]
             Self::Xyz => "XYZ",
@@ -424,11 +424,8 @@ pub(crate) enum FormatWriter {
     AseTraj(ASETrajFormat),
 }
 
-fn unsupported(kind: FormatKind, operation: &str) -> Error {
-    Error::UnsupportedOperation {
-        format: kind.name().to_string(),
-        operation: operation.to_string(),
-    }
+fn unsupported(format: FormatKind, operation: &'static str) -> Error {
+    Error::UnsupportedOperation { format, operation }
 }
 
 impl FormatWriter {

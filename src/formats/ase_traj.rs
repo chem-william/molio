@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::{
     atom::Atom,
     error::{Error, Result},
+    format::FormatKind,
     formats::ulm::{Array, Item, UlmReader},
     frame::Frame,
     property::Property,
@@ -323,8 +324,8 @@ fn wrong_shape(name: &str, shape: &[usize], size: usize) -> Error {
 
 fn write_not_supported() -> Error {
     Error::UnsupportedOperation {
-        format: "ASE trajectory".to_string(),
-        operation: "writing".to_string(),
+        format: FormatKind::AseTraj,
+        operation: "writing",
     }
 }
 

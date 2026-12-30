@@ -372,7 +372,13 @@ mod tests {
         ));
 
         let error = Trajectory::append("file.xyz").unwrap_err();
-        assert!(matches!(error, Error::UnsupportedOperation { .. }));
+        assert!(matches!(
+            error,
+            Error::UnsupportedOperation {
+                format: FormatKind::Xyz,
+                operation: "appending"
+            }
+        ));
         assert_eq!(
             error.to_string(),
             "the XYZ format does not support appending"

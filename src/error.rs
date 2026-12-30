@@ -3,15 +3,20 @@
 //
 // See LICENSE at the project root for full text.
 
+use crate::format::FormatKind;
 use std::path::PathBuf;
 
 /// The error type for reading and writing files with molio.
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// The format does not support an operation, such as writing or appending.
-    #[error("the {format} format does not support {operation}")]
-    UnsupportedOperation { format: String, operation: String },
+    /// The format does not support an operation: `"writing"` or
+    /// `"appending"`.
+    #[error("the {} format does not support {operation}", format.name())]
+    UnsupportedOperation {
+        format: FormatKind,
+        operation: &'static str,
+    },
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("generic error: {0}")]

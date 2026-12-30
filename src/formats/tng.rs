@@ -9,6 +9,7 @@ use tng_rs::TngError;
 
 use crate::{
     error::{Error, Result},
+    format::FormatKind,
     frame::Frame,
     topology::Topology,
     unit_cell::UnitCell,
@@ -114,8 +115,8 @@ impl TNGFormat {
 
     pub fn create(_path: &Path) -> Result<Self> {
         Err(Error::UnsupportedOperation {
-            format: "TNG".to_string(),
-            operation: "writing".to_string(),
+            format: FormatKind::Tng,
+            operation: "writing",
         })
     }
 
