@@ -205,7 +205,8 @@ impl Frame {
 
     /// Resizes this frame to contain `size` atoms.
     ///
-    /// New atoms are named "X", and their positions and velocities are zero.
+    /// New atoms have no name and no symbol, and their positions and velocities
+    /// are zero.
     ///
     /// # Errors
     ///
