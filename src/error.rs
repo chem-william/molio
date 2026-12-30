@@ -44,6 +44,9 @@ pub enum Error {
     /// or with an atom in two residues.
     #[error("{message}")]
     InvalidTopology { message: String },
+    /// Lengths, angles or a matrix do not describe a unit cell.
+    #[error("invalid unit cell: {message}")]
+    InvalidUnitCell { message: String },
     #[error("{expected_record_type} record '{actual_record_type}': {reason}")]
     InvalidRecord {
         expected_record_type: String,

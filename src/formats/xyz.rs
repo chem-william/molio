@@ -780,11 +780,11 @@ mod tests {
             ("10 0 0 0 10 0", "expected 9 values in Lattice"),
             (
                 "-10 0 0 0 10 0 0 0 10",
-                "invalid unit cell matrix with negative determinant",
+                "the matrix has a negative determinant",
             ),
             (
                 "nan 0 0 0 10 0 0 0 10",
-                "a unit cell matrix can not contain non-finite values",
+                "the matrix can not contain non-finite values",
             ),
         ] {
             let file = Builder::new().suffix(".xyz").tempfile().unwrap();
