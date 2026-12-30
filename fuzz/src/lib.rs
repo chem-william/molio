@@ -1,7 +1,10 @@
 //! Shared code for the fuzz targets.
 //!
-//! Each target feeds arbitrary bytes to the reader of one format. Readers
+//! The targets named after a format feed arbitrary bytes to its reader. Readers
 //! must return an error for malformed input, so any panic is a bug.
+//!
+//! The `*_roundtrip` targets also write the frames that were read and read
+//! them again.
 
 use std::io::Write;
 
@@ -31,6 +34,51 @@ pub fn read(data: &[u8], format: FormatKind) {
     }
     for index in (0..reader.len().min(MAX_FRAMES)).rev() {
         drop(reader.read_at(index));
+    }
+}
+
+/// Reads `data` as a file in the given `format`, writes the frames to a second
+/// file in the same format, and reads that file.
+///
+/// Errors from reading `data` and from writing are expected and ignored.
+///
+/// # Panics
+///
+/// Panics if the file molio wrote cannot be read, or if it does not have the
+/// frames that were written, each with as many atoms. Also panics if a
+/// temporary file cannot be created or written.
+pub fn roundtrip(data: &[u8], format: FormatKind) {
+    let input = write_input(data);
+    let Ok(reader) = Trajectory::open_with_format(input.path(), format) else {
+        return;
+    };
+    let mut frames: Vec<Frame> = reader.take(MAX_FRAMES).flatten().collect();
+
+    let output = NamedTempFile::new().expect("failed to create a temporary file");
+    let Ok(mut writer) = Trajectory::create_with_format(output.path(), format) else {
+        return;
+    };
+    for frame in &frames {
+        if writer.write(frame).is_err() {
+            return;
+        }
+    }
+    if writer.finish().is_err() {
+        return;
+    }
+
+    if matches!(format, FormatKind::Smi) {
+        // A frame without atoms is written as an empty line, which the reader
+        // skips.
+        frames.retain(|frame| !frame.is_empty());
+    }
+
+    let reader = Trajectory::open_with_format(output.path(), format)
+        .expect("failed to open a file written by molio");
+    assert_eq!(reader.len(), frames.len(), "the frame count changed");
+    for (written, read) in frames.iter().zip(reader) {
+        let read = read.expect("failed to read a frame written by molio");
+        assert_eq!(read.len(), written.len(), "the atom count changed");
     }
 }
 

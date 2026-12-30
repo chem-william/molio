@@ -1,9 +1,14 @@
 # Fuzzing
 
-Each target feeds arbitrary bytes to the reader of one format, reads the
-frames, and computes the angles, dihedrals and impropers of each one. Readers
+The targets named after a format feed arbitrary bytes to its reader, read the
+frames, and compute the angles, dihedrals and impropers of each one. Readers
 must return an error for malformed input, so a panic, a hang or an unbounded
 allocation is a bug.
+
+The `*_roundtrip` targets exist for the text formats. They write the frames
+that were read to a second file in the same format, and read that file. The
+writer may return an error, but a file it wrote must have the same frames, each
+with as many atoms.
 
 Fuzzing needs a nightly toolchain and [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz):
 
@@ -30,6 +35,13 @@ cargo +nightly fuzz run xyz fuzz/corpus/xyz src/tests-data/xyz -- -max_len=8192 
 | `amber_restart` | `src/tests-data/netcdf`                    |
 | `tng`           | `src/tests-data/tng`                       |
 | `ase`           | `src/tests-data/ase`                       |
+
+A round-trip target takes the seeds of its format, and the corpus of the reader
+target is a good addition:
+
+```shell
+cargo +nightly fuzz run xyz_roundtrip fuzz/corpus/xyz_roundtrip fuzz/corpus/xyz src/tests-data/xyz -- -max_len=8192 -timeout=10
+```
 
 `-max_len` keeps the inputs small, which is what makes fuzzing fast. Larger
 seeds are cut to that length. `fuzz/seeds/amber` holds small files written by
