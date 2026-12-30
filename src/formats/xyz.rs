@@ -23,6 +23,18 @@ pub struct XYZFormat;
 /// Names and kinds of the atomic properties, in the order of their columns.
 type PropertiesList = Vec<(String, PropertyKind)>;
 
+/// A per-atom property from the `Properties` of an extended XYZ comment line.
+///
+/// With a `count` above one, the columns are the properties `name_0`,
+/// `name_1`, and so on. They are named while reading an atom, so the memory
+/// used does not depend on `count`, and a count that is larger than the
+/// number of columns is an error on the first atom.
+struct PropertyColumns {
+    name: String,
+    kind: PropertyKind,
+    count: usize,
+}
+
 impl XYZFormat {
     /// Parse the first line of a frame.
     fn parse_atom_count(line: &str) -> Result<usize> {
@@ -53,25 +65,36 @@ impl XYZFormat {
     }
 
     fn read_atomic_properties(
-        properties: &PropertiesList,
+        properties: &[PropertyColumns],
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
     ) -> Result<()> {
         let mut next = || tokens.next().ok_or(Error::MissingToken);
-        for &(ref name, kind) in properties {
-            let property = if kind == PropertyKind::Vector3D {
+        for &PropertyColumns {
+            ref name,
+            kind,
+            count,
+        } in properties
+        {
+            if kind == PropertyKind::Vector3D {
                 // The three columns of a vector are one property
-                Property::parse_vector3d([next()?, next()?, next()?])?
+                let vector = Property::parse_vector3d([next()?, next()?, next()?])?;
+                atom.properties.insert(name.clone(), vector);
+            } else if count == 1 {
+                let value = Property::parse_value(next()?, kind)?;
+                atom.properties.insert(name.clone(), value);
             } else {
-                Property::parse_value(next()?, kind)?
-            };
-            atom.properties.insert(name.clone(), property);
+                for i in 0..count {
+                    let value = Property::parse_value(next()?, kind)?;
+                    atom.properties.insert(format!("{name}_{i}"), value);
+                }
+            }
         }
 
         Ok(())
     }
 
-    fn parse_property_list(line: &str) -> Result<PropertiesList> {
+    fn parse_property_list(line: &str) -> Result<Vec<PropertyColumns>> {
         const PREFIX: &str = "species:S:1:pos:R:3";
 
         let rest = line.strip_prefix(PREFIX).ok_or_else(|| {
@@ -80,7 +103,7 @@ impl XYZFormat {
         let rest = if rest.is_empty() {
             // there was just a default definition of which properties to expect.
             // we return early as we already handle those properties
-            return Ok(PropertiesList::new());
+            return Ok(Vec::new());
         } else {
             rest.strip_prefix(':').ok_or_else(|| {
                 Error::Generic(
@@ -98,7 +121,7 @@ impl XYZFormat {
             ));
         }
 
-        let mut properties = PropertiesList::new();
+        let mut properties = Vec::new();
 
         for chunk in fields.as_chunks::<3>().0 {
             let name = chunk[0];
@@ -122,20 +145,16 @@ impl XYZFormat {
                 )));
             }
 
-            match (count, &kind) {
+            let (kind, count) = match (count, kind) {
                 // there is no vector of integers
-                (3, PropertyKind::Double | PropertyKind::Integer) => {
-                    properties.push((name.to_string(), PropertyKind::Vector3D));
-                }
-                (1, k) => {
-                    properties.push((name.to_string(), *k));
-                }
-                (n, k) => {
-                    for i in 0..n {
-                        properties.push((format!("{name}_{i}"), *k));
-                    }
-                }
-            }
+                (3, PropertyKind::Double | PropertyKind::Integer) => (PropertyKind::Vector3D, 1),
+                (count, kind) => (kind, count),
+            };
+            properties.push(PropertyColumns {
+                name: name.to_string(),
+                kind,
+                count,
+            });
         }
 
         Ok(properties)
@@ -154,13 +173,13 @@ impl XYZFormat {
             .unwrap_or_else(|_| Property::String(value.to_string()))
     }
 
-    fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<PropertiesList> {
+    fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<Vec<PropertyColumns>> {
         if !line.contains('=') && !line.contains("Lattice") {
-            return Ok(PropertiesList::new());
+            return Ok(Vec::new());
         }
 
         if !(line.contains("species:S:1:pos:R:3") || line.contains("Lattice")) {
-            return Ok(PropertiesList::new());
+            return Ok(Vec::new());
         }
 
         let extxyz_parser = ExtendedXyzParser::new(line);
@@ -187,7 +206,7 @@ impl XYZFormat {
             return Self::parse_property_list(prop_string);
         }
 
-        Ok(PropertiesList::new())
+        Ok(Vec::new())
     }
 
     fn is_valid_property_name(name: &str) -> bool {
@@ -1093,5 +1112,16 @@ O 0.0 0.0 0.0 9007199254740993 0.0 -1.0 2.0 7 -8
 
         let error = read("1\nProperties=species:S:1:pos:R:3:id:I:1\nO 0 0 0 1.5\n").unwrap_err();
         assert!(error.to_string().contains("failed to parse integer '1.5'"));
+    }
+
+    #[test]
+    fn property_count_larger_than_the_columns() {
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        // the count is far larger than the number of columns
+        let content = "1\nProperties=species:S:1:pos:R:3:bad:R:99999999999\nH 1 2 3 4 5\n";
+        std::fs::write(file.path(), content).unwrap();
+
+        let error = Trajectory::open(file.path()).unwrap().read().unwrap_err();
+        assert!(matches!(error, crate::Error::MissingToken), "{error}");
     }
 }

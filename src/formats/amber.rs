@@ -843,6 +843,26 @@ impl AMBERTrajFormat {
         Ok(self.topology.as_ref())
     }
 
+    /// Checks that the file is large enough for the atoms of a frame.
+    ///
+    /// The atom count is a dimension in the header, and a damaged file can
+    /// claim billions of atoms. This is checked before a frame of that size is
+    /// allocated.
+    fn check_atom_count(&self) -> Result<()> {
+        // The values of an atom are at least three `f32`
+        const BYTES_PER_ATOM: u64 = 12;
+
+        let file_size = std::fs::metadata(&self.file_path)?.len();
+        if (self.n_atoms as u64).saturating_mul(BYTES_PER_ATOM) > file_size {
+            return Err(Error::Generic(format!(
+                "the file is too small ({file_size} bytes) for the {} atoms of its 'atom' dimension",
+                self.n_atoms
+            )));
+        }
+
+        Ok(())
+    }
+
     /// Reads the frame at `self.index`.
     fn read_current(&mut self) -> Result<Frame> {
         let mut frame = Frame::new();
@@ -854,6 +874,7 @@ impl AMBERTrajFormat {
             frame.properties.insert("name", self.file_title.clone());
         }
 
+        self.check_atom_count()?;
         frame.resize(self.n_atoms)?;
 
         let convention = self.convention;
@@ -1573,6 +1594,29 @@ mod tests {
             error.unwrap_err().to_string(),
             "generic error: expected three values in the 'cell_lengths' variable"
         );
+    }
+
+    #[test]
+    fn more_atoms_than_the_file_can_hold() {
+        let mut data_set = DataSet::new();
+        for (name, value) in [("Conventions", "AMBER"), ("ConventionVersion", "1.0")] {
+            data_set.add_global_attr_string(name, value).unwrap();
+        }
+        data_set.set_unlimited_dim("frame", 1).unwrap();
+        data_set.add_fixed_dim("spatial", 3).unwrap();
+        // far more atoms than the file has bytes for
+        data_set.add_fixed_dim("atom", 2_000_000_000).unwrap();
+        data_set.add_var_f32("time", &["frame"]).unwrap();
+
+        let file = Builder::new().suffix(".nc").tempfile().unwrap();
+        let mut writer = FileWriter::open(file.path()).unwrap();
+        writer.set_def(&data_set, Version::Offset64Bit, 0).unwrap();
+        writer.write_record_f32("time", 0, &[1.0]).unwrap();
+        writer.close().unwrap();
+
+        let error = Trajectory::open(file.path()).unwrap().read_at(0);
+        let message = error.unwrap_err().to_string();
+        assert!(message.contains("for the 2000000000 atoms"), "{message}");
     }
 
     #[test]

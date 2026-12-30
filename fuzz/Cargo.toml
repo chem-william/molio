@@ -1,0 +1,72 @@
+[package]
+name = "molio-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tempfile = "3"
+
+[dependencies.molio]
+path = ".."
+features = ["xyz", "pdb", "sdf", "smi", "amber", "tng", "ase"]
+
+[[bin]]
+name = "xyz"
+path = "fuzz_targets/xyz.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdb"
+path = "fuzz_targets/pdb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sdf"
+path = "fuzz_targets/sdf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "smi"
+path = "fuzz_targets/smi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "amber"
+path = "fuzz_targets/amber.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "amber_restart"
+path = "fuzz_targets/amber_restart.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tng"
+path = "fuzz_targets/tng.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ase"
+path = "fuzz_targets/ase.rs"
+test = false
+doc = false
+bench = false
