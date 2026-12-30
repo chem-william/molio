@@ -341,8 +341,9 @@ impl SMIFormat {
                 write!(writer, "+")?;
             }
 
-            if val.abs() != 1 {
-                write!(writer, "{val}")?;
+            // the sign is already there
+            if val.unsigned_abs() != 1 {
+                write!(writer, "{}", val.unsigned_abs())?;
             }
         }
 
@@ -1182,6 +1183,20 @@ O.O.O
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(EXPECTED_CONTENT, contents);
+    }
+
+    #[test]
+    fn write_charges() {
+        const SMILES: &str = "[O-2].[O-].[Na+].[Fe+3]\n";
+        let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(input.path(), SMILES).unwrap();
+        let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+
+        let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = Trajectory::create(output.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
     }
 
     #[test]
