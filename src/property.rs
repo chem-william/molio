@@ -366,7 +366,7 @@ impl Property {
     ///
     /// Panics if the property is not [`Property::String`].
     #[must_use]
-    pub fn expect_string(&self) -> &str {
+    pub fn expect_str(&self) -> &str {
         match *self {
             Property::String(ref s) => s,
             ref other => panic!("expected String, found {other:?}"),
@@ -582,7 +582,7 @@ mod tests {
     fn test_string_property() {
         let prop = Property::String("test".to_string());
         assert_eq!(prop.as_str(), Some("test"));
-        assert_eq!(prop.expect_string(), "test");
+        assert_eq!(prop.expect_str(), "test");
         assert_eq!(prop.as_double(), None);
     }
 
@@ -621,9 +621,9 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "expected String")]
-    fn test_expect_string_panic() {
+    fn test_expect_str_panic() {
         let prop = Property::Double(1.0);
-        let _ = prop.expect_string();
+        let _ = prop.expect_str();
     }
 
     #[test]
@@ -725,10 +725,7 @@ mod tests {
             properties.get("double_prop").unwrap().expect_double(),
             std::f64::consts::PI
         );
-        assert_eq!(
-            properties.get("string_prop").unwrap().expect_string(),
-            "hello"
-        );
+        assert_eq!(properties.get("string_prop").unwrap().expect_str(), "hello");
 
         // Test non-existent key
         assert!(properties.get("nonexistent").is_none());
@@ -891,7 +888,7 @@ mod tests {
         assert_eq!(
             Property::parse_value("hello", PropertyKind::String)
                 .unwrap()
-                .expect_string(),
+                .expect_str(),
             "hello"
         );
 
@@ -955,7 +952,7 @@ mod tests {
             *value = name.into();
         }
         for (name, value) in properties.iter() {
-            assert_eq!(value.expect_string(), name);
+            assert_eq!(value.expect_str(), name);
         }
     }
 

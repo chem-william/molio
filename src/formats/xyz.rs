@@ -591,7 +591,7 @@ mod tests {
             -2_069.849_341_16
         );
         assert_approx_eq!(frame.properties["Natoms"].expect_double(), 192.0);
-        assert_eq!(frame.properties["NAME"].expect_string(), "COBHUW");
+        assert_eq!(frame.properties["NAME"].expect_str(), "COBHUW");
         let virial = frame.properties["virial"].expect_matrix3x3();
         let true_virial = [
             [
@@ -657,8 +657,8 @@ mod tests {
         assert!(!frame[7].properties["bool"].expect_bool());
 
         assert_eq!(frame[0].properties["int"].expect_integer(), 33);
-        assert_eq!(frame[0].properties["strings_0"].expect_string(), "bar");
-        assert_eq!(frame[0].properties["strings_1"].expect_string(), "\"test\"");
+        assert_eq!(frame[0].properties["strings_0"].expect_str(), "bar");
+        assert_eq!(frame[0].properties["strings_1"].expect_str(), "\"test\"");
     }
 
     #[test]

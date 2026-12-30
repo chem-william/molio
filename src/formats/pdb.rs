@@ -1485,7 +1485,7 @@ mod tests {
                 .get("chainid")
                 .map(ToOwned::to_owned)
                 .unwrap()
-                .expect_string(),
+                .expect_str(),
             "X"
         );
 
@@ -1529,7 +1529,7 @@ mod tests {
 
         let topology = frame.topology();
         assert_eq!(
-            topology.residues()[5].properties["secondary_structure"].expect_string(),
+            topology.residues()[5].properties["secondary_structure"].expect_str(),
             "right-handed alpha helix"
         );
     }
@@ -1544,11 +1544,11 @@ mod tests {
         let topology = frame.topology();
         assert_eq!(topology.residue_for_atom(0).unwrap().name, "ALA");
         assert_eq!(
-            topology.residue_for_atom(0).unwrap().properties["insertion_code"].expect_string(),
+            topology.residue_for_atom(0).unwrap().properties["insertion_code"].expect_str(),
             "B"
         );
         assert_eq!(
-            topology.residue_for_atom(5).unwrap().properties["insertion_code"].expect_string(),
+            topology.residue_for_atom(5).unwrap().properties["insertion_code"].expect_str(),
             "A"
         );
         assert!(
@@ -1562,15 +1562,15 @@ mod tests {
 
         // // Check secondary structure, no insertion code
         assert_eq!(
-            topology.residues()[9].properties["secondary_structure"].expect_string(),
+            topology.residues()[9].properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
         assert_eq!(
-            topology.residues()[10].properties["secondary_structure"].expect_string(),
+            topology.residues()[10].properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
         assert_eq!(
-            topology.residues()[11].properties["secondary_structure"].expect_string(),
+            topology.residues()[11].properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
         assert!(
@@ -1613,43 +1613,43 @@ mod tests {
         // First residue in a long list of residues with the same secondary structure
         let ins_check = &topology.residues()[18];
         assert_eq!(
-            ins_check.properties["secondary_structure"].expect_string(),
+            ins_check.properties["secondary_structure"].expect_str(),
             "right-handed alpha helix"
         );
-        assert_eq!(ins_check.properties["insertion_code"].expect_string(), "C");
+        assert_eq!(ins_check.properties["insertion_code"].expect_str(), "C");
         assert_eq!(ins_check.id.unwrap(), 14);
-        assert_eq!(ins_check.properties["chainid"].expect_string(), "L");
+        assert_eq!(ins_check.properties["chainid"].expect_str(), "L");
 
         assert_eq!(
-            topology.residues()[19].properties["secondary_structure"].expect_string(),
+            topology.residues()[19].properties["secondary_structure"].expect_str(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues()[19].properties["insertion_code"].expect_string(),
+            topology.residues()[19].properties["insertion_code"].expect_str(),
             "D"
         );
         assert_eq!(
-            topology.residues()[20].properties["secondary_structure"].expect_string(),
+            topology.residues()[20].properties["secondary_structure"].expect_str(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues()[20].properties["insertion_code"].expect_string(),
+            topology.residues()[20].properties["insertion_code"].expect_str(),
             "E"
         );
         assert_eq!(
-            topology.residues()[21].properties["secondary_structure"].expect_string(),
+            topology.residues()[21].properties["secondary_structure"].expect_str(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues()[21].properties["insertion_code"].expect_string(),
+            topology.residues()[21].properties["insertion_code"].expect_str(),
             "F"
         );
         assert_eq!(
-            topology.residues()[22].properties["secondary_structure"].expect_string(),
+            topology.residues()[22].properties["secondary_structure"].expect_str(),
             "right-handed alpha helix"
         );
         assert_eq!(
-            topology.residues()[22].properties["insertion_code"].expect_string(),
+            topology.residues()[22].properties["insertion_code"].expect_str(),
             "G"
         );
 
@@ -1660,12 +1660,12 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            topology.residues()[23].properties["insertion_code"].expect_string(),
+            topology.residues()[23].properties["insertion_code"].expect_str(),
             "H"
         );
         assert_eq!(topology.residues()[23].id.unwrap(), 14);
         assert_eq!(
-            topology.residues()[23].properties["chainid"].expect_string(),
+            topology.residues()[23].properties["chainid"].expect_str(),
             "L"
         );
     }
@@ -1683,7 +1683,7 @@ mod tests {
                 .iter()
                 .find(|r| {
                     r.id == Some(resid)
-                        && r.properties.get("chainid").map(Property::expect_string) == Some("H")
+                        && r.properties.get("chainid").map(Property::expect_str) == Some("H")
                 })
                 .unwrap()
         };
@@ -1692,7 +1692,7 @@ mod tests {
         // SHEET    3   B 3 LEU H  85  ILE H  90 -1  N  TYR H  89   O  LEU H 105
         for resid in 81..=90 {
             assert_eq!(
-                residue_in_chain_h(resid).properties["secondary_structure"].expect_string(),
+                residue_in_chain_h(resid).properties["secondary_structure"].expect_str(),
                 "extended"
             );
         }
@@ -1747,15 +1747,15 @@ mod tests {
         let topology = frame.topology();
 
         assert_eq!(
-            topology.residue_for_atom(0).unwrap().properties["insertion_code"].expect_string(),
+            topology.residue_for_atom(0).unwrap().properties["insertion_code"].expect_str(),
             "a"
         );
         assert_eq!(
-            topology.residue_for_atom(1).unwrap().properties["insertion_code"].expect_string(),
+            topology.residue_for_atom(1).unwrap().properties["insertion_code"].expect_str(),
             "c"
         );
         assert_eq!(
-            topology.residue_for_atom(2).unwrap().properties["insertion_code"].expect_string(),
+            topology.residue_for_atom(2).unwrap().properties["insertion_code"].expect_str(),
             "x"
         );
         assert!(frame[3].properties.get("insertion_code").is_none());
@@ -1773,21 +1773,21 @@ mod tests {
         assert_eq!(topology.residues()[0].name, "ALA");
         assert_eq!(topology.residues()[0].id.unwrap(), 1);
         assert_eq!(
-            topology.residues()[0].properties["segname"].expect_string(),
+            topology.residues()[0].properties["segname"].expect_str(),
             "PROT"
         );
 
         assert_eq!(topology.residues()[1].name, "GLY");
         assert_eq!(topology.residues()[1].id.unwrap(), 1);
         assert_eq!(
-            topology.residues()[1].properties["segname"].expect_string(),
+            topology.residues()[1].properties["segname"].expect_str(),
             "PROT"
         );
 
         assert_eq!(topology.residues()[2].name, "GLY");
         assert_eq!(topology.residues()[2].id.unwrap(), 2);
         assert_eq!(
-            topology.residues()[2].properties["segname"].expect_string(),
+            topology.residues()[2].properties["segname"].expect_str(),
             "PROT"
         );
     }
@@ -1911,7 +1911,7 @@ mod tests {
         // the valid record after them is still used
         for residue in &topology.residues()[2..4] {
             assert_eq!(
-                residue.properties["secondary_structure"].expect_string(),
+                residue.properties["secondary_structure"].expect_str(),
                 "right-handed alpha helix"
             );
         }
@@ -2048,10 +2048,7 @@ FOO   an unknown record
         for (segment, expected) in [("", None), ("AB", Some("AB")), ("ABCD", Some("ABCD"))] {
             let frame = read_content(format!("{line}{segment}\nEND\n")).unwrap();
             let residue = &frame.topology().residues()[0];
-            let segname = residue
-                .properties
-                .get("segname")
-                .map(Property::expect_string);
+            let segname = residue.properties.get("segname").map(Property::expect_str);
             assert_eq!(segname, expected);
         }
     }
@@ -2089,7 +2086,7 @@ FOO   an unknown record
         let first_residue = topology.residue_for_atom(2316).unwrap();
         assert_eq!(first_residue.id.unwrap(), 503);
         assert_eq!(
-            first_residue.properties["secondary_structure"].expect_string(),
+            first_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
@@ -2097,7 +2094,7 @@ FOO   an unknown record
         let second_residue = topology.residue_for_atom(2320).unwrap();
         assert_eq!(second_residue.id.unwrap(), 287);
         assert_eq!(
-            second_residue.properties["secondary_structure"].expect_string(),
+            second_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
@@ -2105,7 +2102,7 @@ FOO   an unknown record
         let third_residue = topology.residue_for_atom(2332).unwrap();
         assert_eq!(third_residue.id.unwrap(), 288);
         assert_eq!(
-            third_residue.properties["secondary_structure"].expect_string(),
+            third_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
@@ -2113,7 +2110,7 @@ FOO   an unknown record
         let final_residue = topology.residue_for_atom(2337).unwrap();
         assert_eq!(final_residue.id.unwrap(), 289);
         assert_eq!(
-            final_residue.properties["secondary_structure"].expect_string(),
+            final_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
@@ -2139,42 +2136,33 @@ FOO   an unknown record
 
         let pre_residue = topology.residue_for_atom(75).unwrap();
         assert_eq!(pre_residue.id.unwrap(), 1);
-        assert_eq!(
-            pre_residue.properties["insertion_code"].expect_string(),
-            "D"
-        );
+        assert_eq!(pre_residue.properties["insertion_code"].expect_str(), "D");
         assert!(pre_residue.properties.get("secondary_structure").is_none());
 
         let first_residue = topology.residue_for_atom(79).unwrap();
         assert_eq!(first_residue.id.unwrap(), 1);
+        assert_eq!(first_residue.properties["insertion_code"].expect_str(), "C");
         assert_eq!(
-            first_residue.properties["insertion_code"].expect_string(),
-            "C"
-        );
-        assert_eq!(
-            first_residue.properties["secondary_structure"].expect_string(),
+            first_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
         let second_residue = topology.residue_for_atom(88).unwrap();
         assert_eq!(second_residue.id.unwrap(), 1);
         assert_eq!(
-            second_residue.properties["insertion_code"].expect_string(),
+            second_residue.properties["insertion_code"].expect_str(),
             "B"
         );
         assert_eq!(
-            second_residue.properties["secondary_structure"].expect_string(),
+            second_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
         let third_residue = topology.residue_for_atom(93).unwrap();
         assert_eq!(third_residue.id.unwrap(), 1);
+        assert_eq!(third_residue.properties["insertion_code"].expect_str(), "A");
         assert_eq!(
-            third_residue.properties["insertion_code"].expect_string(),
-            "A"
-        );
-        assert_eq!(
-            third_residue.properties["secondary_structure"].expect_string(),
+            third_residue.properties["secondary_structure"].expect_str(),
             "right-handed 3-10 helix"
         );
 
@@ -2210,7 +2198,7 @@ FOO   an unknown record
     //             .residues[226]
     //             .get("secondary_structure")
     //             .unwrap()
-    //             .expect_string(),
+    //             .expect_str(),
     //         "left-handed alpha helix"
     //     );
 
@@ -2219,7 +2207,7 @@ FOO   an unknown record
     //             .residues[138]
     //             .get("secondary_structure")
     //             .unwrap()
-    //             .expect_string(),
+    //             .expect_str(),
     //         "right-handed alpha helix"
     //     );
     // }
@@ -2350,11 +2338,11 @@ END
         let frame1 = read_trajectory.read().unwrap().unwrap();
         assert_eq!(frame1.len(), 4);
         assert_eq!(
-            frame1[0].properties.get("altloc").unwrap().expect_string(),
+            frame1[0].properties.get("altloc").unwrap().expect_str(),
             "A"
         );
         assert_eq!(
-            frame1[1].properties.get("altloc").unwrap().expect_string(),
+            frame1[1].properties.get("altloc").unwrap().expect_str(),
             "B"
         );
         assert_eq!(read_trajectory.read().unwrap().unwrap().len(), 7);

@@ -648,7 +648,7 @@ impl Codec for SMIFormat {
         if let Some(name) = name
             && name.as_str().is_some()
         {
-            write!(writer, "\t{}", name.expect_string())?;
+            write!(writer, "\t{}", name.expect_str())?;
         }
 
         writeln!(writer)?;
