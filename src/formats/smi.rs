@@ -11,14 +11,14 @@ use crate::residue::Residue;
 use crate::topology::Topology;
 use crate::{
     error::{Error, Result},
-    format::Codec,
+    format::{Codec, TextFile},
     frame::Frame,
 };
 use log::warn;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
+use std::io::{BufRead, BufWriter, Seek, Write};
 use yowl::feature::BondKind;
 use yowl::feature::{AtomKind, Symbol};
 use yowl::graph::Builder;
@@ -373,7 +373,7 @@ impl SMIFormat {
 // N->Co(<-N)(<-N)(<-N)
 // CCl.[O-]>C(Cl)Cl>CO.[Cl-]
 impl Codec for SMIFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
         let mut frame = Frame::new();
         let mut topology = Topology::default();
         let mut residues = vec![Residue::new("group 1")];
@@ -647,7 +647,7 @@ impl Codec for SMIFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
         let pos: u64;
 
         let mut line = String::new();

@@ -36,7 +36,7 @@ use crate::formats::tng::TNGFormat;
 use crate::formats::xyz::XYZFormat;
 use crate::frame::Frame;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Seek, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// Supported trajectory file formats.
@@ -135,6 +135,37 @@ impl FormatKind {
     }
 }
 
+/// A file that keeps track of its position.
+///
+/// Asking a [`File`] for its position is a system call, and the text formats
+/// ask for it after every frame to index them.
+pub(crate) struct TrackedFile {
+    file: File,
+    position: u64,
+}
+
+impl Read for TrackedFile {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let count = self.file.read(buf)?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for TrackedFile {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.position = self.file.seek(pos)?;
+        Ok(self.position)
+    }
+
+    fn stream_position(&mut self) -> io::Result<u64> {
+        Ok(self.position)
+    }
+}
+
+/// The buffered file that the text formats read from.
+pub(crate) type TextFile = BufReader<TrackedFile>;
+
 /// Low-level codec trait for text-based formats.
 ///
 /// Text formats implement this trait with the minimal hooks needed to
@@ -145,7 +176,7 @@ pub(crate) trait Codec {
     ///
     /// # Errors
     /// Returns an error if reading or parsing the frame fails.
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame>;
+    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame>;
 
     /// Advances past the current frame, returning the byte offset of the next
     /// frame start. Returns `None` at end-of-file.
@@ -153,7 +184,7 @@ pub(crate) trait Codec {
     /// # Errors
     ///
     /// Returns an error if an I/O or parsing error occurs.
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>>;
+    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>>;
 
     /// Writes the next [`Frame`] to `writer`.
     ///
@@ -176,13 +207,17 @@ pub(crate) trait Codec {
 /// Generic over the codec type — each text format implements [`Codec`].
 pub(crate) struct TextReader<C: Codec> {
     codec: C,
-    reader: BufReader<File>,
+    reader: TextFile,
     frame_positions: Vec<u64>,
 }
 
 impl<C: Codec> TextReader<C> {
     pub(crate) fn open(path: &Path, codec: C) -> Result<Self> {
-        let mut reader = BufReader::with_capacity(64 * 1024, File::open(path)?);
+        let file = TrackedFile {
+            file: File::open(path)?,
+            position: 0,
+        };
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
 
         let mut frame_positions = vec![0];
         while let Some(pos) = codec.forward(&mut reader)? {

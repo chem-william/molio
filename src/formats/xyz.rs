@@ -7,7 +7,7 @@
 use crate::atom::Atom;
 use crate::error::{Error, Result};
 use crate::extendedxyzparser::ExtendedXyzParser;
-use crate::format::Codec;
+use crate::format::{Codec, TextFile};
 use crate::frame::Frame;
 use crate::property::{Property, PropertyKind, join_values, matrix_to_columns};
 use crate::unit_cell::{self, UnitCell};
@@ -15,7 +15,7 @@ use log::warn;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Seek, Write};
+use std::io::{BufRead, BufWriter, Seek, Write};
 use std::str::SplitAsciiWhitespace;
 
 pub struct XYZFormat;
@@ -430,7 +430,7 @@ impl XYZFormat {
 }
 
 impl Codec for XYZFormat {
-    fn read_next(&mut self, reader: &mut BufReader<File>) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
         let mut line = String::new();
         let _ = reader.read_line(&mut line)?;
 
@@ -462,7 +462,7 @@ impl Codec for XYZFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut BufReader<File>) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
         let mut line = String::new();
 
         let bytes = reader.read_line(&mut line)?;
