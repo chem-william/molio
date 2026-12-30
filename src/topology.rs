@@ -314,22 +314,45 @@ impl Topology {
             .map(|&residue_index| &self.residues[residue_index])
     }
 
-    /// Returns `true` if the two specified residues are linked by a bond.
+    /// Returns `true` if a bond links an atom of the residue at index `first`
+    /// in [`Self::residues`] to an atom of the residue at index `second`.
+    ///
+    /// A residue is linked to itself. Returns `false` if `first` or `second`
+    /// is out of bounds.
+    ///
+    /// ```
+    /// use molio::{Atom, BondOrder, Frame, Residue};
+    ///
+    /// let mut frame = Frame::new();
+    /// for (index, name) in ["ALA", "GLY", "HOH"].into_iter().enumerate() {
+    ///     frame.add_atom(Atom::new("C"), [0.0; 3]);
+    ///     let mut residue = Residue::new(name);
+    ///     residue.add_atom(index);
+    ///     frame.add_residue(residue)?;
+    /// }
+    /// frame.add_bond(0, 1, BondOrder::Single)?;
+    ///
+    /// let topology = frame.topology();
+    /// assert!(topology.are_linked(0, 1));
+    /// assert!(!topology.are_linked(1, 2));
+    /// # Ok::<(), molio::Error>(())
+    /// ```
     #[must_use]
-    pub fn are_linked(&self, first: &Residue, second: &Residue) -> bool {
+    pub fn are_linked(&self, first: usize, second: usize) -> bool {
+        let (Some(first_residue), Some(second_residue)) =
+            (self.residues.get(first), self.residues.get(second))
+        else {
+            return false;
+        };
         if first == second {
             return true;
         }
 
-        for bond_i in first {
-            for bond_j in second {
-                let check_bond = Bond::new(bond_i, bond_j);
-                if self.connect.bonds.contains_key(&check_bond) {
-                    return true;
-                }
-            }
-        }
-        false
+        first_residue.iter().any(|i| {
+            second_residue
+                .iter()
+                .any(|j| self.connect.bond_order(i, j).is_some())
+        })
     }
 }
 
@@ -625,24 +648,29 @@ mod tests {
         let mut residue1 = Residue::with_id("ALA", 1);
         residue1.add_atom(0);
         residue1.add_atom(1);
-        assert!(topology.add_residue(residue1.clone()).is_ok());
+        assert!(topology.add_residue(residue1).is_ok());
 
         let mut residue2 = Residue::with_id("GLY", 2);
         residue2.add_atom(2);
         residue2.add_atom(3);
-        assert!(topology.add_residue(residue2.clone()).is_ok());
+        assert!(topology.add_residue(residue2).is_ok());
 
         // Initially residues are not linked
-        assert!(!topology.are_linked(&residue1, &residue2));
+        assert!(!topology.are_linked(0, 1));
 
         // Add a bond between atoms in different residues
         assert!(topology.add_bond(1, 2, BondOrder::Single).is_ok());
 
         // Now residues should be linked
-        assert!(topology.are_linked(&residue1, &residue2));
+        assert!(topology.are_linked(0, 1));
+        assert!(topology.are_linked(1, 0));
 
         // Same residue is always linked to itself
-        assert!(topology.are_linked(&residue1, &residue1));
+        assert!(topology.are_linked(0, 0));
+
+        // A residue that does not exist is not linked to anything
+        assert!(!topology.are_linked(0, 2));
+        assert!(!topology.are_linked(2, 2));
     }
 
     #[test]

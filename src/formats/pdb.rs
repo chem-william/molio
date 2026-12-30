@@ -1727,10 +1727,10 @@ mod tests {
 
         let topology = frame.topology();
 
-        assert!(!topology.are_linked(&topology.residues()[2], &topology.residues()[3]));
-        assert!(topology.are_linked(&topology.residues()[3], &topology.residues()[3]));
-        assert!(topology.are_linked(&topology.residues()[3], &topology.residues()[4]));
-        assert!(!topology.are_linked(&topology.residues()[3], &topology.residues()[5]));
+        assert!(!topology.are_linked(2, 3));
+        assert!(topology.are_linked(3, 3));
+        assert!(topology.are_linked(3, 4));
+        assert!(!topology.are_linked(3, 5));
         assert_eq!(topology.bonds().len(), 482);
     }
 
@@ -1742,8 +1742,8 @@ mod tests {
 
         let topology = frame.topology();
 
-        assert!(topology.are_linked(&topology.residues()[3], &topology.residues()[4]));
-        assert!(!topology.are_linked(&topology.residues()[3], &topology.residues()[5]));
+        assert!(topology.are_linked(3, 4));
+        assert!(!topology.are_linked(3, 5));
         assert_eq!(topology.bonds().len(), 815);
     }
 

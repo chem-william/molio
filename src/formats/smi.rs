@@ -845,7 +845,7 @@ mod tests {
         assert!((bonds[5][0] == 4 && bonds[5][1] == 5));
         let topology = frame.topology();
         assert_eq!(topology.residues().len(), 2);
-        assert!(topology.are_linked(&topology.residues()[0], &topology.residues()[1]));
+        assert!(topology.are_linked(0, 1));
 
         // C1CC11CC1
         let frame = trajectory.read().unwrap().unwrap();
