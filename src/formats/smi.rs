@@ -75,10 +75,12 @@ impl From<BondKind> for BondOrder {
 }
 
 impl SMIFormat {
+    /// Returns whether `s` is an element that a SMILES can have without
+    /// brackets. Hydrogen is not one of them.
     fn is_aliphatic_organic(s: &str) -> bool {
         matches!(
             s,
-            "B" | "C" | "N" | "O" | "S" | "P" | "F" | "Cl" | "Br" | "I" | "H"
+            "B" | "C" | "N" | "O" | "S" | "P" | "F" | "Cl" | "Br" | "I"
         )
     }
 
@@ -1183,6 +1185,22 @@ O.O.O
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(EXPECTED_CONTENT, contents);
+    }
+
+    #[test]
+    fn write_hydrogen_in_brackets() {
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = Trajectory::create(file.path()).unwrap();
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        frame.add_bond(0, 1, BondOrder::Single).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+
+        assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "[H][H]\n");
+        let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+        assert_eq!(frame.len(), 2);
     }
 
     #[test]
