@@ -60,6 +60,17 @@ fn bond_symbol(order: BondOrder) -> &'static str {
     }
 }
 
+/// Returns `order` as seen when going from the atom `from` to the atom `to`.
+/// The direction of a [`BondOrder::Up`] or [`BondOrder::Down`] bond is the one
+/// from the atom with the lower index.
+fn directed(order: BondOrder, from: usize, to: usize) -> BondOrder {
+    match order {
+        BondOrder::Up if from > to => BondOrder::Down,
+        BondOrder::Down if from > to => BondOrder::Up,
+        order => order,
+    }
+}
+
 impl From<BondKind> for BondOrder {
     fn from(value: BondKind) -> Self {
         match value {
@@ -475,7 +486,9 @@ impl Codec for SMIFormat {
             // For each neighbor index < i, add a bond.
             for j in &yowl_atom.bonds {
                 if j.tid < i {
-                    topology.add_bond(j.tid, i, j.kind.into())?;
+                    // `yowl` gives the bond as seen from this atom, and the
+                    // direction of a bond is the one from its first atom
+                    topology.add_bond(j.tid, i, j.kind.reverse().into())?;
                 }
             }
         }
@@ -548,6 +561,7 @@ impl Codec for SMIFormat {
                 // Print the bond symbol unless this is the very first atom in this chain
                 if current_atom != previous_atom {
                     let order = frame.topology().bond_order(previous_atom, current_atom)?;
+                    let order = directed(order, previous_atom, current_atom);
                     write!(writer, "{}", bond_symbol(order))?;
                 }
                 SMIFormat::write_atom_smiles(writer, &frame[current_atom])?;
@@ -585,6 +599,7 @@ impl Codec for SMIFormat {
                         let ring_num = rings.remove(0);
 
                         let order = frame.topology().bond_order(current_atom, neighbor)?;
+                        let order = directed(order, current_atom, neighbor);
                         write!(writer, "{}", bond_symbol(order))?;
 
                         // Print the ring index (with "%" if ≥10)
@@ -1082,9 +1097,9 @@ C~N
 C~N(P)=O
 C~N(P(#F)$B)=O
 C1~N(P(#F:1)$B)=O
-C12~N(P(#F:1)$B/2)=O	test
-C12(~N(P(#F:1)$B/2)=O)~I	test
-C12(~N(P(#F:1)$B/2)(=O)~S)~I	test
+C12~N(P(#F:1)$B\2)=O	test
+C12(~N(P(#F:1)$B\2)=O)~I	test
+C12(~N(P(#F:1)$B\2)(=O)~S)~I	test
 [WH5+3].[35Cl-][c:1@H][te@SP3]\[C@@]
 O.O.O
 ";
@@ -1185,6 +1200,57 @@ O.O.O
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(EXPECTED_CONTENT, contents);
+    }
+
+    #[test]
+    fn directional_bonds() {
+        // with the bond of a ring closure, and one written at its opening
+        const SMILES: &str = "\
+F/C=C/F
+F/C=C\\F
+C/C=C1\\CCN\\1
+C/C=C/1\\CCN1
+C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
+";
+        let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(input.path(), SMILES).unwrap();
+        let mut reader = Trajectory::open(input.path()).unwrap();
+
+        // the direction is the one from the atom with the lower index
+        let frame = reader.read_at(1).unwrap();
+        assert_eq!(frame.topology().bond_order(0, 1).unwrap(), BondOrder::Up);
+        assert_eq!(frame.topology().bond_order(2, 3).unwrap(), BondOrder::Down);
+        let frame = reader.read_at(2).unwrap();
+        assert_eq!(frame.topology().bond_order(2, 5).unwrap(), BondOrder::Up);
+        assert!(
+            reader
+                .read_at(3)
+                .unwrap()
+                .topology()
+                .bonds()
+                .eq(frame.topology().bonds())
+        );
+
+        let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = Trajectory::create(output.path()).unwrap();
+        reader.rewind();
+        let frames: Vec<Frame> = reader.map(Result::unwrap).collect();
+        assert_eq!(frames.len(), 5);
+        for frame in &frames {
+            writer.write(frame).unwrap();
+        }
+        writer.finish().unwrap();
+
+        let reread = Trajectory::open(output.path()).unwrap();
+        for (frame, reread) in frames.iter().zip(reread) {
+            assert!(
+                reread
+                    .unwrap()
+                    .topology()
+                    .bonds()
+                    .eq(frame.topology().bonds())
+            );
+        }
     }
 
     #[test]
