@@ -867,17 +867,32 @@ impl AMBERTrajFormat {
 
     /// Reads the frame at `self.index`.
     fn read_current(&mut self) -> Result<Frame> {
-        let mut frame = Frame::new();
-        if let Some(unitcell) = self.read_cell()? {
-            frame.set_unit_cell(unitcell);
+        let unit_cell = self.read_cell()?;
+        self.check_atom_count()?;
+
+        let n_atoms = self.n_atoms;
+        let mut frame = if let Some(topology) = self.topology()? {
+            if topology.len() != n_atoms {
+                return Err(Error::Generic(format!(
+                    "the topology contains {} atoms, but the frame contains {n_atoms} atoms",
+                    topology.len(),
+                )));
+            }
+            // `Frame::resize` would create atoms only to replace them
+            Frame::from_topology(topology.clone())
+        } else {
+            let mut frame = Frame::new();
+            frame.resize(n_atoms)?;
+            frame
+        };
+
+        if let Some(unit_cell) = unit_cell {
+            frame.set_unit_cell(unit_cell);
         }
 
         if !self.file_title.is_empty() {
             frame.properties.insert("name", self.file_title.clone());
         }
-
-        self.check_atom_count()?;
-        frame.resize(self.n_atoms)?;
 
         let convention = self.convention;
         let index = self.index;
@@ -915,10 +930,6 @@ impl AMBERTrajFormat {
                 "invalid type for time variable",
             )?;
             frame.properties.insert("time", time_value);
-        }
-
-        if let Some(topology) = self.topology()? {
-            frame.set_topology(topology.clone())?;
         }
 
         Ok(frame)
