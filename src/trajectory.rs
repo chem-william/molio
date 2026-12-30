@@ -366,12 +366,30 @@ mod tests {
             error.to_string(),
             "can not guess the format of `file.unknown` from its extension"
         );
+        assert!(matches!(
+            Trajectory::open("no_extension").unwrap_err(),
+            Error::UnknownExtension { .. }
+        ));
 
         let error = Trajectory::append("file.xyz").unwrap_err();
         assert!(matches!(error, Error::UnsupportedOperation { .. }));
         assert_eq!(
             error.to_string(),
             "the XYZ format does not support appending"
+        );
+    }
+
+    #[test]
+    #[cfg(not(feature = "pdb"))]
+    fn format_without_its_feature() {
+        let error = Trajectory::open("file.PDB").unwrap_err();
+        assert!(matches!(
+            &error,
+            Error::FeatureDisabled { path, feature: "pdb" } if path == Path::new("file.PDB")
+        ));
+        assert_eq!(
+            error.to_string(),
+            "can not guess the format of `file.PDB`: its extension needs the `pdb` feature of molio, which is not enabled"
         );
     }
 

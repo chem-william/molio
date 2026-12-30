@@ -114,12 +114,12 @@ impl FormatKind {
     ///
     /// # Errors
     ///
-    /// Returns an error if the extension is unknown.
+    /// Returns [`Error::UnknownExtension`] if the extension is unknown, or
+    /// [`Error::FeatureDisabled`] if it is the extension of a format whose
+    /// cargo feature is not enabled.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
-        let unknown = || Error::UnknownExtension {
-            path: path.to_path_buf(),
-        };
+        let path = path.as_ref().to_path_buf();
+        let unknown = || Error::UnknownExtension { path: path.clone() };
         let ext = path
             .extension()
             .and_then(|value| value.to_str())
@@ -142,10 +142,28 @@ impl FormatKind {
             "tng" => Ok(Self::Tng),
             #[cfg(feature = "ase")]
             "traj" => Ok(Self::AseTraj),
-            _ => Err(unknown()),
+            // the extensions of the enabled formats matched above
+            extension => Err(
+                match FEATURES.iter().find(|(known, _)| *known == extension) {
+                    Some(&(_, feature)) => Error::FeatureDisabled { path, feature },
+                    None => unknown(),
+                },
+            ),
         }
     }
 }
+
+/// The extensions of all formats, with the cargo feature that enables them.
+const FEATURES: [(&str, &str); 8] = [
+    ("xyz", "xyz"),
+    ("pdb", "pdb"),
+    ("smi", "smi"),
+    ("sdf", "sdf"),
+    ("ncrst", "amber"),
+    ("nc", "amber"),
+    ("tng", "tng"),
+    ("traj", "ase"),
+];
 
 /// A file that keeps track of its position.
 ///

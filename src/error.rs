@@ -26,6 +26,17 @@ pub enum Error {
     /// extension.
     #[error("can not guess the format of `{}` from its extension", path.display())]
     UnknownExtension { path: PathBuf },
+    /// The extension of the file at `path` is the one of a format that molio
+    /// was built without. Enabling the cargo feature `feature` adds the
+    /// format.
+    #[error(
+        "can not guess the format of `{}`: its extension needs the `{feature}` feature of molio, which is not enabled",
+        path.display()
+    )]
+    FeatureDisabled {
+        path: PathBuf,
+        feature: &'static str,
+    },
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
     #[error("failed to parse float: {0}")]
