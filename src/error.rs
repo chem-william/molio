@@ -7,6 +7,24 @@ use crate::format::FormatKind;
 use std::path::{Path, PathBuf};
 
 /// The error type for reading and writing files with molio.
+///
+/// More variants can be added, so a `match` on an error needs an arm for the
+/// other variants:
+///
+#[cfg_attr(feature = "xyz", doc = "```")]
+#[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
+/// use molio::{Error, Trajectory};
+///
+/// let mut reader = Trajectory::open("./src/tests-data/xyz/bad_extended.xyz")?;
+/// match reader.read() {
+///     Err(Error::Decode { frame, message, .. }) => {
+///         assert_eq!(frame, Some(0));
+///         assert_eq!(message, "missing value for the atomic property 'bad'");
+///     }
+///     other => panic!("expected an invalid frame, got {other:?}"),
+/// }
+/// # Ok::<(), molio::Error>(())
+/// ```
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum Error {
