@@ -227,6 +227,18 @@ impl XYZFormat {
             .any(|c| c.is_ascii_whitespace() || c == '=' || c == '\'' || c == '"')
     }
 
+    /// Puts `s` in quotes of the kind it does not contain. Extended XYZ has no
+    /// escaping, so there is no way to write a string with both kinds.
+    fn quote(s: &str) -> Option<String> {
+        if !s.contains('"') {
+            Some(format!("\"{s}\""))
+        } else if !s.contains('\'') {
+            Some(format!("'{s}'"))
+        } else {
+            None
+        }
+    }
+
     fn get_atom_properties(frame: &Frame) -> PropertiesList {
         if frame.is_empty() {
             return PropertiesList::new();
@@ -317,7 +329,7 @@ impl XYZFormat {
         all_properties.into_iter().collect()
     }
 
-    fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> String {
+    fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> Result<String> {
         let mut result = "Properties=species:S:1:pos:R:3".to_string();
 
         for property in properties {
@@ -364,25 +376,32 @@ impl XYZFormat {
                 continue;
             }
 
-            if XYZFormat::should_be_quoted(item.0) {
-                // quote the string
-                if !item.0.contains('\"') {
-                    write!(result, " \"{}\"=", item.0).unwrap();
-                } else if !item.0.contains('\'') {
-                    write!(result, " '{}'=", item.0).unwrap();
-                } else {
-                    warn!(
-                        "frame property '{}' contains both single and double quote. it will not be saved",
-                        item.0
-                    );
-                    continue;
-                }
+            let name = if XYZFormat::should_be_quoted(item.0) {
+                XYZFormat::quote(item.0)
             } else {
-                write!(result, " {}=", item.0).unwrap();
-            }
+                Some(item.0.to_string())
+            };
+            let Some(name) = name else {
+                warn!(
+                    "frame property '{}' contains both single and double quote. it will not be saved",
+                    item.0
+                );
+                continue;
+            };
+            // a string value is always in quotes
+            let string = match item.1.as_string() {
+                Some(value) => XYZFormat::quote(value).ok_or_else(|| {
+                    Error::Generic(format!(
+                        "the value of the frame property '{}' contains both single and double quotes, it can not be written in extended XYZ format",
+                        item.0
+                    ))
+                })?,
+                None => String::new(),
+            };
+            write!(result, " {name}=").unwrap();
 
             match item.1 {
-                Property::String(value) => write!(result, "\"{value}\"").unwrap(),
+                Property::String(_) => result.push_str(&string),
                 Property::Bool(value) => result.push_str(if *value { "T" } else { "F" }),
                 Property::Integer(value) => write!(result, "{value}").unwrap(),
                 Property::Double(value) => write!(result, "{value:?}").unwrap(),
@@ -406,7 +425,7 @@ impl XYZFormat {
             }
         }
 
-        result
+        Ok(result)
     }
 }
 
@@ -470,13 +489,11 @@ impl Codec for XYZFormat {
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         let positions = frame.positions();
         let properties = XYZFormat::get_atom_properties(frame);
+        // before anything is written, as this can fail
+        let comment = XYZFormat::write_extended_comment_line(frame, &properties)?;
 
         writeln!(writer, "{}", frame.len())?;
-        writeln!(
-            writer,
-            "{}",
-            XYZFormat::write_extended_comment_line(frame, &properties)
-        )?;
+        writeln!(writer, "{comment}")?;
 
         for (atom, pos) in frame.iter().zip(positions) {
             let name = if atom.name.is_empty() {
@@ -951,7 +968,12 @@ X 0.0 0.0 0.0
 
     #[test]
     fn round_trip_quotes_in_frame_properties() {
-        let properties = [("single", "'"), ("quoted", "'quoted'"), ("a=b", "x")];
+        let properties = [
+            ("single", "'"),
+            ("quoted", "'quoted'"),
+            ("a=b", "x"),
+            ("double", "a\" Properties=b"),
+        ];
 
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("H"), [0.0; 3]);
@@ -977,6 +999,30 @@ X 0.0 0.0 0.0
                 "property {key}"
             );
         }
+    }
+
+    #[test]
+    fn string_value_with_both_kinds_of_quote() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("H"), [0.0; 3]);
+        frame.properties.insert("title", "it's a \"quote\"");
+
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: the value of the frame property 'title' contains both single and double quotes, it can not be written in extended XYZ format"
+        );
+
+        // nothing of the frame is in the file
+        frame.properties.insert("title", "it's");
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+        let contents = std::fs::read_to_string(file.path()).unwrap();
+        assert_eq!(
+            contents,
+            "1\nProperties=species:S:1:pos:R:3 title=\"it's\"\nH 0.0 0.0 0.0\n"
+        );
     }
 
     #[test]

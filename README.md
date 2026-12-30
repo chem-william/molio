@@ -83,6 +83,10 @@ fn main() -> molio::Result<()> {
 
 ### Format specific notes
 
+- Extended XYZ: a string value of a frame property is written in double quotes, or in single quotes if it contains a double quote. ASE and chemfiles both read such a line. There is no way to write a value with both kinds of quote that they both read, so writing a frame with such a value is an error.
+
+A frame property is not saved, with a warning, if its name contains both kinds of quote, or if its name or its string value contains a line break.
+
 - AMBER: we use [netcdf3](https://docs.rs/netcdf3/latest/netcdf3/), a pure Rust implementation for reading and writing NetCDF-3 files, to read AMBER trajectories. However, due to the way that lib performs, writes to disk won't happen until we hit `finish()`. There are no partial writes.
 
 This also means that we can only read AMBER trajectories based on NetCDF-3 files.

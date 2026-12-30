@@ -49,7 +49,9 @@ use std::path::Path;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum FormatKind {
-    /// XYZ file format.
+    /// XYZ file format, with the properties of extended XYZ. A string value
+    /// with both a single and a double quote can not be written, see the
+    /// [format specific notes](crate#format-specific-notes).
     #[cfg(feature = "xyz")]
     Xyz,
     /// PDB file format.
