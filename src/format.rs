@@ -117,7 +117,9 @@ impl FormatKind {
     /// Returns an error if the extension is unknown.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let unknown = || Error::UnknownExtension(path.display().to_string());
+        let unknown = || Error::UnknownExtension {
+            path: path.to_path_buf(),
+        };
         let ext = path
             .extension()
             .and_then(|value| value.to_str())

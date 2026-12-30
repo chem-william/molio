@@ -3,6 +3,8 @@
 //
 // See LICENSE at the project root for full text.
 
+use std::path::PathBuf;
+
 /// The error type for reading and writing files with molio.
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
@@ -20,10 +22,10 @@ pub enum Error {
         expected: usize,
         got: usize,
     },
-    /// The format of a file could not be guessed from its extension. Holds
-    /// the path of the file.
-    #[error("can not guess the format of `{0}` from its extension")]
-    UnknownExtension(String),
+    /// The format of the file at `path` could not be guessed from its
+    /// extension.
+    #[error("can not guess the format of `{}` from its extension", path.display())]
+    UnknownExtension { path: PathBuf },
     #[error("missing or unexpected atom symbol")]
     UnexpectedSymbol,
     #[error("failed to parse float: {0}")]

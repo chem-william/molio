@@ -359,7 +359,9 @@ mod tests {
     #[test]
     fn test_format_errors() {
         let error = Trajectory::open("file.unknown").unwrap_err();
-        assert!(matches!(error, Error::UnknownExtension(_)));
+        assert!(
+            matches!(&error, Error::UnknownExtension { path } if path == Path::new("file.unknown"))
+        );
         assert_eq!(
             error.to_string(),
             "can not guess the format of `file.unknown` from its extension"
