@@ -6,6 +6,7 @@
 
 use crate::atom::Atom;
 use crate::bond::BondOrder;
+use crate::periodic_table;
 use crate::property::Property;
 use crate::residue::Residue;
 use crate::topology::Topology;
@@ -232,10 +233,10 @@ impl SMIFormat {
         let mut needs_brackets = false;
         let mut symbol = Cow::Borrowed(atom.symbol.as_str());
 
-        // The mass must be an integer is the only check we need as all atoms in the
-        // periodic table have non-integer masses. Therefore, if the the mass is
-        // an integer, then we know the user has set an isotope.
-        let mass_int = SMIFormat::as_integer(atom.mass);
+        // An integer mass is an isotope, unless it is the atomic weight of the
+        // element, which is an integer for some radioactive elements.
+        let mass_int = SMIFormat::as_integer(atom.mass)
+            .filter(|_| periodic_table::mass(&atom.symbol) != Some(atom.mass));
         if mass_int.is_some() {
             needs_brackets = true;
         }
@@ -244,7 +245,7 @@ impl SMIFormat {
         let chirality = atom
             .properties
             .get("chirality")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or_default();
         if !chirality.is_empty() {
             needs_brackets = true;
@@ -560,7 +561,11 @@ impl Codec for SMIFormat {
 
                 // Print the bond symbol unless this is the very first atom in this chain
                 if current_atom != previous_atom {
-                    let order = frame.topology().bond_order(previous_atom, current_atom)?;
+                    // the atoms are neighbors, so there is a bond between them
+                    let order = frame
+                        .topology()
+                        .bond_order(previous_atom, current_atom)
+                        .unwrap_or_default();
                     let order = directed(order, previous_atom, current_atom);
                     write!(writer, "{}", bond_symbol(order))?;
                 }
@@ -598,7 +603,10 @@ impl Codec for SMIFormat {
                         // Remove the first element
                         let ring_num = rings.remove(0);
 
-                        let order = frame.topology().bond_order(current_atom, neighbor)?;
+                        let order = frame
+                            .topology()
+                            .bond_order(current_atom, neighbor)
+                            .unwrap_or_default();
                         let order = directed(order, current_atom, neighbor);
                         write!(writer, "{}", bond_symbol(order))?;
 
@@ -638,9 +646,9 @@ impl Codec for SMIFormat {
 
         let name = frame.properties.get("name");
         if let Some(name) = name
-            && name.as_string().is_some()
+            && name.as_str().is_some()
         {
-            write!(writer, "\t{}", name.expect_string())?;
+            write!(writer, "\t{}", name.expect_str())?;
         }
 
         writeln!(writer)?;
@@ -838,7 +846,7 @@ mod tests {
         assert!((bonds[5][0] == 4 && bonds[5][1] == 5));
         let topology = frame.topology();
         assert_eq!(topology.residues().len(), 2);
-        assert!(topology.are_linked(&topology.residues()[0], &topology.residues()[1]));
+        assert!(topology.are_linked(0, 1));
 
         // C1CC11CC1
         let frame = trajectory.read().unwrap().unwrap();
@@ -1218,10 +1226,10 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
 
         // the direction is the one from the atom with the lower index
         let frame = reader.read_at(1).unwrap();
-        assert_eq!(frame.topology().bond_order(0, 1).unwrap(), BondOrder::Up);
-        assert_eq!(frame.topology().bond_order(2, 3).unwrap(), BondOrder::Down);
+        assert_eq!(frame.topology().bond_order(0, 1), Some(BondOrder::Up));
+        assert_eq!(frame.topology().bond_order(2, 3), Some(BondOrder::Down));
         let frame = reader.read_at(2).unwrap();
-        assert_eq!(frame.topology().bond_order(2, 5).unwrap(), BondOrder::Up);
+        assert_eq!(frame.topology().bond_order(2, 5), Some(BondOrder::Up));
         assert!(
             reader
                 .read_at(3)
@@ -1275,6 +1283,23 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(input.path(), SMILES).unwrap();
         let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+
+        let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = Trajectory::create(output.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
+    }
+
+    #[test]
+    fn write_isotopes() {
+        // the atomic weight of polonium is 209, which is not an isotope
+        const SMILES: &str = "[13C].[Po].[210Po]\n";
+        let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(input.path(), SMILES).unwrap();
+        let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+        let masses: Vec<_> = frame.iter().map(|atom| atom.mass).collect();
+        assert_eq!(masses, [13.0, 209.0, 210.0]);
 
         let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         let mut writer = Trajectory::create(output.path()).unwrap();

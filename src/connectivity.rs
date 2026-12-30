@@ -10,7 +10,6 @@ use crate::{
     angle::Angle,
     bond::{Bond, BondOrder},
     dihedral::Dihedral,
-    error::{Error, Result},
     improper::Improper,
 };
 
@@ -100,24 +99,28 @@ impl Connectivity {
     }
 
     /// Add a bond between the atoms `i` and `j`. If the bond already exists,
-    /// its bond order is kept.
+    /// its bond order is set to `bond_order`.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) {
-        self.bonds.entry(Bond::new(i, j)).or_insert(bond_order);
+        self.bonds.insert(Bond::new(i, j), bond_order);
     }
 
-    /// Remove a bond between the atoms `i` and `j`
-    pub fn remove_bond(&mut self, i: usize, j: usize) {
-        self.bonds.remove(&Bond::new(i, j));
+    /// Remove the bond between the atoms `i` and `j`, and return its bond
+    /// order if they were bonded
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Option<BondOrder> {
+        // `Bond::new` panics for a bond between an atom and itself
+        if i == j {
+            return None;
+        }
+        self.bonds.remove(&Bond::new(i, j))
     }
 
-    /// Get the bond order of the bond between `i` and `j`
-    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder> {
-        let bond = Bond::new(i, j);
-        self.bonds.get(&bond).copied().ok_or_else(|| {
-            Error::Generic(format!(
-                "out of bounds atomic index. No bond between {i} and {j} exists"
-            ))
-        })
+    /// Get the bond order of the bond between `i` and `j`, if they are bonded
+    pub fn bond_order(&self, i: usize, j: usize) -> Option<BondOrder> {
+        // `Bond::new` panics for a bond between an atom and itself
+        if i == j {
+            return None;
+        }
+        self.bonds.get(&Bond::new(i, j)).copied()
     }
 }
 
@@ -136,21 +139,21 @@ mod tests {
         assert!(connectivity.bonds.contains_key(&Bond::new(1, 2)));
 
         // Check bond order
-        assert_eq!(connectivity.bond_order(1, 2).unwrap(), BondOrder::Single);
+        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Single));
 
         // Adding the same bond again should not increase count
         connectivity.add_bond(1, 2, BondOrder::Double);
         assert_eq!(connectivity.bonds.len(), 1);
 
-        // Check that the bond order was not updated
-        assert_eq!(connectivity.bond_order(1, 2).unwrap(), BondOrder::Single);
+        // Check that the bond order was updated
+        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Double));
 
         // Adding the same bond in reverse order should not increase count
-        connectivity.add_bond(2, 1, BondOrder::Single);
+        connectivity.add_bond(2, 1, BondOrder::Triple);
         assert_eq!(connectivity.bonds.len(), 1);
 
         // Check the bond order was updated
-        assert_eq!(connectivity.bond_order(1, 2).unwrap(), BondOrder::Single);
+        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Triple));
     }
 
     #[test]
@@ -163,12 +166,13 @@ mod tests {
         assert_eq!(connectivity.bonds.len(), 3);
 
         // Remove a bond
-        connectivity.remove_bond(1, 2);
+        assert_eq!(connectivity.remove_bond(2, 1), Some(BondOrder::Single));
         assert_eq!(connectivity.bonds.len(), 2);
         assert!(!connectivity.bonds.contains_key(&Bond::new(1, 2)));
 
         // Removing a non-existent bond should do nothing
-        connectivity.remove_bond(1, 2);
+        assert_eq!(connectivity.remove_bond(1, 2), None);
+        assert_eq!(connectivity.remove_bond(3, 3), None);
         assert_eq!(connectivity.bonds.len(), 2);
     }
 
@@ -180,17 +184,18 @@ mod tests {
         connectivity.add_bond(3, 4, BondOrder::Triple);
 
         // Check bond orders
-        assert_eq!(connectivity.bond_order(1, 2).unwrap(), BondOrder::Single);
-        assert_eq!(connectivity.bond_order(2, 3).unwrap(), BondOrder::Double);
-        assert_eq!(connectivity.bond_order(3, 4).unwrap(), BondOrder::Triple);
+        assert_eq!(connectivity.bond_order(1, 2), Some(BondOrder::Single));
+        assert_eq!(connectivity.bond_order(2, 3), Some(BondOrder::Double));
+        assert_eq!(connectivity.bond_order(3, 4), Some(BondOrder::Triple));
 
         // Check bond orders with reversed indices
-        assert_eq!(connectivity.bond_order(2, 1).unwrap(), BondOrder::Single);
-        assert_eq!(connectivity.bond_order(3, 2).unwrap(), BondOrder::Double);
-        assert_eq!(connectivity.bond_order(4, 3).unwrap(), BondOrder::Triple);
+        assert_eq!(connectivity.bond_order(2, 1), Some(BondOrder::Single));
+        assert_eq!(connectivity.bond_order(3, 2), Some(BondOrder::Double));
+        assert_eq!(connectivity.bond_order(4, 3), Some(BondOrder::Triple));
 
-        // Bond order for non-existent bond should return error
-        assert!(connectivity.bond_order(1, 3).is_err());
+        // There is no bond order without a bond
+        assert_eq!(connectivity.bond_order(1, 3), None);
+        assert_eq!(connectivity.bond_order(1, 1), None);
     }
 
     #[test]

@@ -264,6 +264,9 @@ impl Topology {
 
     /// Adds a bond between the atoms at index `i` and `j`.
     ///
+    /// If there is already a bond between them, its order is set to
+    /// `bond_order`.
+    ///
     /// # Errors
     ///
     /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
@@ -273,25 +276,33 @@ impl Topology {
         Ok(())
     }
 
-    /// Removes the bond between the atoms at index `i` and `j`, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<()> {
-        self.check_bond_indices(i, j)?;
-        self.connect.remove_bond(i, j);
-        Ok(())
+    /// Removes the bond between the atoms at index `i` and `j` and returns
+    /// its [`BondOrder`], or returns `None` if there is no bond between them.
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Option<BondOrder> {
+        self.connect.remove_bond(i, j)
     }
 
-    /// Returns the [`BondOrder`] between two atoms.
+    /// Returns the [`BondOrder`] of the bond between the atoms at index `i`
+    /// and `j`, or `None` if there is no bond between them.
     ///
-    /// # Errors
+    /// ```
+    /// use molio::{Atom, BondOrder, Frame};
     ///
-    /// Returns an error if no bond exists between the specified atom indices,
-    /// if the indices are out of bounds, or if `i == j`.
-    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder> {
-        self.check_bond_indices(i, j)?;
+    /// let mut frame = Frame::new();
+    /// for symbol in ["O", "C", "O"] {
+    ///     frame.add_atom(Atom::new(symbol), [0.0; 3]);
+    /// }
+    /// frame.add_bond(0, 1, BondOrder::Double)?;
+    ///
+    /// let topology = frame.topology();
+    /// assert_eq!(topology.bond_order(1, 0), Some(BondOrder::Double));
+    /// assert_eq!(topology.bond_order(1, 2), None);
+    /// // an atom that does not exist has no bonds
+    /// assert_eq!(topology.bond_order(1, 7), None);
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    #[must_use]
+    pub fn bond_order(&self, i: usize, j: usize) -> Option<BondOrder> {
         self.connect.bond_order(i, j)
     }
 
@@ -303,22 +314,45 @@ impl Topology {
             .map(|&residue_index| &self.residues[residue_index])
     }
 
-    /// Returns `true` if the two specified residues are linked by a bond.
+    /// Returns `true` if a bond links an atom of the residue at index `first`
+    /// in [`Self::residues`] to an atom of the residue at index `second`.
+    ///
+    /// A residue is linked to itself. Returns `false` if `first` or `second`
+    /// is out of bounds.
+    ///
+    /// ```
+    /// use molio::{Atom, BondOrder, Frame, Residue};
+    ///
+    /// let mut frame = Frame::new();
+    /// for (index, name) in ["ALA", "GLY", "HOH"].into_iter().enumerate() {
+    ///     frame.add_atom(Atom::new("C"), [0.0; 3]);
+    ///     let mut residue = Residue::new(name);
+    ///     residue.add_atom(index);
+    ///     frame.add_residue(residue)?;
+    /// }
+    /// frame.add_bond(0, 1, BondOrder::Single)?;
+    ///
+    /// let topology = frame.topology();
+    /// assert!(topology.are_linked(0, 1));
+    /// assert!(!topology.are_linked(1, 2));
+    /// # Ok::<(), molio::Error>(())
+    /// ```
     #[must_use]
-    pub fn are_linked(&self, first: &Residue, second: &Residue) -> bool {
+    pub fn are_linked(&self, first: usize, second: usize) -> bool {
+        let (Some(first_residue), Some(second_residue)) =
+            (self.residues.get(first), self.residues.get(second))
+        else {
+            return false;
+        };
         if first == second {
             return true;
         }
 
-        for bond_i in first {
-            for bond_j in second {
-                let check_bond = Bond::new(bond_i, bond_j);
-                if self.connect.bonds.contains_key(&check_bond) {
-                    return true;
-                }
-            }
-        }
-        false
+        first_residue.iter().any(|i| {
+            second_residue
+                .iter()
+                .any(|j| self.connect.bond_order(i, j).is_some())
+        })
     }
 }
 
@@ -412,6 +446,11 @@ mod tests {
         // Adding a valid bond should succeed
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
 
+        // Adding it again sets its order
+        assert!(topology.add_bond(1, 0, BondOrder::Double).is_ok());
+        assert_eq!(topology.bonds().len(), 1);
+        assert_eq!(topology.bond_order(0, 1), Some(BondOrder::Double));
+
         // Adding an out-of-bounds bond should fail
         let result = topology.add_bond(0, 2, BondOrder::Single);
         assert!(result.is_err());
@@ -428,18 +467,17 @@ mod tests {
         // Add a bond
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
 
-        // Removing an existing bond should succeed
-        assert!(topology.remove_bond(0, 1).is_ok());
+        // Removing an existing bond returns its order
+        assert_eq!(topology.remove_bond(1, 0), Some(BondOrder::Single));
 
         // Bond should no longer exist
-        assert!(topology.bond_order(0, 1).is_err());
+        assert_eq!(topology.bond_order(0, 1), None);
 
-        // Removing a non-existent bond should still return Ok
-        assert!(topology.remove_bond(0, 1).is_ok());
+        // There is nothing to remove without a bond
+        assert_eq!(topology.remove_bond(0, 1), None);
 
-        // Removing an out-of-bounds bond should fail
-        let result = topology.remove_bond(0, 2);
-        assert!(result.is_err());
+        // An atom that is out of bounds has no bonds
+        assert_eq!(topology.remove_bond(0, 2), None);
     }
 
     #[test]
@@ -591,7 +629,7 @@ mod tests {
         let residue = topology.residue_for_atom(0).unwrap();
         assert_eq!(residue.name, "GLY");
         assert_eq!(residue.id, Some(7));
-        assert_eq!(residue.get("chainid").unwrap().expect_string(), "A");
+        assert_eq!(residue.properties["chainid"].expect_str(), "A");
 
         assert!(topology.residue_mut(1).is_none());
     }
@@ -610,24 +648,29 @@ mod tests {
         let mut residue1 = Residue::with_id("ALA", 1);
         residue1.add_atom(0);
         residue1.add_atom(1);
-        assert!(topology.add_residue(residue1.clone()).is_ok());
+        assert!(topology.add_residue(residue1).is_ok());
 
         let mut residue2 = Residue::with_id("GLY", 2);
         residue2.add_atom(2);
         residue2.add_atom(3);
-        assert!(topology.add_residue(residue2.clone()).is_ok());
+        assert!(topology.add_residue(residue2).is_ok());
 
         // Initially residues are not linked
-        assert!(!topology.are_linked(&residue1, &residue2));
+        assert!(!topology.are_linked(0, 1));
 
         // Add a bond between atoms in different residues
         assert!(topology.add_bond(1, 2, BondOrder::Single).is_ok());
 
         // Now residues should be linked
-        assert!(topology.are_linked(&residue1, &residue2));
+        assert!(topology.are_linked(0, 1));
+        assert!(topology.are_linked(1, 0));
 
         // Same residue is always linked to itself
-        assert!(topology.are_linked(&residue1, &residue1));
+        assert!(topology.are_linked(0, 0));
+
+        // A residue that does not exist is not linked to anything
+        assert!(!topology.are_linked(0, 2));
+        assert!(!topology.are_linked(2, 2));
     }
 
     #[test]
@@ -638,10 +681,10 @@ mod tests {
         topology.add_bond(0, 1, BondOrder::Single).unwrap();
 
         assert!(topology.add_bond(0, 0, BondOrder::Single).is_err());
-        assert!(topology.remove_bond(1, 1).is_err());
-        assert!(topology.bond_order(0, 0).is_err());
+        assert_eq!(topology.remove_bond(1, 1), None);
+        assert_eq!(topology.bond_order(0, 0), None);
 
         // the existing bond is untouched
-        assert_eq!(topology.bond_order(0, 1).unwrap(), BondOrder::Single);
+        assert_eq!(topology.bond_order(0, 1), Some(BondOrder::Single));
     }
 }

@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::property::{Properties, Property};
+use crate::property::Properties;
 use std::collections::{BTreeSet, btree_set};
 use std::iter::Copied;
 
@@ -109,11 +109,6 @@ impl Residue {
     #[must_use]
     pub fn contains(&self, index: usize) -> bool {
         self.atoms.contains(&index)
-    }
-
-    #[must_use]
-    pub fn get(&self, name: &str) -> Option<&Property> {
-        self.properties.get(name)
     }
 }
 

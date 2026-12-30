@@ -103,10 +103,20 @@ impl FormatKind {
 
     /// Guess a format from a file extension.
     ///
+    #[cfg_attr(feature = "xyz", doc = "```")]
+    #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
+    /// use molio::FormatKind;
+    ///
+    /// assert_eq!(FormatKind::from_path("water.XYZ")?, FormatKind::Xyz);
+    /// assert!(FormatKind::from_path("water.txt").is_err());
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns an error if the extension is unknown.
-    pub fn from_path(path: &Path) -> Result<Self> {
+    pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
         let unknown = || Error::UnknownExtension(path.display().to_string());
         let ext = path
             .extension()

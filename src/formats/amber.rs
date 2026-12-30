@@ -1491,7 +1491,7 @@ mod tests {
 
         assert_eq!(frame.len(), 1989);
         assert_eq!(
-            frame.properties.get("name").unwrap().as_string().unwrap(),
+            frame.properties.get("name").unwrap().as_str().unwrap(),
             "Cpptraj Generated trajectory"
         );
         assert_eq!(*frame.unit_cell(), UnitCell::new());
@@ -1832,7 +1832,7 @@ WAT HYD
     }
 
     fn check_frame(frame: &Frame) {
-        let name = frame.properties.get("name").unwrap().as_string().unwrap();
+        let name = frame.properties.get("name").unwrap().as_str().unwrap();
         assert_eq!(name, "Test Title 123");
 
         let positions = frame.positions();
@@ -2111,7 +2111,7 @@ WAT HYD
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 297);
         assert_eq!(
-            frame.properties.get("name").unwrap().as_string().unwrap(),
+            frame.properties.get("name").unwrap().as_str().unwrap(),
             "Cpptraj Generated Restart"
         );
     }

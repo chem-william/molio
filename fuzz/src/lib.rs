@@ -100,8 +100,9 @@ fn inspect(frame: &Frame) {
     for index in 0..frame.len() {
         let _ = topology.residue_for_atom(index);
     }
-    for first in topology.residues() {
-        for second in topology.residues() {
+    let residues = topology.residues().len();
+    for first in 0..residues {
+        for second in 0..residues {
             let _ = topology.are_linked(first, second);
         }
     }

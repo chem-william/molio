@@ -31,7 +31,7 @@ const COORDINATE_WIDTH: usize = 10;
 /// frame is an error. V3000 records are not supported.
 ///
 /// Properties are indiscriminately encoded as strings. This means that you should always
-/// [`Property::expect_string()`] when reading properties from Properties
+/// [`Property::expect_str()`] when reading properties from Properties
 pub struct SDFFormat;
 
 /// Write the numbers of a property value on a single line, separated by spaces.
@@ -237,7 +237,7 @@ impl Codec for SDFFormat {
         let mut frame_name = frame
             .properties
             .get("name")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or_default();
         if frame_name.len() > 80 {
             warn!(
@@ -497,15 +497,15 @@ mod tests {
 
         let frame = trajectory.read().unwrap().unwrap();
         let prop = frame.properties.get("PUBCHEM_COMPOUND_CID").unwrap();
-        assert_eq!(prop.expect_string(), "2244".to_string());
+        assert_eq!(prop.expect_str(), "2244".to_string());
 
         let prop2 = frame.properties.get("PUBCHEM_MOLECULAR_FORMULA").unwrap();
-        assert_eq!(prop2.expect_string(), "C9H8O4");
+        assert_eq!(prop2.expect_str(), "C9H8O4");
 
         // a value with several lines
         let prop3 = frame.properties.get("PUBCHEM_BONDANNOTATIONS").unwrap();
         assert_eq!(
-            prop3.expect_string(),
+            prop3.expect_str(),
             "5  6  8\n5  7  8\n6  8  8\n7  9  8\n8  10  8\n9  10  8"
         );
     }
@@ -517,7 +517,7 @@ mod tests {
 
         let frame = trajectory.read().unwrap().unwrap();
         let name = frame.properties.get("name").unwrap();
-        assert_eq!(name.expect_string(), "2244");
+        assert_eq!(name.expect_str(), "2244");
     }
 
     #[test]
@@ -534,10 +534,7 @@ mod tests {
         let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
         let reread = trajectory.read().unwrap().unwrap();
         assert_eq!(reread.len(), frame.len());
-        assert_eq!(
-            reread.properties.get("name").unwrap().expect_string(),
-            "2244"
-        );
+        assert_eq!(reread.properties.get("name").unwrap().expect_str(), "2244");
         assert_eq!(reread.properties, frame.properties);
     }
 
@@ -571,16 +568,16 @@ mod tests {
         let count = |order| orders.iter().filter(|&&o| o == order).count();
         assert_eq!(count(BondOrder::Single), 16);
         assert_eq!(count(BondOrder::Double), 5);
-        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
-        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Double);
+        assert_eq!(topology.bond_order(0, 4), Some(BondOrder::Single));
+        assert_eq!(topology.bond_order(2, 10), Some(BondOrder::Double));
 
         let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
         let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
         let topology = frame.topology();
 
-        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
-        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Aromatic);
-        assert_eq!(topology.bond_order(8, 9).unwrap(), BondOrder::Triple);
+        assert_eq!(topology.bond_order(0, 4), Some(BondOrder::Single));
+        assert_eq!(topology.bond_order(2, 10), Some(BondOrder::Aromatic));
+        assert_eq!(topology.bond_order(8, 9), Some(BondOrder::Triple));
     }
 
     #[test]
@@ -644,7 +641,7 @@ mod tests {
         let file = Builder::new().suffix(".sdf").tempfile().unwrap();
         std::fs::write(file.path(), content).unwrap();
         let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
-        assert_eq!(frame.properties["good"].expect_string(), "2");
+        assert_eq!(frame.properties["good"].expect_str(), "2");
         assert!(!frame.properties.contains_key("bad"));
     }
 
@@ -659,7 +656,7 @@ mod tests {
         let mut trajectory = Trajectory::open(file.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         let frame = trajectory.read_at(0).unwrap();
-        assert_eq!(frame.properties["a"].expect_string(), " $$$$\nb\nc\nd\ne");
+        assert_eq!(frame.properties["a"].expect_str(), " $$$$\nb\nc\nd\ne");
 
         let mut writer = Trajectory::create(file.path()).unwrap();
         writer.write(&frame).unwrap();
@@ -674,10 +671,10 @@ mod tests {
         let mut trajectory = Trajectory::open(file.path()).unwrap();
         assert_eq!(trajectory.len(), 2);
         let frame = trajectory.read_at(0).unwrap();
-        assert_eq!(frame.properties["name"].expect_string(), "first");
+        assert_eq!(frame.properties["name"].expect_str(), "first");
         assert_eq!(frame.properties.len(), 1);
         let frame = trajectory.read_at(1).unwrap();
-        assert_eq!(frame.properties["name"].expect_string(), "second");
+        assert_eq!(frame.properties["name"].expect_str(), "second");
     }
 
     #[test]
@@ -696,7 +693,7 @@ mod tests {
             trajectory.finish().unwrap();
 
             let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
-            let name = frame.properties.get("name").map(Property::expect_string);
+            let name = frame.properties.get("name").map(Property::expect_str);
             assert_eq!(name, expected);
         }
     }
@@ -843,7 +840,7 @@ $$$$
                 .properties
                 .get("float property")
                 .unwrap()
-                .expect_string(),
+                .expect_str(),
             "1.23"
         );
         assert_eq!(
@@ -851,7 +848,7 @@ $$$$
                 .properties
                 .get("integer property")
                 .unwrap()
-                .expect_string(),
+                .expect_str(),
             "-7"
         );
         assert_eq!(
@@ -859,14 +856,14 @@ $$$$
                 .properties
                 .get("bool property")
                 .unwrap()
-                .expect_string(),
+                .expect_str(),
             "false"
         );
         let v = last_frame
             .properties
             .get("vector property")
             .unwrap()
-            .expect_string();
+            .expect_str();
         assert_eq!(v, "1.0 2.0 3.0");
 
         trajectory.finish().unwrap();
@@ -888,7 +885,7 @@ $$$$
         let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
         let read = trajectory.read().unwrap().unwrap();
         for (name, property) in [("matrix", matrix), ("vector", vector)] {
-            let value = read.properties[name].expect_string();
+            let value = read.properties[name].expect_str();
             assert_eq!(
                 Property::parse_value(value, property.kind()).unwrap(),
                 property
