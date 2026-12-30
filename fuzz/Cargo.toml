@@ -70,3 +70,31 @@ path = "fuzz_targets/ase.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "xyz_roundtrip"
+path = "fuzz_targets/xyz_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdb_roundtrip"
+path = "fuzz_targets/pdb_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sdf_roundtrip"
+path = "fuzz_targets/sdf_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "smi_roundtrip"
+path = "fuzz_targets/smi_roundtrip.rs"
+test = false
+doc = false
+bench = false

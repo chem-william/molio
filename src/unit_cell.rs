@@ -48,7 +48,15 @@ mod utils {
     /// Calculate the angles between cell vectors from the matrix
     pub fn calc_angles_from_matrix(matrix: [[f64; 3]; 3]) -> [f64; 3] {
         let [v1, v2, v3] = matrix;
-        let angle = |a, b| (dot(a, b) / (norm(a) * norm(b))).acos().to_degrees();
+        let angle = |a, b| {
+            let norms = norm(a) * norm(b);
+            if norms == 0.0 {
+                // There is no angle with a vector of length zero. With 90
+                // degrees, the lengths and angles give the same matrix again.
+                return 90.0;
+            }
+            (dot(a, b) / norms).acos().to_degrees()
+        };
 
         [angle(v2, v3), angle(v1, v3), angle(v1, v2)]
     }
@@ -391,6 +399,27 @@ mod tests {
             cell,
             UnitCell::from_lengths_angles([10.0, 10.0, 10.0], [120.0, 90.0, 90.0]).unwrap()
         );
+    }
+
+    #[test]
+    fn angles_with_a_vector_of_length_zero() {
+        // periodic in two dimensions only
+        let cell = UnitCell::from_lengths_angles([2.5, 2.5, 0.0], [70.0, 80.0, 120.0]).unwrap();
+        assert_eq!(cell.shape(), CellShape::Triclinic);
+        assert_eq!(cell.lengths()[2], 0.0);
+        let angles = cell.angles();
+        assert_eq!(angles[..2], [90.0, 90.0]);
+        assert_approx_eq!(angles[2], 120.0);
+
+        let same = UnitCell::from_lengths_angles(cell.lengths(), angles).unwrap();
+        for (same, value) in same
+            .matrix()
+            .iter()
+            .flatten()
+            .zip(cell.matrix().as_flattened())
+        {
+            assert_approx_eq!(same, value);
+        }
     }
 
     #[test]

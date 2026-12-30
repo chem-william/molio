@@ -722,23 +722,43 @@ impl PDBFormat {
         }
     }
 
-    // Check the number of digits before the decimal separator to be sure than we
-    // can represent them. In case of error, use the given `context` in the error
-    // message
-    fn check_values_size(values: [f64; 3], width: i32, context: &str) -> Result<()> {
-        let max_pos = f64::powi(10.0, width) - 1.0;
-        let max_neg = -f64::powi(10.0, width - 1) + 1.0;
+    /// Checks that each of the `values` fits in `width` characters when it is
+    /// written with `precision` decimals. `context` names the values in the
+    /// error message.
+    fn check_values_size(
+        values: [f64; 3],
+        width: usize,
+        precision: usize,
+        context: &str,
+    ) -> Result<()> {
+        // The decimal point takes a column, and a minus sign can take another.
+        let digits = width - precision - 2;
+        // A value below this fits even after rounding: "-998.9996" is written
+        // as "-999.000". Only the other values are formatted to check.
+        let always_fits = 10.0_f64.powf(digits as f64) - 1.0;
+        let fits =
+            |value: f64| value.abs() < always_fits || format!("{value:.precision$}").len() <= width;
 
-        if values
-            .iter()
-            .any(|&value| value > max_pos || value < max_neg)
-        {
+        if !values.into_iter().all(fits) {
             return Err(Error::Generic(format!(
                 "value in {context} is too big for representation in PDB format"
             )));
         }
 
         Ok(())
+    }
+
+    /// Checks that `value` is ASCII. The columns of a record are counted in
+    /// bytes, so any other text would move the values after it. `context`
+    /// names the value in the error message.
+    fn check_ascii(value: &str, context: &str) -> Result<()> {
+        if value.is_ascii() {
+            return Ok(());
+        }
+
+        Err(Error::Generic(format!(
+            "the {context} '{value}' is not ASCII, it can not be written in PDB format"
+        )))
     }
 
     fn to_pdb_index(value: i64, width: usize) -> String {
@@ -989,8 +1009,8 @@ impl Codec for PDBFormat {
         let lengths = frame.unit_cell().lengths();
         let angles = frame.unit_cell().angles();
 
-        PDBFormat::check_values_size(lengths, 9, "cell lengths")?;
-        PDBFormat::check_values_size(angles, 7, "cell angles")?;
+        PDBFormat::check_values_size(lengths, 9, 3, "cell lengths")?;
+        PDBFormat::check_values_size(angles, 7, 2, "cell angles")?;
         // Do not try to guess the space group and the z value, just use the
         // default one.
         writeln!(
@@ -1054,7 +1074,18 @@ impl Codec for PDBFormat {
                 ter_count += 1;
             }
 
-            PDBFormat::check_values_size(*pos, 8, "atomic position")?;
+            PDBFormat::check_values_size(*pos, 8, 3, "atomic position")?;
+            for (value, context) in [
+                (&frame[idx].name, "atom name"),
+                (&frame[idx].symbol, "atom symbol"),
+                (&altloc, "altloc"),
+                (&resinfo.resname, "residue name"),
+                (&resinfo.chainid, "chain id"),
+                (&resinfo.insertion_code, "insertion code"),
+                (&resinfo.segment, "segment name"),
+            ] {
+                PDBFormat::check_ascii(value, context)?;
+            }
             writeln!(
                 writer,
                 "{:<6}{:>5} {:<4}{:1}{:3} {:1}{:>4}{:1}   {:8.3}{:8.3}{:8.3}{:6.2}{:6.2}      {: <4}{: >2}",
@@ -2392,6 +2423,66 @@ END
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in atomic position is too big for representation in PDB format"
         );
+    }
+
+    #[test]
+    fn text_outside_of_ascii_is_rejected() {
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("C\u{3b1}"), [0.0; 3]);
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: the atom name 'C\u{3b1}' is not ASCII, it can not be written in PDB format"
+        );
+
+        // the reader takes the byte of a chain as one character
+        let mut bytes = ATOMS.as_bytes().to_vec();
+        bytes[21] = 0xe9;
+        let frame = read_content(&bytes).unwrap();
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: the chain id '\u{e9}' is not ASCII, it can not be written in PDB format"
+        );
+    }
+
+    #[test]
+    fn values_fill_their_columns_or_are_rejected() {
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.resize(1).unwrap();
+        frame.set_unit_cell(UnitCell::from_lengths([99_999.999, 12.0, 12.0]).unwrap());
+        frame.positions_mut()[0] = [9999.999, -999.999, 0.0];
+        trajectory.write(&frame).unwrap();
+
+        // the decimals take four of the columns, and rounding can add a digit
+        for position in [
+            [10_000.0, 0.0, 0.0],
+            [0.0, -1000.0, 0.0],
+            [0.0, 0.0, 9999.9996],
+        ] {
+            frame.positions_mut()[0] = position;
+            assert_eq!(
+                trajectory.write(&frame).unwrap_err().to_string(),
+                "generic error: value in atomic position is too big for representation in PDB format"
+            );
+        }
+
+        frame.positions_mut()[0] = [0.0; 3];
+        frame.set_unit_cell(UnitCell::from_lengths([100_000.0, 12.0, 12.0]).unwrap());
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: value in cell lengths is too big for representation in PDB format"
+        );
+        trajectory.finish().unwrap();
+
+        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let frame = trajectory.read().unwrap().unwrap();
+        assert_eq!(frame.positions()[0], [9999.999, -999.999, 0.0]);
+        assert_eq!(frame.unit_cell().lengths()[0], 99_999.999);
     }
 
     #[test]

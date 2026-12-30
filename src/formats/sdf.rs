@@ -191,7 +191,14 @@ impl Codec for SDFFormat {
                     property_name = name.to_string();
                     line.clear();
                     reader.read_line(&mut line)?;
-                    property_value = line.trim().to_string();
+                    if line.starts_with("$$$$") {
+                        // The molecule ends here for `forward` as well
+                        return Ok(frame);
+                    }
+                    // A value keeps its spaces, like its other lines do.
+                    // Without them, it could start with the "$$$$" that
+                    // ends a molecule.
+                    property_value = line.trim_end_matches(['\r', '\n']).to_string();
                 } else {
                     warn!("no closing delimiter found for property name: {line}");
                 }
@@ -639,6 +646,38 @@ mod tests {
         let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
         assert_eq!(frame.properties["good"].expect_string(), "2");
         assert!(!frame.properties.contains_key("bad"));
+    }
+
+    #[test]
+    fn property_value_like_the_end_of_a_molecule() {
+        const HEADER: &str = "\n\n  0  0  0  0  0  0  0999 V2000\nM  END\n";
+
+        // after spaces, "$$$$" is a value
+        let content = format!("\n{HEADER}> <a>\n $$$$\nb\nc\nd\ne\n\n$$$$\n");
+        let file = Builder::new().suffix(".sdf").tempfile().unwrap();
+        std::fs::write(file.path(), content).unwrap();
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        let frame = trajectory.read_at(0).unwrap();
+        assert_eq!(frame.properties["a"].expect_string(), " $$$$\nb\nc\nd\ne");
+
+        let mut writer = Trajectory::create(file.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        assert_eq!(trajectory.read_at(0).unwrap().properties, frame.properties);
+
+        // at the start of a line, it ends the molecule
+        let content = format!("first\n{HEADER}> <a>\n$$$$\nsecond\n{HEADER}$$$$\n");
+        std::fs::write(file.path(), content).unwrap();
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        assert_eq!(trajectory.len(), 2);
+        let frame = trajectory.read_at(0).unwrap();
+        assert_eq!(frame.properties["name"].expect_string(), "first");
+        assert_eq!(frame.properties.len(), 1);
+        let frame = trajectory.read_at(1).unwrap();
+        assert_eq!(frame.properties["name"].expect_string(), "second");
     }
 
     #[test]
