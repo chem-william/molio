@@ -17,8 +17,11 @@ pub enum Error {
         format: FormatKind,
         operation: &'static str,
     },
-    #[error("{0}")]
-    Io(#[from] std::io::Error),
+    #[error("`{}`: {error}", path.display())]
+    Io {
+        path: PathBuf,
+        error: std::io::Error,
+    },
     /// The content of the file at `path` is not valid for its format.
     ///
     /// `frame` is the index of the frame with the invalid content. It is
@@ -136,7 +139,10 @@ impl FormatError {
     /// any.
     pub(crate) fn decode(self, path: &Path, format: FormatKind, frame: Option<usize>) -> Error {
         match self {
-            Self::Io(error) => Error::Io(error),
+            Self::Io(error) => Error::Io {
+                path: path.to_path_buf(),
+                error,
+            },
             Self::Message(message) => Error::Decode {
                 path: path.to_path_buf(),
                 format,
@@ -152,7 +158,10 @@ impl FormatError {
     /// any.
     pub(crate) fn encode(self, path: &Path, format: FormatKind, frame: Option<usize>) -> Error {
         match self {
-            Self::Io(error) => Error::Io(error),
+            Self::Io(error) => Error::Io {
+                path: path.to_path_buf(),
+                error,
+            },
             Self::Message(message) => Error::Encode {
                 path: path.to_path_buf(),
                 format,
@@ -246,15 +255,20 @@ mod tests {
 
     #[cfg(feature = "xyz")]
     #[test]
-    fn io_errors_stay_io_errors() {
+    fn io_errors_get_the_file() {
         let error = || FormatError::from(std::io::Error::from(std::io::ErrorKind::NotFound));
         for error in [
             error().decode(Path::new("water.xyz"), FormatKind::Xyz, None),
             error().encode(Path::new("water.xyz"), FormatKind::Xyz, Some(2)),
         ] {
-            assert!(
-                matches!(&error, Error::Io(error) if error.kind() == std::io::ErrorKind::NotFound)
-            );
+            assert!(matches!(
+                &error,
+                Error::Io { path, error }
+                    if path == Path::new("water.xyz") && error.kind() == std::io::ErrorKind::NotFound
+            ));
+            assert_eq!(error.to_string(), "`water.xyz`: entity not found");
+            // the message has the I/O error, so it is not also the source
+            assert!(std::error::Error::source(&error).is_none());
         }
     }
 

@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn missing_or_empty_file() {
         let error = Trajectory::open("does-not-exist.tng").unwrap_err();
-        assert!(matches!(error, Error::Io(_)), "{error}");
+        assert!(matches!(error, Error::Io { .. }), "{error}");
 
         let file = tempfile::Builder::new().suffix(".tng").tempfile().unwrap();
         let error = Trajectory::open(file.path()).unwrap_err().to_string();

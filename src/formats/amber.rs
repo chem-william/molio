@@ -1031,7 +1031,14 @@ impl AMBERTrajFormat {
         if !prmtop_path.exists() {
             return Ok(None);
         }
-        let mut reader = BufReader::with_capacity(64 * 1024, File::open(&prmtop_path)?);
+        // an I/O error would be reported with the path of the trajectory
+        let file = File::open(&prmtop_path).map_err(|e| {
+            FormatError::Message(format!(
+                "can not open the topology file `{}`: {e}",
+                prmtop_path.display()
+            ))
+        })?;
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
 
         let mut line = String::new();
         // The first line is the version string

@@ -430,6 +430,24 @@ mod tests {
     }
 
     #[test]
+    fn io_errors_have_the_path() {
+        let path = Path::new("./src/tests-data/xyz/does-not-exist.xyz");
+        for error in [
+            Trajectory::open(path).unwrap_err(),
+            Trajectory::create(path.join("in-a-missing-directory.xyz")).unwrap_err(),
+        ] {
+            let Error::Io { path: file, error } = &error else {
+                panic!("expected an I/O error, got {error:?}");
+            };
+            assert!(file.starts_with(path));
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        }
+
+        let message = Trajectory::open(path).unwrap_err().to_string();
+        assert!(message.starts_with("`./src/tests-data/xyz/does-not-exist.xyz`: "));
+    }
+
+    #[test]
     fn read_at_out_of_bounds() {
         for path in [
             #[cfg(feature = "xyz")]
