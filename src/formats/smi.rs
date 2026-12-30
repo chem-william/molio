@@ -490,7 +490,9 @@ impl Codec for SMIFormat {
 
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
         if frame.is_empty() {
+            // Without a SMILES in front of it, the name would be read as one
             writeln!(writer)?;
+            return Ok(());
         }
 
         let mut adj_list = vec![Vec::new(); frame.len()];
@@ -1180,6 +1182,26 @@ O.O.O
 
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(EXPECTED_CONTENT, contents);
+    }
+
+    #[test]
+    fn write_frame_without_atoms() {
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(file.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.properties.insert("name", "empty");
+        trajectory.write(&frame).unwrap();
+        frame.add_atom(Atom::new("C"), [0.0; 3]);
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        // the name of the first frame is not there to be read as a SMILES
+        let contents = std::fs::read_to_string(file.path()).unwrap();
+        assert_eq!(contents, "\nC\tempty\n");
+        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        assert_eq!(trajectory.len(), 1);
+        assert_eq!(trajectory.read_at(0).unwrap().len(), 1);
     }
 
     #[test]
