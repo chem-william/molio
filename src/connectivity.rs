@@ -104,9 +104,14 @@ impl Connectivity {
         self.bonds.entry(Bond::new(i, j)).or_insert(bond_order);
     }
 
-    /// Remove a bond between the atoms `i` and `j`
-    pub fn remove_bond(&mut self, i: usize, j: usize) {
-        self.bonds.remove(&Bond::new(i, j));
+    /// Remove the bond between the atoms `i` and `j`, and return its bond
+    /// order if they were bonded
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Option<BondOrder> {
+        // `Bond::new` panics for a bond between an atom and itself
+        if i == j {
+            return None;
+        }
+        self.bonds.remove(&Bond::new(i, j))
     }
 
     /// Get the bond order of the bond between `i` and `j`, if they are bonded
@@ -161,12 +166,13 @@ mod tests {
         assert_eq!(connectivity.bonds.len(), 3);
 
         // Remove a bond
-        connectivity.remove_bond(1, 2);
+        assert_eq!(connectivity.remove_bond(2, 1), Some(BondOrder::Single));
         assert_eq!(connectivity.bonds.len(), 2);
         assert!(!connectivity.bonds.contains_key(&Bond::new(1, 2)));
 
         // Removing a non-existent bond should do nothing
-        connectivity.remove_bond(1, 2);
+        assert_eq!(connectivity.remove_bond(1, 2), None);
+        assert_eq!(connectivity.remove_bond(3, 3), None);
         assert_eq!(connectivity.bonds.len(), 2);
     }
 

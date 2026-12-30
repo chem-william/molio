@@ -261,12 +261,22 @@ impl Frame {
         self.topology.add_bond(i, j, bond_order)
     }
 
-    /// Remove the bond between the atoms at index `i` and `j`, if any.
+    /// Removes the bond between the atoms at index `i` and `j` and returns
+    /// its [`BondOrder`], or returns `None` if there is no bond between them.
     ///
-    /// # Errors
+    /// ```
+    /// use molio::{Atom, BondOrder, Frame};
     ///
-    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<()> {
+    /// let mut frame = Frame::new();
+    /// frame.add_atom(Atom::new("C"), [0.0; 3]);
+    /// frame.add_atom(Atom::new("O"), [1.2, 0.0, 0.0]);
+    /// frame.add_bond(0, 1, BondOrder::Triple)?;
+    ///
+    /// assert_eq!(frame.remove_bond(1, 0), Some(BondOrder::Triple));
+    /// assert_eq!(frame.remove_bond(1, 0), None);
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Option<BondOrder> {
         self.topology.remove_bond(i, j)
     }
 
@@ -444,15 +454,15 @@ mod tests {
         frame.add_bond(1, 2, BondOrder::Single).unwrap();
         assert_eq!(angles(&frame), [Angle::new(0, 1, 2)]);
 
-        frame.remove_bond(1, 0).unwrap();
+        assert_eq!(frame.remove_bond(1, 0), Some(BondOrder::Single));
         assert_eq!(
             frame.topology().bonds().collect::<Vec<_>>(),
             [(Bond::new(1, 2), BondOrder::Single)]
         );
         assert!(angles(&frame).is_empty());
 
-        assert!(frame.remove_bond(0, 3).is_err());
-        assert!(frame.remove_bond(1, 1).is_err());
+        assert_eq!(frame.remove_bond(0, 3), None);
+        assert_eq!(frame.remove_bond(1, 1), None);
     }
 
     #[test]

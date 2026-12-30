@@ -273,15 +273,10 @@ impl Topology {
         Ok(())
     }
 
-    /// Removes the bond between the atoms at index `i` and `j`, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
-    pub fn remove_bond(&mut self, i: usize, j: usize) -> Result<()> {
-        self.check_bond_indices(i, j)?;
-        self.connect.remove_bond(i, j);
-        Ok(())
+    /// Removes the bond between the atoms at index `i` and `j` and returns
+    /// its [`BondOrder`], or returns `None` if there is no bond between them.
+    pub fn remove_bond(&mut self, i: usize, j: usize) -> Option<BondOrder> {
+        self.connect.remove_bond(i, j)
     }
 
     /// Returns the [`BondOrder`] of the bond between the atoms at index `i`
@@ -441,18 +436,17 @@ mod tests {
         // Add a bond
         assert!(topology.add_bond(0, 1, BondOrder::Single).is_ok());
 
-        // Removing an existing bond should succeed
-        assert!(topology.remove_bond(0, 1).is_ok());
+        // Removing an existing bond returns its order
+        assert_eq!(topology.remove_bond(1, 0), Some(BondOrder::Single));
 
         // Bond should no longer exist
         assert_eq!(topology.bond_order(0, 1), None);
 
-        // Removing a non-existent bond should still return Ok
-        assert!(topology.remove_bond(0, 1).is_ok());
+        // There is nothing to remove without a bond
+        assert_eq!(topology.remove_bond(0, 1), None);
 
-        // Removing an out-of-bounds bond should fail
-        let result = topology.remove_bond(0, 2);
-        assert!(result.is_err());
+        // An atom that is out of bounds has no bonds
+        assert_eq!(topology.remove_bond(0, 2), None);
     }
 
     #[test]
@@ -651,7 +645,7 @@ mod tests {
         topology.add_bond(0, 1, BondOrder::Single).unwrap();
 
         assert!(topology.add_bond(0, 0, BondOrder::Single).is_err());
-        assert!(topology.remove_bond(1, 1).is_err());
+        assert_eq!(topology.remove_bond(1, 1), None);
         assert_eq!(topology.bond_order(0, 0), None);
 
         // the existing bond is untouched
