@@ -1,5 +1,5 @@
 use criterion::{Criterion, criterion_group, criterion_main};
-use molio::Trajectory;
+use molio::TrajectoryReader;
 use std::hint::black_box;
 use std::path::Path;
 
@@ -8,7 +8,7 @@ fn criterion_benchmark(c: &mut Criterion) {
     let tng_path = Path::new("./src/tests-data/tng/1aki.tng");
     c.bench_function("read 1aki.tng", |b| {
         b.iter(|| {
-            let trajectory = Trajectory::open(tng_path).unwrap();
+            let trajectory = TrajectoryReader::open(tng_path).unwrap();
             black_box(trajectory.map(|frame| frame.unwrap().len()).sum::<usize>())
         });
     });

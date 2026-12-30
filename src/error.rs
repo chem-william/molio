@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 ///
 #[cfg_attr(feature = "xyz", doc = "```")]
 #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
-/// use molio::{Error, Trajectory};
+/// use molio::{Error, TrajectoryReader};
 ///
-/// let mut reader = Trajectory::open("./src/tests-data/xyz/bad_extended.xyz")?;
+/// let mut reader = TrajectoryReader::open("./src/tests-data/xyz/bad_extended.xyz")?;
 /// match reader.read() {
 ///     Err(Error::Decode { frame, message, .. }) => {
 ///         assert_eq!(frame, Some(0));

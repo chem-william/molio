@@ -1416,7 +1416,7 @@ mod tests {
         atom::Atom,
         bond::Bond,
         frame::Frame,
-        trajectory::Trajectory,
+        trajectory::{TrajectoryReader, TrajectoryWriter},
         unit_cell::{CellShape, UnitCell},
     };
 
@@ -1434,7 +1434,7 @@ mod tests {
     #[test]
     fn read_files_in_netcdf_format() {
         let path = Path::new("./src/tests-data/netcdf/water.nc");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         assert_eq!(frame.len(), 297);
@@ -1459,7 +1459,7 @@ mod tests {
     #[test]
     fn read_more_than_one_frame() {
         let path = Path::new("./src/tests-data/netcdf/water.nc");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         trajectory.read().unwrap().unwrap();
         trajectory.read().unwrap().unwrap();
         let mut frame = trajectory.read().unwrap().unwrap();
@@ -1502,7 +1502,7 @@ mod tests {
     #[test]
     fn no_cell() {
         let path = Path::new("./src/tests-data/netcdf/no-cell.nc");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         assert_eq!(frame.len(), 1989);
@@ -1516,7 +1516,7 @@ mod tests {
     #[test]
     fn read_topology() {
         let path = Path::new("./src/tests-data/amber/7OAP_BA4_dry.nc");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 500);
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4931);
@@ -1581,14 +1581,18 @@ mod tests {
     fn read_topology_no_atomic_number() {
         // the file uses hydrogen mass repartitioning, so the masses alone do not give the elements
         let path = Path::new("./src/tests-data/amber/7OAP_BA4_dry_no_atomic_number.nc");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 500);
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4931);
 
         // the same system, with the atomic numbers
         let path = Path::new("./src/tests-data/amber/7OAP_BA4_dry.nc");
-        let reference = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let reference = TrajectoryReader::open(path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .unwrap();
         assert_eq!(reference.len(), 4931);
 
         for (i, (atom, expected)) in frame.iter().zip(reference.iter()).enumerate() {
@@ -1618,7 +1622,7 @@ mod tests {
         }
         writer.close().unwrap();
 
-        let error = Trajectory::open(file.path()).unwrap().read_at(0);
+        let error = TrajectoryReader::open(file.path()).unwrap().read_at(0);
         assert_eq!(
             error.unwrap_err().message(),
             "expected three values in the 'cell_lengths' variable"
@@ -1643,7 +1647,7 @@ mod tests {
         writer.write_record_f32("time", 0, &[1.0]).unwrap();
         writer.close().unwrap();
 
-        let error = Trajectory::open(file.path()).unwrap().read_at(0);
+        let error = TrajectoryReader::open(file.path()).unwrap().read_at(0);
         let message = error.unwrap_err().to_string();
         assert!(message.contains("for the 2000000000 atoms"), "{message}");
     }
@@ -1681,13 +1685,13 @@ WAT HYD
         let trajectory = directory.path().join("test.nc");
         let mut frame = Frame::new();
         frame.resize(2).unwrap();
-        let mut writer = Trajectory::create(&trajectory).unwrap();
+        let mut writer = TrajectoryWriter::create(&trajectory).unwrap();
         writer.write(&frame).unwrap();
         writer.finish().unwrap();
 
         let read = |topology: &str| {
             std::fs::write(trajectory.with_extension("parm7"), topology).unwrap();
-            Trajectory::open(&trajectory).unwrap().read_at(0)
+            TrajectoryReader::open(&trajectory).unwrap().read_at(0)
         };
         let frame = read(TOPOLOGY).unwrap();
         assert_eq!(frame[0].name, "O");
@@ -1816,7 +1820,7 @@ WAT HYD
     #[test]
     fn scale_factor() {
         let path = Path::new("./src/tests-data/netcdf/scaled_traj.nc");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 26);
 
         let frame = trajectory.read_at(12).unwrap();
@@ -1922,11 +1926,14 @@ WAT HYD
         frame.add_atom_with_velocity(Atom::new("O"), [0.0; 3], [1.0, 2.0, 3.0]);
 
         let file = Builder::new().suffix(".nc").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();
         trajectory.finish().unwrap();
 
-        let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+        let frame = TrajectoryReader::open(file.path())
+            .unwrap()
+            .read_at(0)
+            .unwrap();
         assert_eq!(frame.velocities(), Some([[1.0, 2.0, 3.0]].as_slice()));
     }
 
@@ -1935,11 +1942,11 @@ WAT HYD
         let mut frame = generate_frame();
         frame.properties.insert("time", 3);
         let file = Builder::new().suffix(".nc").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();
         trajectory.finish().unwrap();
 
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.properties["time"], 3.0.into());
     }
@@ -1952,12 +1959,12 @@ WAT HYD
             .suffix(".nc")
             .tempfile()
             .unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         trajectory.write(&frame).unwrap();
         trajectory.write(&frame).unwrap();
         drop(trajectory);
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         check_frame(&trajectory.read().unwrap().unwrap());
         check_frame(&trajectory.read().unwrap().unwrap());
     }
@@ -1972,16 +1979,16 @@ WAT HYD
             .unwrap();
 
         {
-            let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+            let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
             trajectory.write(&frame).unwrap();
         }
 
         {
-            let mut trajectory = Trajectory::append(named_tmpfile.path()).unwrap();
+            let mut trajectory = TrajectoryWriter::append(named_tmpfile.path()).unwrap();
             trajectory.write(&frame).unwrap();
         }
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 2);
         check_frame(&trajectory.read().unwrap().unwrap());
         check_frame(&trajectory.read().unwrap().unwrap());
@@ -2004,11 +2011,11 @@ WAT HYD
             let path = directory.path().join(name);
             std::fs::write(&path, &original).unwrap();
 
-            let mut trajectory = Trajectory::open(&path).unwrap();
+            let mut trajectory = TrajectoryReader::open(&path).unwrap();
             let size = trajectory.len();
             let expected = trajectory.read_at(1).unwrap();
 
-            let mut trajectory = Trajectory::append(&path).unwrap();
+            let mut trajectory = TrajectoryWriter::append(&path).unwrap();
             assert!(trajectory.write(&Frame::new()).is_err()); // wrong number of atoms
             trajectory.write(&expected).unwrap();
             trajectory.finish().unwrap();
@@ -2018,7 +2025,10 @@ WAT HYD
             assert_eq!(appended[4..8], (size as u32 + 1).to_be_bytes());
             assert!(appended[8..original.len()] == original[8..]);
 
-            let frame = Trajectory::open(&path).unwrap().read_at(size).unwrap();
+            let frame = TrajectoryReader::open(&path)
+                .unwrap()
+                .read_at(size)
+                .unwrap();
             let time = |frame: &Frame| frame.properties.get("time").unwrap().as_double().unwrap();
             let velocities = |frame: &Frame| {
                 frame
@@ -2061,7 +2071,7 @@ WAT HYD
         writer.set_def(&data_set, Version::Classic, 0).unwrap();
         writer.close().unwrap();
 
-        let mut trajectory = Trajectory::append(&path).unwrap();
+        let mut trajectory = TrajectoryWriter::append(&path).unwrap();
         trajectory.write(&generate_frame()).unwrap();
         trajectory.finish().unwrap();
 
@@ -2079,7 +2089,7 @@ WAT HYD
         // wrong magic number, truncated header and truncated frames
         for content in [&original[1..], &original[..400], &original[..100_000]] {
             std::fs::write(&path, content).unwrap();
-            assert!(Trajectory::append(&path).is_err());
+            assert!(TrajectoryWriter::append(&path).is_err());
             assert!(std::fs::read(&path).unwrap() == content);
         }
     }
@@ -2089,10 +2099,10 @@ WAT HYD
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("new.nc");
 
-        let mut trajectory = Trajectory::append(&path).unwrap();
+        let mut trajectory = TrajectoryWriter::append(&path).unwrap();
         trajectory.write(&generate_frame()).unwrap();
         trajectory.finish().unwrap();
-        assert_eq!(Trajectory::open(&path).unwrap().len(), 1);
+        assert_eq!(TrajectoryReader::open(&path).unwrap().len(), 1);
     }
 
     #[test]
@@ -2105,12 +2115,12 @@ WAT HYD
             .unwrap();
 
         {
-            let mut trajectory = Trajectory::append(named_tmpfile.path()).unwrap();
+            let mut trajectory = TrajectoryWriter::append(named_tmpfile.path()).unwrap();
             trajectory.write(&frame).unwrap();
             trajectory.write(&frame).unwrap();
         }
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 2);
         check_frame(&trajectory.read().unwrap().unwrap());
         check_frame(&trajectory.read().unwrap().unwrap());
@@ -2121,7 +2131,7 @@ WAT HYD
     #[test]
     fn rst_water() {
         let path = Path::new("./src/tests-data/netcdf/water.ncrst");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();

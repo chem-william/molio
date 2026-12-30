@@ -314,22 +314,22 @@ mod tests {
 
     use assert_approx_eq::assert_approx_eq;
 
-    use crate::{bond::Bond, error::Error, trajectory::Trajectory, unit_cell::CellShape};
+    use crate::{bond::Bond, error::Error, trajectory::TrajectoryReader, unit_cell::CellShape};
 
     #[test]
     fn missing_or_empty_file() {
-        let error = Trajectory::open("does-not-exist.tng").unwrap_err();
+        let error = TrajectoryReader::open("does-not-exist.tng").unwrap_err();
         assert!(matches!(error, Error::Io { .. }), "{error}");
 
         let file = tempfile::Builder::new().suffix(".tng").tempfile().unwrap();
-        let error = Trajectory::open(file.path()).unwrap_err().to_string();
+        let error = TrajectoryReader::open(file.path()).unwrap_err().to_string();
         assert!(error.contains("is empty"), "{error}");
     }
 
     #[test]
     fn read_files() {
         let path = Path::new("./src/tests-data/tng/example.tng");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 10);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn read_cell() {
         let path = Path::new("./src/tests-data/tng/water.tng");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 29700);
 
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn read_triclinic_cell() {
         let path = Path::new("./src/tests-data/tng/1vln-triclinic.tng");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 14520);
 
@@ -395,11 +395,11 @@ mod tests {
     #[test]
     fn read_velocities() {
         let path = Path::new("./src/tests-data/tng/1aki.tng");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 6);
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 38376);
-        assert_eq!(frame.frame_index(), 0);
+        assert_eq!(frame.index(), Some(0));
         assert_eq!(
             frame
                 .properties
@@ -431,7 +431,7 @@ mod tests {
 
         let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 38376);
-        assert_eq!(frame.frame_index(), 5);
+        assert_eq!(frame.index(), Some(5));
         assert_eq!(
             frame
                 .properties
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn read_topology() {
         let path = Path::new("./src/tests-data/tng/example.tng");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         let topology = frame.topology();
 
@@ -507,11 +507,11 @@ mod tests {
     fn non_consecutive_frame_indices() {
         // cf https://github.com/chemfiles/chemfiles/issues/242
         let path = Path::new("./src/tests-data/tng/cobrotoxin.tng");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 3);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.frame_index(), 0);
+        assert_eq!(frame.index(), Some(0));
         assert_eq!(
             frame
                 .properties
@@ -528,7 +528,7 @@ mod tests {
         );
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.frame_index(), 1);
+        assert_eq!(frame.index(), Some(1));
         assert_eq!(
             frame
                 .properties
@@ -545,7 +545,7 @@ mod tests {
         );
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.frame_index(), 2);
+        assert_eq!(frame.index(), Some(2));
         assert_eq!(
             frame
                 .properties

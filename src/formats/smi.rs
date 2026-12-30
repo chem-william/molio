@@ -677,28 +677,32 @@ impl Codec for SMIFormat {
 #[cfg(test)]
 mod tests {
     use crate::{
-        atom::Atom, bond::BondOrder, frame::Frame, property::Property, trajectory::Trajectory,
+        atom::Atom,
+        bond::BondOrder,
+        frame::Frame,
+        property::Property,
+        trajectory::{TrajectoryReader, TrajectoryWriter},
     };
     use std::{hint::black_box, path::Path};
 
     #[test]
     fn check_nsteps() {
         let path = Path::new("./src/tests-data/smi/test.smi");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 6);
     }
 
     #[test]
     fn check_nsteps_with_newlines() {
         let path = Path::new("./src/tests-data/smi/spaces.smi");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 8);
     }
 
     #[test]
     fn read_next_frame() {
         let path = Path::new("./src/tests-data/smi/test.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         // Check to make sure things aren't exploding
         // reading: C1CC2C1CC2
@@ -729,7 +733,7 @@ mod tests {
     #[test]
     fn read_specific_step() {
         let path = Path::new("./src/tests-data/smi/test.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
@@ -748,7 +752,7 @@ mod tests {
     #[test]
     fn read_specific_step_with_whitespace() {
         let path = Path::new("./src/tests-data/smi/spaces.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read_at(1).unwrap();
         assert_eq!(frame.len(), 6);
         let topology = frame.topology();
@@ -767,7 +771,7 @@ mod tests {
 
         // Check that calling trajectory.read() repeatedly is the same as frame.read_at()
         let path = Path::new("./src/tests-data/smi/spaces.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         trajectory.read().unwrap().unwrap();
         trajectory.read().unwrap().unwrap();
@@ -787,7 +791,7 @@ mod tests {
     #[test]
     fn read_entire_file() {
         let path = Path::new("./src/tests-data/smi/rdkit_problems.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 66);
 
         let mut frame = Frame::new();
@@ -802,7 +806,7 @@ mod tests {
     #[test]
     fn check_parsing_results() {
         let path = Path::new("./src/tests-data/smi/details.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -816,7 +820,7 @@ mod tests {
     #[test]
     fn ugly_smiles_strings() {
         let path = Path::new("./src/tests-data/smi/ugly.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 3);
 
         // C1(CC1CC1CC1)
@@ -865,7 +869,7 @@ mod tests {
     #[test]
     fn rdkit_problems() {
         let path = Path::new("./src/tests-data/smi/rdkit_problems.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 66);
 
         // C1CC2C1CC2
@@ -910,7 +914,7 @@ mod tests {
     #[test]
     fn chirality() {
         let path = Path::new("./src/tests-data/smi/chiral.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(
@@ -947,7 +951,7 @@ mod tests {
     #[test]
     fn other_tests() {
         let path = Path::new("./src/tests-data/smi/test.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         trajectory.read().unwrap().unwrap();
         let mut frame = trajectory.read().unwrap().unwrap();
 
@@ -970,7 +974,7 @@ mod tests {
     #[test]
     fn issue_303() {
         let path = Path::new("./src/tests-data/smi/issue_303.smi");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         // In issue 303 (from the original c++ chemfiles lib), this failed due to the "%11" marker
         trajectory.read().unwrap().unwrap();
@@ -1011,7 +1015,7 @@ mod tests {
             ),
         ] {
             let path = format!("./src/tests-data/smi/{file}.smi");
-            let mut trajectory = Trajectory::open(path).unwrap();
+            let mut trajectory = TrajectoryReader::open(path).unwrap();
             let error = trajectory.read().unwrap_err().to_string();
             assert!(error.contains(message), "{file}: {error}");
         }
@@ -1021,7 +1025,7 @@ mod tests {
     fn read_smiles(smiles: &str) -> crate::Result<Frame> {
         let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(file.path(), smiles).unwrap();
-        Trajectory::open(file.path()).unwrap().read_at(0)
+        TrajectoryReader::open(file.path()).unwrap().read_at(0)
     }
 
     #[test]
@@ -1077,7 +1081,7 @@ mod tests {
     fn reading_ends_after_a_malformed_smiles() {
         let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(file.path(), "C(((\nCC\n").unwrap();
-        let trajectory = Trajectory::open(file.path()).unwrap();
+        let trajectory = TrajectoryReader::open(file.path()).unwrap();
         let sizes: Vec<_> = trajectory.map(|f| f.ok().map(|f| f.len())).collect();
         assert_eq!(sizes, [None, Some(2)]);
     }
@@ -1091,7 +1095,7 @@ mod tests {
         frame.add_atom(atom, [0.0; 3]);
 
         let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
         trajectory.write(&frame).unwrap();
         trajectory.finish().unwrap();
         assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "C\n");
@@ -1116,7 +1120,7 @@ O.O.O
             .suffix(".smi")
             .tempfile()
             .unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         let mut frame = Frame::new();
         for _ in 0..5 {
             frame.add_atom(Atom::new("C"), [0.0, 0.0, 0.0]);
@@ -1222,7 +1226,7 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
 ";
         let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(input.path(), SMILES).unwrap();
-        let mut reader = Trajectory::open(input.path()).unwrap();
+        let mut reader = TrajectoryReader::open(input.path()).unwrap();
 
         // the direction is the one from the atom with the lower index
         let frame = reader.read_at(1).unwrap();
@@ -1240,7 +1244,7 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         );
 
         let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut writer = Trajectory::create(output.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(output.path()).unwrap();
         reader.rewind();
         let frames: Vec<Frame> = reader.map(Result::unwrap).collect();
         assert_eq!(frames.len(), 5);
@@ -1249,7 +1253,7 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         }
         writer.finish().unwrap();
 
-        let reread = Trajectory::open(output.path()).unwrap();
+        let reread = TrajectoryReader::open(output.path()).unwrap();
         for (frame, reread) in frames.iter().zip(reread) {
             assert!(
                 reread
@@ -1264,7 +1268,7 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
     #[test]
     fn write_hydrogen_in_brackets() {
         let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut writer = Trajectory::create(file.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(file.path()).unwrap();
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("H"), [0.0; 3]);
         frame.add_atom(Atom::new("H"), [0.0; 3]);
@@ -1273,7 +1277,10 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         writer.finish().unwrap();
 
         assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "[H][H]\n");
-        let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+        let frame = TrajectoryReader::open(file.path())
+            .unwrap()
+            .read_at(0)
+            .unwrap();
         assert_eq!(frame.len(), 2);
     }
 
@@ -1282,10 +1289,13 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         const SMILES: &str = "[O-2].[O-].[Na+].[Fe+3]\n";
         let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(input.path(), SMILES).unwrap();
-        let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+        let frame = TrajectoryReader::open(input.path())
+            .unwrap()
+            .read_at(0)
+            .unwrap();
 
         let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut writer = Trajectory::create(output.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(output.path()).unwrap();
         writer.write(&frame).unwrap();
         writer.finish().unwrap();
         assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
@@ -1297,12 +1307,15 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         const SMILES: &str = "[13C].[Po].[210Po]\n";
         let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(input.path(), SMILES).unwrap();
-        let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+        let frame = TrajectoryReader::open(input.path())
+            .unwrap()
+            .read_at(0)
+            .unwrap();
         let masses: Vec<_> = frame.iter().map(|atom| atom.mass).collect();
         assert_eq!(masses, [13.0, 209.0, 210.0]);
 
         let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut writer = Trajectory::create(output.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(output.path()).unwrap();
         writer.write(&frame).unwrap();
         writer.finish().unwrap();
         assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
@@ -1311,7 +1324,7 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
     #[test]
     fn write_frame_without_atoms() {
         let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.properties.insert("name", "empty");
@@ -1323,7 +1336,7 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         // the name of the first frame is not there to be read as a SMILES
         let contents = std::fs::read_to_string(file.path()).unwrap();
         assert_eq!(contents, "\nC\tempty\n");
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         assert_eq!(trajectory.read_at(0).unwrap().len(), 1);
     }
@@ -1341,8 +1354,8 @@ C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
         std::fs::write(input.path(), SMILES).unwrap();
 
         let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
-        let mut writer = Trajectory::create(output.path()).unwrap();
-        for frame in Trajectory::open(input.path()).unwrap() {
+        let mut writer = TrajectoryWriter::create(output.path()).unwrap();
+        for frame in TrajectoryReader::open(input.path()).unwrap() {
             writer.write(&frame.unwrap()).unwrap();
         }
         writer.finish().unwrap();
