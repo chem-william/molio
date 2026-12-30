@@ -47,12 +47,6 @@ pub enum Property {
     VectorXD(Vec<f64>),
 }
 
-impl Default for Property {
-    fn default() -> Self {
-        Property::Bool(false)
-    }
-}
-
 impl From<bool> for Property {
     fn from(value: bool) -> Self {
         Property::Bool(value)
