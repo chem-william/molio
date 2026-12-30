@@ -400,13 +400,17 @@ mod tests {
     use tempfile::Builder;
 
     use crate::{
-        atom::Atom, bond::BondOrder, frame::Frame, property::Property, trajectory::Trajectory,
+        atom::Atom,
+        bond::BondOrder,
+        frame::Frame,
+        property::Property,
+        trajectory::{TrajectoryReader, TrajectoryWriter},
     };
 
     #[test]
     fn check_nsteps_aspirin() {
         let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
 
         assert_eq!(trajectory.len(), 1);
     }
@@ -414,7 +418,7 @@ mod tests {
     #[test]
     fn check_nsteps_kinases() {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
 
         assert_eq!(trajectory.len(), 6);
     }
@@ -422,7 +426,7 @@ mod tests {
     #[test]
     fn read_next_step() {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 47);
 
@@ -445,7 +449,7 @@ mod tests {
     #[test]
     fn read_specific_step() {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let mut frame = trajectory.read_at(3).unwrap();
 
         let mut positions = frame.positions();
@@ -474,7 +478,7 @@ mod tests {
     #[test]
     fn read_whole_file() {
         let path = Path::new("./src/tests-data/sdf/kinases.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 6);
 
         let mut frame = Frame::new();
@@ -495,7 +499,7 @@ mod tests {
     #[test]
     fn read_various_file_properties() {
         let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         let frame = trajectory.read().unwrap().unwrap();
         let prop = frame.properties.get("PUBCHEM_COMPOUND_CID").unwrap();
@@ -515,7 +519,7 @@ mod tests {
     #[test]
     fn read_name() {
         let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         let frame = trajectory.read().unwrap().unwrap();
         let name = frame.properties.get("name").unwrap();
@@ -525,15 +529,15 @@ mod tests {
     #[test]
     fn round_trip_read_write_read() {
         let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
-        let mut writer = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         writer.write(&frame).unwrap();
         writer.finish().unwrap();
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let reread = trajectory.read().unwrap().unwrap();
         assert_eq!(reread.len(), frame.len());
         assert_eq!(reread.properties.get("name").unwrap().expect_str(), "2244");
@@ -543,7 +547,7 @@ mod tests {
     #[test]
     fn read_charges() {
         let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
 
         let frame = trajectory.read().unwrap().unwrap();
 
@@ -563,7 +567,11 @@ mod tests {
     #[test]
     fn read_bond_orders() {
         let path = Path::new("./src/tests-data/sdf/aspirin.sdf");
-        let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let frame = TrajectoryReader::open(path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .unwrap();
         let topology = frame.topology();
 
         let orders: Vec<_> = topology.bonds().map(|(_, order)| order).collect();
@@ -574,7 +582,11 @@ mod tests {
         assert_eq!(topology.bond_order(2, 10), Some(BondOrder::Double));
 
         let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
-        let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
+        let frame = TrajectoryReader::open(path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .unwrap();
         let topology = frame.topology();
 
         assert_eq!(topology.bond_order(0, 4), Some(BondOrder::Single));
@@ -586,7 +598,7 @@ mod tests {
     #[should_panic(expected = "atom line is too small for SDF")]
     fn too_small_atom_line() {
         let path = Path::new("./src/tests-data/sdf/bad-atom-line.sdf");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         trajectory.read().unwrap().unwrap();
     }
 
@@ -594,14 +606,14 @@ mod tests {
     #[should_panic(expected = "could not parse bond count")]
     fn bad_counts_line() {
         let path = Path::new("./src/tests-data/sdf/count-line-not-numbers.sdf");
-        let _trajectory = Trajectory::open(path).unwrap();
+        let _trajectory = TrajectoryReader::open(path).unwrap();
     }
 
     #[test]
     #[should_panic(expected = "counts line must have at least 10 characters")]
     fn count_line_too_short() {
         let path = Path::new("./src/tests-data/sdf/count-line-too-short.sdf");
-        let _trajectory = Trajectory::open(path).unwrap();
+        let _trajectory = TrajectoryReader::open(path).unwrap();
     }
 
     #[test]
@@ -626,13 +638,13 @@ mod tests {
                 "\n\n\n  2  1  0  0  0  0  0999 V2000\n{ATOM}\n{atom}\n{bond}\nM  END\n$$$$\n"
             );
             std::fs::write(file.path(), content).unwrap();
-            let mut trajectory = Trajectory::open(file.path()).unwrap();
+            let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
             let error = trajectory.read().unwrap_err().to_string();
             assert!(error.contains(message), "{atom}, {bond}: {error}");
         }
 
         std::fs::write(file.path(), "\n\n\n  é  1  0  0  0\n").unwrap();
-        let error = Trajectory::open(file.path()).unwrap_err().to_string();
+        let error = TrajectoryReader::open(file.path()).unwrap_err().to_string();
         assert!(error.contains("expected a value in columns"), "{error}");
     }
 
@@ -642,7 +654,10 @@ mod tests {
             "\n\n\n  0  0  0  0  0  0  0999 V2000\nM  END\n> <bad\n1\n\n> <good>\n2\n\n$$$$\n";
         let file = Builder::new().suffix(".sdf").tempfile().unwrap();
         std::fs::write(file.path(), content).unwrap();
-        let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+        let frame = TrajectoryReader::open(file.path())
+            .unwrap()
+            .read_at(0)
+            .unwrap();
         assert_eq!(frame.properties["good"].expect_str(), "2");
         assert!(!frame.properties.contains_key("bad"));
     }
@@ -655,22 +670,22 @@ mod tests {
         let content = format!("\n{HEADER}> <a>\n $$$$\nb\nc\nd\ne\n\n$$$$\n");
         let file = Builder::new().suffix(".sdf").tempfile().unwrap();
         std::fs::write(file.path(), content).unwrap();
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.properties["a"].expect_str(), " $$$$\nb\nc\nd\ne");
 
-        let mut writer = Trajectory::create(file.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(file.path()).unwrap();
         writer.write(&frame).unwrap();
         writer.finish().unwrap();
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         assert_eq!(trajectory.read_at(0).unwrap().properties, frame.properties);
 
         // at the start of a line, it ends the molecule
         let content = format!("first\n{HEADER}> <a>\n$$$$\nsecond\n{HEADER}$$$$\n");
         std::fs::write(file.path(), content).unwrap();
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         assert_eq!(trajectory.len(), 2);
         let frame = trajectory.read_at(0).unwrap();
         assert_eq!(frame.properties["name"].expect_str(), "first");
@@ -690,11 +705,14 @@ mod tests {
         ] {
             let mut frame = Frame::new();
             frame.properties.insert("name", name);
-            let mut trajectory = Trajectory::create(file.path()).unwrap();
+            let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
             trajectory.write(&frame).unwrap();
             trajectory.finish().unwrap();
 
-            let frame = Trajectory::open(file.path()).unwrap().read_at(0).unwrap();
+            let frame = TrajectoryReader::open(file.path())
+                .unwrap()
+                .read_at(0)
+                .unwrap();
             let name = frame.properties.get("name").map(Property::expect_str);
             assert_eq!(name, expected);
         }
@@ -777,7 +795,7 @@ $$$$
             .unwrap();
 
         // Write the expected content into the temp file
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.add_atom(Atom::with_symbol("A", "O"), [1.0, 2.0, 3.0]);
@@ -834,7 +852,7 @@ $$$$
 
         // we have to check the properties separately as Properties is a HashMap thus
         // unordered
-        let mut read_trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut read_trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let last_frame = read_trajectory.read_at(5).unwrap();
         // properties are indiscriminately encoded as strings
         assert_eq!(
@@ -880,11 +898,11 @@ $$$$
         frame.properties.insert("vector", vector.clone());
 
         let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         trajectory.write(&frame).unwrap();
         trajectory.finish().unwrap();
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let read = trajectory.read().unwrap().unwrap();
         for (name, property) in [("matrix", matrix), ("vector", vector)] {
             let value = read.properties[name].expect_str();
@@ -898,7 +916,7 @@ $$$$
     #[test]
     fn reject_too_big_coordinates() {
         let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
 
         // the last two only get too long when rounded to four decimals
         for value in [100_000.0, -10_000.0, 99_999.999_96, -9_999.999_96] {
@@ -915,7 +933,7 @@ $$$$
         trajectory.finish().unwrap();
 
         // nothing was written for the rejected frames
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.positions(), [position]);
@@ -936,7 +954,7 @@ $$$$
         }
 
         let named_tmpfile = Builder::new().suffix(".sdf").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         for bad_frame in [too_many_atoms, too_many_bonds] {
             let error = trajectory.write(&bad_frame).unwrap_err().to_string();
             assert!(error.contains("more than 999 atoms or bonds"), "{error}");
@@ -945,7 +963,7 @@ $$$$
         trajectory.finish().unwrap();
 
         // nothing was written for the rejected frames
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         assert_eq!(trajectory.read().unwrap().unwrap().len(), 999);
     }

@@ -33,12 +33,12 @@ This project is heavily inspired by [`chemfiles`](https://github.com/chemfiles/c
 
 ```rust
 use std::path::Path;
-use molio::Trajectory;
+use molio::TrajectoryReader;
 
 fn main() -> molio::Result<()> {
     // Open a trajectory file
     let path = Path::new("./src/tests-data/xyz/extended.xyz");
-    let mut trajectory = Trajectory::open(path)?;
+    let mut trajectory = TrajectoryReader::open(path)?;
 
     // Read a specific frame (an error if the index is out of bounds)
     let frame = trajectory.read_at(0)?;
@@ -58,12 +58,12 @@ fn main() -> molio::Result<()> {
 
 ```rust
 use std::path::Path;
-use molio::{Atom, Frame, Trajectory};
+use molio::{Atom, Frame, TrajectoryWriter};
 
 fn main() -> molio::Result<()> {
     // Create a trajectory file for writing
     let path = Path::new("output.xyz");
-    let mut writer = Trajectory::create(path)?;
+    let mut writer = TrajectoryWriter::create(path)?;
 
     // Populate Frame with a single C atom with position [1.0, 2.0, 3.0]
     let mut frame = Frame::new();

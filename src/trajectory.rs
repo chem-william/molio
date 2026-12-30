@@ -24,9 +24,9 @@ use std::path::{Path, PathBuf};
 ///
 #[cfg_attr(feature = "xyz", doc = "```")]
 #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
-/// use molio::Trajectory;
+/// use molio::TrajectoryReader;
 ///
-/// let mut reader = Trajectory::open("./src/tests-data/xyz/extended.xyz")?;
+/// let mut reader = TrajectoryReader::open("./src/tests-data/xyz/extended.xyz")?;
 /// assert_eq!(reader.len(), 3);
 ///
 /// // the first frame is read here, so the loop gets the other two
@@ -91,16 +91,13 @@ impl fmt::Debug for TrajectoryWriter {
     }
 }
 
-/// Factory functions for creating trajectory readers and writers.
-pub struct Trajectory;
-
-impl Trajectory {
+impl TrajectoryReader {
     /// Opens a trajectory file for reading, using format autodetection.
     ///
     /// # Errors
     ///
     /// Returns an error if the file cannot be opened or the format is unknown.
-    pub fn open(path: impl AsRef<Path>) -> Result<TrajectoryReader> {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         Self::open_with_format(path, FormatKind::from_path(path)?)
     }
@@ -113,17 +110,14 @@ impl Trajectory {
     /// [`Error::Decode`] if its content is not valid for the format. The text
     /// formats look for the start of all frames here, so this is also where
     /// they find a frame that is cut short.
-    pub fn open_with_format(
-        path: impl AsRef<Path>,
-        format: FormatKind,
-    ) -> Result<TrajectoryReader> {
+    pub fn open_with_format(path: impl AsRef<Path>, format: FormatKind) -> Result<Self> {
         let path = path.as_ref();
         let strategy = FormatReader::open(path, format)?;
         let size = strategy
             .len()
             .map_err(|error| error.decode(path, format, None))?;
 
-        Ok(TrajectoryReader {
+        Ok(Self {
             path: path.to_path_buf(),
             format,
             size,
@@ -133,80 +127,6 @@ impl Trajectory {
         })
     }
 
-    /// Opens a trajectory file for appending, using format autodetection.
-    ///
-    /// Only the AMBER `NetCDF` trajectory format (`.nc`) supports appending.
-    /// If the file does not exist or is empty, a new file is written.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the format is unknown or does not support
-    /// appending, or if the file is not empty and not a valid AMBER trajectory.
-    pub fn append(path: impl AsRef<Path>) -> Result<TrajectoryWriter> {
-        let path = path.as_ref();
-        Self::append_with_format(path, FormatKind::from_path(path)?)
-    }
-
-    /// Opens a trajectory file for appending with an explicit format.
-    ///
-    /// Only [`FormatKind::Amber`] supports appending. If the file does not
-    /// exist or is empty, a new file is written.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the format does not support appending, or if the
-    /// file is not empty and not a valid AMBER trajectory.
-    pub fn append_with_format(
-        path: impl AsRef<Path>,
-        format: FormatKind,
-    ) -> Result<TrajectoryWriter> {
-        let path = path.as_ref();
-        let strategy = FormatWriter::open(path, format)?;
-
-        Ok(TrajectoryWriter {
-            path: path.to_path_buf(),
-            format,
-            strategy,
-            frame_count: 0,
-            finished: false,
-        })
-    }
-
-    /// Creates a new trajectory file for writing, using format autodetection.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the output file cannot be created or the format is
-    /// unknown.
-    pub fn create(path: impl AsRef<Path>) -> Result<TrajectoryWriter> {
-        let path = path.as_ref();
-        Self::create_with_format(path, FormatKind::from_path(path)?)
-    }
-
-    /// Creates a new trajectory file for writing with an explicit format.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the output file cannot be created or the format
-    /// fails to initialize.
-    pub fn create_with_format(
-        path: impl AsRef<Path>,
-        format: FormatKind,
-    ) -> Result<TrajectoryWriter> {
-        let path = path.as_ref();
-        let strategy = FormatWriter::create(path, format)?;
-
-        Ok(TrajectoryWriter {
-            path: path.to_path_buf(),
-            format,
-            strategy,
-            frame_count: 0,
-            finished: false,
-        })
-    }
-}
-
-impl TrajectoryReader {
     /// Reads the next frame from the trajectory.
     ///
     /// # Errors
@@ -247,9 +167,9 @@ impl TrajectoryReader {
     ///
     #[cfg_attr(feature = "xyz", doc = "```")]
     #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
-    /// use molio::{Error, Trajectory};
+    /// use molio::{Error, TrajectoryReader};
     ///
-    /// let mut reader = Trajectory::open("./src/tests-data/xyz/extended.xyz")?;
+    /// let mut reader = TrajectoryReader::open("./src/tests-data/xyz/extended.xyz")?;
     /// assert_eq!(reader.len(), 3);
     /// assert_eq!(reader.read_at(2)?.len(), 8);
     ///
@@ -308,6 +228,72 @@ impl Iterator for TrajectoryReader {
 }
 
 impl TrajectoryWriter {
+    /// Creates a new trajectory file for writing, using format autodetection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the output file cannot be created or the format is
+    /// unknown.
+    pub fn create(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        Self::create_with_format(path, FormatKind::from_path(path)?)
+    }
+
+    /// Creates a new trajectory file for writing with an explicit format.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the output file cannot be created or the format
+    /// fails to initialize.
+    pub fn create_with_format(path: impl AsRef<Path>, format: FormatKind) -> Result<Self> {
+        let path = path.as_ref();
+        let strategy = FormatWriter::create(path, format)?;
+
+        Ok(Self {
+            path: path.to_path_buf(),
+            format,
+            strategy,
+            frame_count: 0,
+            finished: false,
+        })
+    }
+
+    /// Opens a trajectory file for appending, using format autodetection.
+    ///
+    /// Only the AMBER `NetCDF` trajectory format (`.nc`) supports appending.
+    /// If the file does not exist or is empty, a new file is written.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the format is unknown or does not support
+    /// appending, or if the file is not empty and not a valid AMBER trajectory.
+    pub fn append(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        Self::append_with_format(path, FormatKind::from_path(path)?)
+    }
+
+    /// Opens a trajectory file for appending with an explicit format.
+    ///
+    /// Only [`FormatKind::Amber`] supports appending. If the file does not
+    /// exist or is empty, a new file is written.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the format does not support appending, or if the
+    /// file is not empty and not a valid AMBER trajectory.
+    pub fn append_with_format(path: impl AsRef<Path>, format: FormatKind) -> Result<Self> {
+        let path = path.as_ref();
+        let strategy = FormatWriter::open(path, format)?;
+
+        Ok(Self {
+            path: path.to_path_buf(),
+            format,
+            strategy,
+            frame_count: 0,
+            finished: false,
+        })
+    }
+
     /// Writes a frame to the trajectory.
     ///
     /// # Errors
@@ -375,20 +361,20 @@ mod tests {
     #[test]
     fn test_trajectory_open() {
         let path = PathBuf::from(TEST_XYZ_PATH);
-        let reader = Trajectory::open(&path).unwrap();
+        let reader = TrajectoryReader::open(&path).unwrap();
         assert_eq!(reader.size, 3);
     }
 
     #[test]
     fn test_trajectory_with_format() {
         let path = PathBuf::from(TEST_XYZ_PATH);
-        let reader = Trajectory::open_with_format(&path, FormatKind::Xyz).unwrap();
+        let reader = TrajectoryReader::open_with_format(&path, FormatKind::Xyz).unwrap();
         assert_eq!(reader.size, 3);
     }
 
     #[test]
     fn test_format_errors() {
-        let error = Trajectory::open("file.unknown").unwrap_err();
+        let error = TrajectoryReader::open("file.unknown").unwrap_err();
         assert!(
             matches!(&error, Error::UnknownExtension { path } if path == Path::new("file.unknown"))
         );
@@ -397,11 +383,11 @@ mod tests {
             "can not guess the format of `file.unknown` from its extension"
         );
         assert!(matches!(
-            Trajectory::open("no_extension").unwrap_err(),
+            TrajectoryReader::open("no_extension").unwrap_err(),
             Error::UnknownExtension { .. }
         ));
 
-        let error = Trajectory::append("file.xyz").unwrap_err();
+        let error = TrajectoryWriter::append("file.xyz").unwrap_err();
         assert!(matches!(
             error,
             Error::UnsupportedOperation {
@@ -418,7 +404,7 @@ mod tests {
     #[test]
     #[cfg(not(feature = "pdb"))]
     fn format_without_its_feature() {
-        let error = Trajectory::open("file.PDB").unwrap_err();
+        let error = TrajectoryReader::open("file.PDB").unwrap_err();
         assert!(matches!(
             &error,
             Error::FeatureDisabled { path, feature: "pdb" } if path == Path::new("file.PDB")
@@ -433,8 +419,8 @@ mod tests {
     fn io_errors_have_the_path() {
         let path = Path::new("./src/tests-data/xyz/does-not-exist.xyz");
         for error in [
-            Trajectory::open(path).unwrap_err(),
-            Trajectory::create(path.join("in-a-missing-directory.xyz")).unwrap_err(),
+            TrajectoryReader::open(path).unwrap_err(),
+            TrajectoryWriter::create(path.join("in-a-missing-directory.xyz")).unwrap_err(),
         ] {
             let Error::Io { path: file, error } = &error else {
                 panic!("expected an I/O error, got {error:?}");
@@ -443,7 +429,7 @@ mod tests {
             assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
         }
 
-        let message = Trajectory::open(path).unwrap_err().to_string();
+        let message = TrajectoryReader::open(path).unwrap_err().to_string();
         assert!(message.starts_with("`./src/tests-data/xyz/does-not-exist.xyz`: "));
     }
 
@@ -457,7 +443,7 @@ mod tests {
             #[cfg(feature = "amber")]
             "amber/7OAP_BA4_dry_no_atomic_number.nc",
         ] {
-            let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
+            let mut reader = TrajectoryReader::open(format!("./src/tests-data/{path}")).unwrap();
             let len = reader.len();
             for index in [len, 1000] {
                 let error = reader.read_at(index).unwrap_err();
@@ -482,7 +468,7 @@ mod tests {
             #[cfg(feature = "amber")]
             "amber/7OAP_BA4_dry_no_atomic_number.nc",
         ] {
-            let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
+            let mut reader = TrajectoryReader::open(format!("./src/tests-data/{path}")).unwrap();
             let first = reader.read().unwrap().unwrap();
             let second = reader.read().unwrap();
 
@@ -511,7 +497,7 @@ mod tests {
     #[test]
     fn test_read_at() {
         let path = PathBuf::from(TEST_XYZ_PATH);
-        let mut reader = Trajectory::open(&path).unwrap();
+        let mut reader = TrajectoryReader::open(&path).unwrap();
 
         // Read first frame
         let frame0 = reader.read_at(0).unwrap();
@@ -532,7 +518,7 @@ mod tests {
     #[test]
     fn test_iteration_starts_at_the_current_position() {
         let path = PathBuf::from(TEST_XYZ_PATH);
-        let mut reader = Trajectory::open(&path).unwrap();
+        let mut reader = TrajectoryReader::open(&path).unwrap();
         assert!(!reader.is_empty());
 
         let sizes = |reader: &mut TrajectoryReader| -> Vec<usize> {
@@ -548,7 +534,7 @@ mod tests {
         assert_eq!(sizes(&mut reader), [192, 62, 8]);
 
         let empty = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
-        let mut reader = Trajectory::open(empty.path()).unwrap();
+        let mut reader = TrajectoryReader::open(empty.path()).unwrap();
         assert!(reader.is_empty());
         assert!(reader.next().is_none());
     }
@@ -556,7 +542,7 @@ mod tests {
     #[test]
     fn test_read_continues_after_read_at() {
         let path = PathBuf::from(TEST_XYZ_PATH);
-        let mut reader = Trajectory::open(&path).unwrap();
+        let mut reader = TrajectoryReader::open(&path).unwrap();
         reader.read_at(0).unwrap();
 
         let frame = reader.read().unwrap().unwrap();
@@ -582,7 +568,7 @@ mod tests {
             #[cfg(feature = "amber")]
             "amber/7OAP_BA4_dry_no_atomic_number.nc",
         ] {
-            let mut reader = Trajectory::open(format!("./src/tests-data/{path}")).unwrap();
+            let mut reader = TrajectoryReader::open(format!("./src/tests-data/{path}")).unwrap();
             let first = reader.read_at(0).unwrap();
             let second = reader.read_at(1).unwrap();
             assert_ne!(first.positions(), second.positions(), "{path}");
@@ -599,7 +585,7 @@ mod tests {
         let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
         let content = "1\n\nA 0 0 0\n1\n\nB 0 zz 0\n1\n\nC 0 0 0\n1\n\nD 0 zz 0\n";
         std::fs::write(tmpfile.path(), content).unwrap();
-        let mut reader = Trajectory::open(tmpfile.path()).unwrap();
+        let mut reader = TrajectoryReader::open(tmpfile.path()).unwrap();
 
         let read = |reader: &mut TrajectoryReader| -> Vec<Option<(usize, String)>> {
             // the limit is only reached if the iteration does not end
@@ -619,7 +605,7 @@ mod tests {
     #[test]
     fn test_writer_frame_count() {
         let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
-        let mut writer = Trajectory::create(tmpfile.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(tmpfile.path()).unwrap();
         assert_eq!(writer.frame_count(), 0);
 
         let mut frame = Frame::new();
@@ -633,7 +619,7 @@ mod tests {
     #[cfg(feature = "pdb")]
     fn test_finish_finalizes_once() {
         let tmpfile = tempfile::Builder::new().suffix(".pdb").tempfile().unwrap();
-        let mut writer = Trajectory::create(tmpfile.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
@@ -647,7 +633,7 @@ mod tests {
     #[cfg(feature = "pdb")]
     fn test_drop_finalizes() {
         let tmpfile = tempfile::Builder::new().suffix(".pdb").tempfile().unwrap();
-        let mut writer = Trajectory::create(tmpfile.path()).unwrap();
+        let mut writer = TrajectoryWriter::create(tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
@@ -662,7 +648,7 @@ mod tests {
         let path = PathBuf::from(TEST_XYZ_PATH);
 
         let mut frame = Frame::new();
-        for f in Trajectory::open(&path).unwrap() {
+        for f in TrajectoryReader::open(&path).unwrap() {
             frame = f.unwrap();
         }
         assert_eq!(frame.frame_index(), 2);
@@ -670,7 +656,7 @@ mod tests {
 
     #[test]
     fn test_debug() {
-        let mut reader = Trajectory::open(TEST_XYZ_PATH).unwrap();
+        let mut reader = TrajectoryReader::open(TEST_XYZ_PATH).unwrap();
         reader.read().unwrap();
         assert_eq!(
             format!("{reader:?}"),
@@ -678,7 +664,7 @@ mod tests {
         );
 
         let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
-        let writer = Trajectory::create(tmpfile.path()).unwrap();
+        let writer = TrajectoryWriter::create(tmpfile.path()).unwrap();
         assert_eq!(
             format!("{writer:?}"),
             "TrajectoryWriter { frame_count: 0, finished: false, .. }"

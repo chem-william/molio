@@ -1,9 +1,9 @@
-use molio::Trajectory;
+use molio::TrajectoryReader;
 use std::{env, path::Path};
 
 /// Reads every frame of the trajectory at `path` and returns the total number of atoms.
 fn read_trajectory(path: &Path) -> usize {
-    Trajectory::open(path)
+    TrajectoryReader::open(path)
         .expect("failed to open trajectory")
         .map(|frame| frame.expect("failed to read frame").len())
         .sum()

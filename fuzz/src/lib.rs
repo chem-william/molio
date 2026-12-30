@@ -8,7 +8,7 @@
 
 use std::io::Write;
 
-use molio::{FormatKind, Frame, Trajectory};
+use molio::{FormatKind, Frame, TrajectoryReader, TrajectoryWriter};
 use tempfile::NamedTempFile;
 
 /// Reading only the first frames keeps malformed input from timing out.
@@ -24,7 +24,7 @@ const MAX_FRAMES: usize = 64;
 /// Panics if the temporary file holding `data` cannot be written.
 pub fn read(data: &[u8], format: FormatKind) {
     let file = write_input(data);
-    let Ok(mut reader) = Trajectory::open_with_format(file.path(), format) else {
+    let Ok(mut reader) = TrajectoryReader::open_with_format(file.path(), format) else {
         return;
     };
 
@@ -48,13 +48,13 @@ pub fn read(data: &[u8], format: FormatKind) {
 /// temporary file cannot be created or written.
 pub fn roundtrip(data: &[u8], format: FormatKind) {
     let input = write_input(data);
-    let Ok(reader) = Trajectory::open_with_format(input.path(), format) else {
+    let Ok(reader) = TrajectoryReader::open_with_format(input.path(), format) else {
         return;
     };
     let mut frames: Vec<Frame> = reader.take(MAX_FRAMES).flatten().collect();
 
     let output = NamedTempFile::new().expect("failed to create a temporary file");
-    let Ok(mut writer) = Trajectory::create_with_format(output.path(), format) else {
+    let Ok(mut writer) = TrajectoryWriter::create_with_format(output.path(), format) else {
         return;
     };
     for frame in &frames {
@@ -72,7 +72,7 @@ pub fn roundtrip(data: &[u8], format: FormatKind) {
         frames.retain(|frame| !frame.is_empty());
     }
 
-    let reader = Trajectory::open_with_format(output.path(), format)
+    let reader = TrajectoryReader::open_with_format(output.path(), format)
         .expect("failed to open a file written by molio");
     assert_eq!(reader.len(), frames.len(), "the frame count changed");
     for (written, read) in frames.iter().zip(reader) {

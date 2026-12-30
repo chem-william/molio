@@ -1225,25 +1225,25 @@ mod tests {
         frame::Frame,
         property::Property,
         residue::Residue,
-        trajectory::Trajectory,
+        trajectory::{TrajectoryReader, TrajectoryWriter},
         unit_cell::{CellShape, UnitCell},
     };
 
     #[test]
     fn check_nsteps() {
         let path = Path::new("./src/tests-data/pdb/water.pdb");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 100);
 
         let path = Path::new("./src/tests-data/pdb/2hkb.pdb");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 11);
     }
 
     #[test]
     fn sanity_check() {
         let path = Path::new("./src/tests-data/pdb/water.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 100);
 
         let mut frame = trajectory.read().unwrap().unwrap();
@@ -1282,7 +1282,7 @@ mod tests {
     #[test]
     fn read_bonds() {
         let path = Path::new("./src/tests-data/pdb/MOF-5.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -1319,7 +1319,7 @@ mod tests {
     #[test]
     fn protein_angles_dihedrals_impropers() {
         let path = Path::new("./src/tests-data/pdb/4hhb.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -1465,7 +1465,7 @@ mod tests {
     #[test]
     fn read_residue_information() {
         let path = Path::new("./src/tests-data/pdb/water.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         assert_eq!(frame.topology().residues().len(), 99);
@@ -1489,7 +1489,7 @@ mod tests {
         );
 
         let path = Path::new("./src/tests-data/pdb/MOF-5.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         assert_eq!(frame.topology().residues().len(), 1);
@@ -1501,7 +1501,7 @@ mod tests {
     #[test]
     fn read_atom_hetatm_information() {
         let path = Path::new("./src/tests-data/pdb/hemo.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         let residues = frame.topology().residues();
 
@@ -1516,7 +1516,7 @@ mod tests {
     #[test]
     fn handle_multiple_ter_records() {
         let path = Path::new("./src/tests-data/pdb/4hhb.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         assert_eq!(frame[4556].name, "ND");
@@ -1536,7 +1536,7 @@ mod tests {
     #[test]
     fn secondary_structure_with_insertion_code_test() {
         let path = Path::new("./src/tests-data/pdb/1bcu.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         // check that residues have been inserted correctly
@@ -1672,7 +1672,7 @@ mod tests {
     #[test]
     fn secondary_structure_from_sheet() {
         let path = Path::new("./src/tests-data/pdb/1bcu.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         let topology = frame.topology();
 
@@ -1712,7 +1712,7 @@ mod tests {
     #[test]
     fn read_protein_residues() {
         let path = Path::new("./src/tests-data/pdb/hemo.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -1727,7 +1727,7 @@ mod tests {
     #[test]
     fn read_nucleic_residues() {
         let path = Path::new("./src/tests-data/pdb/2hkb.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -1740,7 +1740,7 @@ mod tests {
     #[test]
     fn read_atomic_insertion_codes() {
         let path = Path::new("./src/tests-data/pdb/insertion-code.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -1763,7 +1763,7 @@ mod tests {
     #[test]
     fn multiple_residues_with_the_same_id() {
         let path = Path::new("./src/tests-data/pdb/psfgen-output.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -1794,7 +1794,7 @@ mod tests {
     #[test]
     fn odd_pdb_numbering() {
         let path = Path::new("./src/tests-data/pdb/odd-start.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         assert_eq!(frame.len(), 20);
@@ -1813,7 +1813,7 @@ mod tests {
     #[test]
     fn atom_id_starts_at_0() {
         let path = Path::new("./src/tests-data/pdb/atom-id-0.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -1828,7 +1828,7 @@ mod tests {
     #[test]
     fn multiple_end_records() {
         let path = Path::new("./src/tests-data/pdb/end-endmdl.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 2);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -1841,7 +1841,7 @@ mod tests {
     #[test]
     fn multiple_model_without_end() {
         let path = Path::new("./src/tests-data/pdb/model.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 2);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -1854,7 +1854,7 @@ mod tests {
     #[test]
     fn file_generated_by_crystal_maker() {
         let path = Path::new("./src/tests-data/pdb/crystal-maker.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -1864,14 +1864,14 @@ mod tests {
     #[test]
     fn short_cryst1_record() {
         let path = Path::new("./src/tests-data/pdb/short-cryst1.pdb");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
     }
 
     #[test]
     fn short_secondary_structure_records() {
         let path = Path::new("./src/tests-data/pdb/short-secondary.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4);
 
@@ -1888,7 +1888,7 @@ mod tests {
     #[test]
     fn malformed_secondary_structure_records() {
         let path = Path::new("./src/tests-data/pdb/bad-secondary.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 4);
 
@@ -1919,7 +1919,7 @@ mod tests {
     #[test]
     fn conect_with_itself() {
         let path = Path::new("./src/tests-data/pdb/self-conect.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let error = trajectory.read().unwrap_err();
         assert_eq!(
             error.to_string(),
@@ -1930,7 +1930,7 @@ mod tests {
     #[test]
     fn conect_with_bad_index() {
         let path = Path::new("./src/tests-data/pdb/bad-conect-index.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let error = trajectory.read().unwrap_err();
         assert_eq!(
             error.message(),
@@ -1946,7 +1946,7 @@ HETATM    2  O   HOH A   2       4.000   5.000   6.000  1.00  0.00           O
     fn read_content(content: impl AsRef<[u8]>) -> Result<Frame> {
         let file = Builder::new().suffix(".pdb").tempfile().unwrap();
         std::fs::write(file.path(), content).unwrap();
-        Trajectory::open(file.path())?.read_at(0)
+        TrajectoryReader::open(file.path())?.read_at(0)
     }
 
     #[test]
@@ -2055,7 +2055,7 @@ FOO   an unknown record
     #[test]
     fn short_atom_record() {
         let path = Path::new("./src/tests-data/pdb/short-atom.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 9);
 
@@ -2078,7 +2078,7 @@ FOO   an unknown record
         // https://github.com/chemfiles/chemfiles/issues/328
         // some secondary structure residues are not in the expected order
         let path = Path::new("./src/tests-data/pdb/1htq.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         let topology = frame.topology();
         // The residue IDs are out of order, but still read correctly
@@ -2129,7 +2129,7 @@ FOO   an unknown record
         // https://github.com/chemfiles/chemfiles/issues/342
         // some secondary structure residues are not in the expected order
         let path = Path::new("./src/tests-data/pdb/1avg.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         let topology = frame.topology();
 
@@ -2179,7 +2179,7 @@ FOO   an unknown record
     #[test]
     fn file_by_ase() {
         let path = Path::new("./src/tests-data/pdb/ase.pdb");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 156);
     }
 
@@ -2187,7 +2187,7 @@ FOO   an unknown record
     // #[test]
     // fn test_left_handed_helix() {
     //     let path = Path::new("./src/tests-data/pdb/insertion-code.pdb");
-    //     let mut trajectory = Trajectory::open(&path).unwrap();
+    //     let mut trajectory = TrajectoryReader::open(&path).unwrap();
     //     let frame = trajectory.read().unwrap().unwrap();
 
     //     let topology = frame.topology();
@@ -2274,7 +2274,7 @@ END
             .unwrap();
 
         // Write the expected content into the temp file
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.set_unit_cell(UnitCell::from_lengths([22.0, 22.0, 22.0]).unwrap());
@@ -2332,7 +2332,7 @@ END
         trajectory.write(&frame).unwrap();
         trajectory.finish().unwrap();
 
-        let mut read_trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut read_trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(read_trajectory.len(), 2);
         let frame1 = read_trajectory.read().unwrap().unwrap();
         assert_eq!(frame1.len(), 4);
@@ -2353,7 +2353,7 @@ END
     #[test]
     fn write_values_too_big_for_pdb() {
         let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
@@ -2381,7 +2381,7 @@ END
     #[test]
     fn text_outside_of_ascii_is_rejected() {
         let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.add_atom(Atom::new("C\u{3b1}"), [0.0; 3]);
@@ -2403,7 +2403,7 @@ END
     #[test]
     fn values_fill_their_columns_or_are_rejected() {
         let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
@@ -2432,7 +2432,7 @@ END
         );
         trajectory.finish().unwrap();
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.positions()[0], [9999.999, -999.999, 0.0]);
         assert_eq!(frame.unit_cell().lengths()[0], 99_999.999);
@@ -2441,7 +2441,7 @@ END
     #[test]
     fn nucleic_residues_are_linked_through_the_phosphorus() {
         let path = Path::new("./src/tests-data/pdb/2hkb.pdb");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let topology = frame.topology();
@@ -2471,7 +2471,7 @@ END
         let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
         std::fs::write(named_tmpfile.path(), CONTENT).unwrap();
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 2);
         assert_eq!(frame[0].name, "N");
@@ -2482,11 +2482,14 @@ END
     fn file_without_frames() {
         // opening an empty file used to loop forever
         let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
-        assert_eq!(Trajectory::open(named_tmpfile.path()).unwrap().len(), 0);
+        assert_eq!(
+            TrajectoryReader::open(named_tmpfile.path()).unwrap().len(),
+            0
+        );
 
-        let trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         trajectory.finish().unwrap();
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 0);
         assert!(trajectory.read().unwrap().is_none());
     }

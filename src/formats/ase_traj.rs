@@ -481,11 +481,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{format::FormatKind, trajectory::Trajectory, unit_cell::CellShape};
+    use crate::{
+        format::FormatKind,
+        trajectory::{TrajectoryReader, TrajectoryWriter},
+        unit_cell::CellShape,
+    };
 
     #[test]
     fn read_atoms() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/water.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/water.traj").unwrap();
         assert_eq!(trajectory.len(), 2);
 
         let frame = trajectory.read().unwrap().unwrap();
@@ -536,7 +540,7 @@ mod tests {
 
     #[test]
     fn read_calculator_results() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/water.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/water.traj").unwrap();
         let frame = trajectory.read().unwrap().unwrap();
 
         let properties = &frame.properties;
@@ -564,7 +568,7 @@ mod tests {
 
     #[test]
     fn read_info() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/water.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/water.traj").unwrap();
         let properties = trajectory.read().unwrap().unwrap().properties;
 
         assert_eq!(properties["name"], "water".into());
@@ -590,7 +594,7 @@ mod tests {
 
     #[test]
     fn read_varying_atoms() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/varying.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/varying.traj").unwrap();
         assert_eq!(trajectory.len(), 3);
 
         // out of order, since only the first frame uses the shared header
@@ -618,7 +622,7 @@ mod tests {
 
     #[test]
     fn read_changing_headers() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/headers.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/headers.traj").unwrap();
         assert_eq!(trajectory.len(), 7);
 
         let original = ("C", [12.011, 15.999], "F F F");
@@ -646,7 +650,7 @@ mod tests {
 
     #[test]
     fn read_partial_calculator_results() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/results.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/results.traj").unwrap();
 
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.properties["energy"], (-42.0).into());
@@ -680,7 +684,7 @@ mod tests {
             let path = format!("./src/tests-data/ase/ase-{version}.traj");
             assert!(std::fs::read(&path).unwrap().starts_with(magic));
 
-            let mut trajectory = Trajectory::open(&path).unwrap();
+            let mut trajectory = TrajectoryReader::open(&path).unwrap();
             assert_eq!(trajectory.len(), 1);
             let frame = trajectory.read().unwrap().unwrap();
 
@@ -702,7 +706,7 @@ mod tests {
 
     #[test]
     fn read_many_frames() {
-        let trajectory = Trajectory::open("./src/tests-data/ase/many.traj").unwrap();
+        let trajectory = TrajectoryReader::open("./src/tests-data/ase/many.traj").unwrap();
         assert_eq!(trajectory.len(), 45);
         let mut count = 0;
         for (i, frame) in trajectory.enumerate() {
@@ -717,7 +721,7 @@ mod tests {
 
     #[test]
     fn read_no_frames() {
-        let mut trajectory = Trajectory::open("./src/tests-data/ase/no-frames.traj").unwrap();
+        let mut trajectory = TrajectoryReader::open("./src/tests-data/ase/no-frames.traj").unwrap();
         assert!(trajectory.is_empty());
         assert!(trajectory.read().unwrap().is_none());
     }
@@ -726,8 +730,8 @@ mod tests {
     fn writing_is_not_supported() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("new.traj");
-        assert!(Trajectory::create(&path).is_err());
-        assert!(Trajectory::append(&path).is_err());
+        assert!(TrajectoryWriter::create(&path).is_err());
+        assert!(TrajectoryWriter::append(&path).is_err());
         assert!(!path.exists());
     }
 
@@ -742,7 +746,7 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), content).unwrap();
 
-        let mut trajectory = Trajectory::open_with_format(file.path(), FormatKind::AseTraj)?;
+        let mut trajectory = TrajectoryReader::open_with_format(file.path(), FormatKind::AseTraj)?;
         trajectory.read().map(|frame| frame.expect("has one frame"))
     }
 

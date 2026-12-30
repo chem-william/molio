@@ -574,7 +574,11 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        atom::Atom, frame::Frame, property::Property, trajectory::Trajectory, unit_cell::UnitCell,
+        atom::Atom,
+        frame::Frame,
+        property::Property,
+        trajectory::{TrajectoryReader, TrajectoryWriter},
+        unit_cell::UnitCell,
     };
     use assert_approx_eq::assert_approx_eq;
     use tempfile::Builder;
@@ -582,26 +586,26 @@ mod tests {
     #[test]
     fn check_nsteps() {
         let path = Path::new("./src/tests-data/xyz/single_struct.xyz");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
 
         let path = Path::new("./src/tests-data/xyz/trajectory.xyz");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 2);
 
         let path = Path::new("./src/tests-data/xyz/helium.xyz");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 397);
 
         let path = Path::new("./src/tests-data/xyz/topology.xyz");
-        let trajectory = Trajectory::open(path).unwrap();
+        let trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
     }
 
     #[test]
     fn extended_xyz() {
         let path = Path::new("./src/tests-data/xyz/extended.xyz");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 3);
 
         let frame = trajectory.read_at(0).unwrap();
@@ -696,7 +700,7 @@ mod tests {
     #[test]
     fn read_whole_file() {
         let path = Path::new("./src/tests-data/xyz/helium.xyz");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 397);
 
         let mut frame = Frame::new();
@@ -715,7 +719,7 @@ mod tests {
     #[test]
     fn various_files_formatting() {
         let path = Path::new("./src/tests-data/xyz/spaces.xyz");
-        let mut trajectory = Trajectory::open(path).unwrap();
+        let mut trajectory = TrajectoryReader::open(path).unwrap();
         assert_eq!(trajectory.len(), 1);
         let frame = trajectory.read().unwrap().unwrap();
         let positions = frame.positions();
@@ -728,7 +732,7 @@ mod tests {
     macro_rules! assert_read_at_fails {
         ($index:expr) => {
             let path = Path::new(BAD_EXTENDED);
-            let mut trajectory = Trajectory::open(&path).unwrap();
+            let mut trajectory = TrajectoryReader::open(&path).unwrap();
             trajectory.read_at($index).unwrap();
         };
     }
@@ -792,7 +796,7 @@ mod tests {
             ("18446744073709551615\n\n", "not enough lines"),
         ] {
             std::fs::write(file.path(), content).unwrap();
-            let error = Trajectory::open(file.path()).unwrap_err().to_string();
+            let error = TrajectoryReader::open(file.path()).unwrap_err().to_string();
             assert!(error.contains(message), "{content}: {error}");
         }
     }
@@ -821,7 +825,7 @@ mod tests {
         ] {
             let file = Builder::new().suffix(".xyz").tempfile().unwrap();
             std::fs::write(file.path(), format!("1\nLattice=\"{lattice}\"\nC 0 0 0\n")).unwrap();
-            let mut trajectory = Trajectory::open(file.path()).unwrap();
+            let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
             let error = trajectory.read().unwrap_err().to_string();
             assert!(error.contains(message), "{lattice}: {error}");
         }
@@ -851,7 +855,7 @@ F 4.0 5.0 6.0
             .unwrap();
 
         // Write the expected content into the temp file
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         let mut frame = Frame::new();
         frame.properties.insert("name", "Test");
         frame.properties.insert("stress", [[0.0; 3]; 3]);
@@ -945,7 +949,7 @@ F 4.0 5.0 6.0
             .unwrap();
 
         // Write the expected content into the temp file
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         trajectory.write(&frame).unwrap();
 
         let expected = r#"1
@@ -955,7 +959,7 @@ X 0.0 0.0 0.0
         let contents = std::fs::read_to_string(named_tmpfile.path()).unwrap();
         assert_eq!(contents, expected);
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let read = trajectory.read().unwrap().unwrap();
         assert_eq!(read.unit_cell(), frame.unit_cell());
     }
@@ -968,7 +972,7 @@ X 0.0 0.0 0.0
             "1\nProperties=species:S:1:pos:R:3 =invalid kept=T\nH 1.0 4.0 2.3\n",
         )
         .unwrap();
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 1);
         assert_eq!(frame.properties.len(), 1);
@@ -984,11 +988,11 @@ X 0.0 0.0 0.0
         }
 
         let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         trajectory.write(&frame).unwrap();
         trajectory.finish().unwrap();
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let read = trajectory.read().unwrap().unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read.properties.len(), 1);
@@ -1018,11 +1022,11 @@ X 0.0 0.0 0.0
             .suffix(".xyz")
             .tempfile()
             .unwrap();
-        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(named_tmpfile.path()).unwrap();
         trajectory.write(&frame).unwrap();
         drop(trajectory);
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let read = trajectory.read().unwrap().unwrap();
         for (key, value) in properties {
             assert_eq!(
@@ -1040,7 +1044,7 @@ X 0.0 0.0 0.0
         frame.properties.insert("title", "it's a \"quote\"");
 
         let file = Builder::new().suffix(".xyz").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
         assert_eq!(
             trajectory.write(&frame).unwrap_err().message(),
             "the value of the frame property 'title' contains both single and double quotes, it can not be written in extended XYZ format"
@@ -1068,7 +1072,7 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
         let named_tmpfile = Builder::new().suffix(".xyz").tempfile().unwrap();
         std::fs::write(named_tmpfile.path(), CONTENT).unwrap();
 
-        let mut trajectory = Trajectory::open(named_tmpfile.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let frame = trajectory.read().unwrap().unwrap();
         let properties = &frame[0].properties;
         assert_eq!(properties["vel"], Property::Vector3D([1.0, 2.0, 3.0]));
@@ -1085,12 +1089,12 @@ O 0 0 0 1 2 3 abc -0.5 0 1 2 3 4 5 6 7 8 9 10
     /// Write a frame, and return the content of the file and the frame read back from it.
     fn write_and_read(frame: &Frame) -> (String, Frame) {
         let file = Builder::new().suffix(".xyz").tempfile().unwrap();
-        let mut trajectory = Trajectory::create(file.path()).unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
         trajectory.write(frame).unwrap();
         trajectory.finish().unwrap();
 
         let content = std::fs::read_to_string(file.path()).unwrap();
-        let mut trajectory = Trajectory::open(file.path()).unwrap();
+        let mut trajectory = TrajectoryReader::open(file.path()).unwrap();
         (content, trajectory.read().unwrap().unwrap())
     }
 
@@ -1161,7 +1165,7 @@ H 0.0 0.0 0.0 10.0 11.0 12.0 13.0 14.0 15.0 16.0 17.0 18.0 10.0 10.5 9.0
         let read = |content: &str| {
             let file = Builder::new().suffix(".xyz").tempfile().unwrap();
             std::fs::write(file.path(), content).unwrap();
-            Trajectory::open(file.path()).unwrap().read()
+            TrajectoryReader::open(file.path()).unwrap().read()
         };
 
         // the id can not be represented by a `f64`
@@ -1199,7 +1203,10 @@ O 0.0 0.0 0.0 9007199254740993 0.0 -1.0 2.0 7 -8
         let content = "1\nProperties=species:S:1:pos:R:3:bad:R:99999999999\nH 1 2 3 4 5\n";
         std::fs::write(file.path(), content).unwrap();
 
-        let error = Trajectory::open(file.path()).unwrap().read().unwrap_err();
+        let error = TrajectoryReader::open(file.path())
+            .unwrap()
+            .read()
+            .unwrap_err();
         assert_eq!(
             error.message(),
             "missing value for the atomic property 'bad'"
