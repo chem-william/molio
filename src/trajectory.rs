@@ -201,7 +201,7 @@ impl TrajectoryReader {
 
         let mut frame =
             result.map_err(|error| error.decode(&self.path, self.format, Some(index)))?;
-        frame.set_frame_index(index);
+        frame.set_index(index);
         Ok(frame)
     }
 
@@ -486,7 +486,7 @@ mod tests {
             reader.rewind();
             reader.rewind();
             let frame = reader.read().unwrap().unwrap();
-            assert_eq!(frame.frame_index(), 0, "{path}");
+            assert_eq!(frame.index(), Some(0), "{path}");
             assert_eq!(frame.positions(), first.positions(), "{path}");
 
             // the frames after the first one follow
@@ -557,11 +557,11 @@ mod tests {
 
         let frame = reader.read().unwrap().unwrap();
         assert_eq!(frame.len(), 62);
-        assert_eq!(frame.frame_index(), 1);
+        assert_eq!(frame.index(), Some(1));
 
         let frame = reader.read().unwrap().unwrap();
         assert_eq!(frame.len(), 8);
-        assert_eq!(frame.frame_index(), 2);
+        assert_eq!(frame.index(), Some(2));
 
         assert!(reader.read().unwrap().is_none());
     }
@@ -585,7 +585,7 @@ mod tests {
 
             reader.read_at(0).unwrap();
             let frame = reader.read().unwrap().unwrap();
-            assert_eq!(frame.frame_index(), 1, "{path}");
+            assert_eq!(frame.index(), Some(1), "{path}");
             assert_eq!(frame.positions(), second.positions(), "{path}");
         }
     }
@@ -597,15 +597,15 @@ mod tests {
         std::fs::write(tmpfile.path(), content).unwrap();
         let mut reader = TrajectoryReader::open(tmpfile.path()).unwrap();
 
-        let read = |reader: &mut TrajectoryReader| -> Vec<Option<(usize, String)>> {
+        let read = |reader: &mut TrajectoryReader| -> Vec<Option<(Option<usize>, String)>> {
             // the limit is only reached if the iteration does not end
             reader
                 .take(10)
-                .map(|frame| frame.ok().map(|f| (f.frame_index(), f[0].name.clone())))
+                .map(|frame| frame.ok().map(|f| (f.index(), f[0].name.clone())))
                 .collect()
         };
-        let a = Some((0, "A".to_string()));
-        let c = Some((2, "C".to_string()));
+        let a = Some((Some(0), "A".to_string()));
+        let c = Some((Some(2), "C".to_string()));
         assert_eq!(read(&mut reader), [a, None, c.clone(), None]);
 
         assert!(reader.read_at(1).is_err());
@@ -663,7 +663,7 @@ mod tests {
         for f in TrajectoryReader::open(&path).unwrap() {
             frame = f.unwrap();
         }
-        assert_eq!(frame.frame_index(), 2);
+        assert_eq!(frame.index(), Some(2));
     }
 
     #[test]

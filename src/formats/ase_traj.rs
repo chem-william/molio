@@ -711,7 +711,7 @@ mod tests {
         let mut count = 0;
         for (i, frame) in trajectory.enumerate() {
             let frame = frame.unwrap();
-            assert_eq!(frame.frame_index(), i);
+            assert_eq!(frame.index(), Some(i));
             assert_eq!(frame[0].symbol, "He");
             assert_eq!(frame.positions(), [[i as f64, 0.0, 0.0]]);
             count += 1;

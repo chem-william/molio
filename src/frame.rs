@@ -15,8 +15,8 @@ use std::slice;
 
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
-    /// Index of the frame in the file
-    index: usize,
+    /// Index of the frame in the file it was read from
+    index: Option<usize>,
 
     /// Unit cell of the system
     unit_cell: UnitCell,
@@ -59,16 +59,28 @@ impl Frame {
         }
     }
 
-    /// Index of the frame in the file.
+    /// Returns the index of this frame in the file it was read from, or `None`
+    /// if it was not read from a file.
     ///
     /// This is set by [`TrajectoryReader`](crate::TrajectoryReader) when reading.
-    pub fn frame_index(&self) -> usize {
+    ///
+    #[cfg_attr(feature = "xyz", doc = "```")]
+    #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
+    /// use molio::{Frame, TrajectoryReader};
+    ///
+    /// let mut reader = TrajectoryReader::open("./src/tests-data/xyz/extended.xyz")?;
+    /// assert_eq!(reader.read_at(2)?.index(), Some(2));
+    /// assert_eq!(Frame::new().index(), None);
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    #[must_use]
+    pub fn index(&self) -> Option<usize> {
         self.index
     }
 
-    /// Set the frame index to `index`.
-    pub(crate) fn set_frame_index(&mut self, index: usize) {
-        self.index = index;
+    /// Sets the index of this frame in the file it was read from.
+    pub(crate) fn set_index(&mut self, index: usize) {
+        self.index = Some(index);
     }
 
     /// Get a const reference to the topology of this frame

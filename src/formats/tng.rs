@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(trajectory.len(), 6);
         let frame = trajectory.read().unwrap().unwrap();
         assert_eq!(frame.len(), 38376);
-        assert_eq!(frame.frame_index(), 0);
+        assert_eq!(frame.index(), Some(0));
         assert_eq!(
             frame
                 .properties
@@ -431,7 +431,7 @@ mod tests {
 
         let frame = trajectory.read_at(5).unwrap();
         assert_eq!(frame.len(), 38376);
-        assert_eq!(frame.frame_index(), 5);
+        assert_eq!(frame.index(), Some(5));
         assert_eq!(
             frame
                 .properties
@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(trajectory.len(), 3);
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.frame_index(), 0);
+        assert_eq!(frame.index(), Some(0));
         assert_eq!(
             frame
                 .properties
@@ -528,7 +528,7 @@ mod tests {
         );
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.frame_index(), 1);
+        assert_eq!(frame.index(), Some(1));
         assert_eq!(
             frame
                 .properties
@@ -545,7 +545,7 @@ mod tests {
         );
 
         let frame = trajectory.read().unwrap().unwrap();
-        assert_eq!(frame.frame_index(), 2);
+        assert_eq!(frame.index(), Some(2));
         assert_eq!(
             frame
                 .properties
