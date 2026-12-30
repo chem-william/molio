@@ -748,6 +748,19 @@ impl PDBFormat {
         Ok(())
     }
 
+    /// Checks that `value` is ASCII. The columns of a record are counted in
+    /// bytes, so any other text would move the values after it. `context`
+    /// names the value in the error message.
+    fn check_ascii(value: &str, context: &str) -> Result<()> {
+        if value.is_ascii() {
+            return Ok(());
+        }
+
+        Err(Error::Generic(format!(
+            "the {context} '{value}' is not ASCII, it can not be written in PDB format"
+        )))
+    }
+
     fn to_pdb_index(value: i64, width: usize) -> String {
         let encoded = encode_hybrid36(width, value + 1);
         if encoded.starts_with('*')
@@ -1062,6 +1075,17 @@ impl Codec for PDBFormat {
             }
 
             PDBFormat::check_values_size(*pos, 8, 3, "atomic position")?;
+            for (value, context) in [
+                (&frame[idx].name, "atom name"),
+                (&frame[idx].symbol, "atom symbol"),
+                (&altloc, "altloc"),
+                (&resinfo.resname, "residue name"),
+                (&resinfo.chainid, "chain id"),
+                (&resinfo.insertion_code, "insertion code"),
+                (&resinfo.segment, "segment name"),
+            ] {
+                PDBFormat::check_ascii(value, context)?;
+            }
             writeln!(
                 writer,
                 "{:<6}{:>5} {:<4}{:1}{:3} {:1}{:>4}{:1}   {:8.3}{:8.3}{:8.3}{:6.2}{:6.2}      {: <4}{: >2}",
@@ -2398,6 +2422,28 @@ END
         assert_eq!(
             trajectory.write(&frame).unwrap_err().to_string(),
             "generic error: value in atomic position is too big for representation in PDB format"
+        );
+    }
+
+    #[test]
+    fn text_outside_of_ascii_is_rejected() {
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        let mut trajectory = Trajectory::create(named_tmpfile.path()).unwrap();
+
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("C\u{3b1}"), [0.0; 3]);
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: the atom name 'C\u{3b1}' is not ASCII, it can not be written in PDB format"
+        );
+
+        // the reader takes the byte of a chain as one character
+        let mut bytes = ATOMS.as_bytes().to_vec();
+        bytes[21] = 0xe9;
+        let frame = read_content(&bytes).unwrap();
+        assert_eq!(
+            trajectory.write(&frame).unwrap_err().to_string(),
+            "generic error: the chain id '\u{e9}' is not ASCII, it can not be written in PDB format"
         );
     }
 
