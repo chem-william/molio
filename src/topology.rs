@@ -629,7 +629,7 @@ mod tests {
         let residue = topology.residue_for_atom(0).unwrap();
         assert_eq!(residue.name, "GLY");
         assert_eq!(residue.id, Some(7));
-        assert_eq!(residue.get("chainid").unwrap().expect_string(), "A");
+        assert_eq!(residue.properties["chainid"].expect_string(), "A");
 
         assert!(topology.residue_mut(1).is_none());
     }
