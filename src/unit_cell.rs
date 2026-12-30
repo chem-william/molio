@@ -14,6 +14,13 @@ pub enum CellShape {
     Infinite,
 }
 
+/// The error for lengths, angles or a matrix that do not describe a unit cell.
+fn invalid(message: impl Into<String>) -> Error {
+    Error::InvalidUnitCell {
+        message: message.into(),
+    }
+}
+
 mod utils {
     /// Check if a value is approximately zero (within 1e-5)
     pub fn is_roughly_zero(x: f64) -> bool {
@@ -95,7 +102,7 @@ mod utils {
 }
 
 mod validation {
-    use super::{Error, Result, utils};
+    use super::{Result, invalid, utils};
 
     /// Validate cell lengths
     ///
@@ -106,11 +113,11 @@ mod validation {
     /// - Any length is negative
     pub fn check_lengths(lengths: [f64; 3]) -> Result<()> {
         if let Some(&length) = lengths.iter().find(|x| !x.is_finite()) {
-            return Err(Error::Generic(format!("non-finite length found: {length}")));
+            return Err(invalid(format!("non-finite length found: {length}")));
         }
 
         if let Some(&length) = lengths.iter().find(|&&x| x < 0.0) {
-            return Err(Error::Generic(format!("negative length found: {length}")));
+            return Err(invalid(format!("negative length found: {length}")));
         }
 
         Ok(())
@@ -126,15 +133,15 @@ mod validation {
     /// - Any angle is 180 degrees or greater
     pub fn check_angles(angles: [f64; 3]) -> Result<()> {
         if let Some(&angle) = angles.iter().find(|&&x| x < 0.0) {
-            return Err(Error::Generic(format!("negative angle found: {angle}")));
+            return Err(invalid(format!("negative angle found: {angle}")));
         }
 
         if let Some(&angle) = angles.iter().find(|&&x| utils::is_roughly_zero(x)) {
-            return Err(Error::Generic(format!("zero angle found: {angle}")));
+            return Err(invalid(format!("zero angle found: {angle}")));
         }
 
         if let Some(&angle) = angles.iter().find(|&&x| x >= 180.0) {
-            return Err(Error::Generic(format!("angle too large: {angle}")));
+            return Err(invalid(format!("angle too large: {angle}")));
         }
 
         Ok(())
@@ -142,7 +149,7 @@ mod validation {
 }
 
 mod matrix {
-    use super::{Error, Result, utils, validation};
+    use super::{Result, invalid, utils, validation};
 
     /// Create a cell matrix from lengths and angles
     ///
@@ -179,9 +186,7 @@ mod matrix {
         cell_matrix[2][1] = (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
         let cz_squared = 1.0 - cell_matrix[2][0].powi(2) - cell_matrix[2][1].powi(2);
         if cz_squared <= 0.0 || !cz_squared.is_finite() {
-            return Err(Error::Generic(
-                "unit cell angles do not define a valid triclinic cell".to_string(),
-            ));
+            return Err(invalid("the angles do not define a valid triclinic cell"));
         }
         cell_matrix[2][2] = cz_squared.sqrt();
         cell_matrix[2][0] *= lengths[2];
@@ -226,14 +231,15 @@ impl UnitCell {
     ///
     /// # Errors
     ///
-    /// Returns an error if any length is negative, NaN or infinite.
+    /// Returns [`Error::InvalidUnitCell`] if any length is negative, NaN or
+    /// infinite.
     pub fn from_lengths(lengths: [f64; 3]) -> Result<Self> {
         UnitCell::from_lengths_angles(lengths, [90.0, 90.0, 90.0])
     }
 
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns [`Error::InvalidUnitCell`] if:
     /// - Any length is NaN or infinite
     /// - Any length is negative
     /// - Any angle is negative
@@ -247,24 +253,18 @@ impl UnitCell {
 
     /// # Errors
     ///
-    /// Will return `Err` if the input matrix contains NaN or infinite values
-    ///
-    /// Will return `Err` if the determinant of the input matrix < 0.0
-    ///
-    /// Will return `Err` if the input matrix [`CellShape::Orthorhombic`], but
-    /// not diagonal
+    /// Returns [`Error::InvalidUnitCell`] if:
+    /// - The matrix contains NaN or infinite values
+    /// - The determinant of the matrix is negative
+    /// - The matrix is [`CellShape::Orthorhombic`], but not diagonal
     pub fn from_matrix(matrix: [[f64; 3]; 3]) -> Result<Self> {
         if matrix.as_flattened().iter().any(|x| !x.is_finite()) {
-            return Err(Error::Generic(
-                "a unit cell matrix can not contain non-finite values".to_string(),
-            ));
+            return Err(invalid("the matrix can not contain non-finite values"));
         }
 
         let mut matrix = matrix;
         if utils::determinant(matrix) < 0.0 {
-            return Err(Error::Generic(
-                "invalid unit cell matrix with negative determinant".to_string(),
-            ));
+            return Err(invalid("the matrix has a negative determinant"));
         }
 
         let lengths = utils::calc_lengths_from_matrix(matrix);
@@ -272,7 +272,9 @@ impl UnitCell {
 
         let is_diagonal_matrix = utils::is_diagonal(matrix);
         if !is_diagonal_matrix && utils::is_orthorhombic(lengths, angles) {
-            return Err(Error::Generic("orthorhombic cell must have their a vector along x axis, b vector along y axis and c vector along z axis".to_string()));
+            return Err(invalid(
+                "orthorhombic cell must have their a vector along x axis, b vector along y axis and c vector along z axis",
+            ));
         }
 
         let shape = if is_diagonal_matrix {
@@ -432,7 +434,7 @@ mod tests {
             let error = UnitCell::from_lengths(lengths).unwrap_err();
             assert_eq!(
                 error.to_string(),
-                format!("generic error: non-finite length found: {value}")
+                format!("invalid unit cell: non-finite length found: {value}")
             );
         }
     }
@@ -443,7 +445,7 @@ mod tests {
             UnitCell::from_lengths_angles([10.0, 10.0, 10.0], [10.0, 10.0, 170.0]).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "generic error: unit cell angles do not define a valid triclinic cell"
+            "invalid unit cell: the angles do not define a valid triclinic cell"
         );
     }
 
@@ -454,7 +456,7 @@ mod tests {
             let error = UnitCell::from_matrix(matrix).unwrap_err();
             assert_eq!(
                 error.to_string(),
-                "generic error: a unit cell matrix can not contain non-finite values"
+                "invalid unit cell: the matrix can not contain non-finite values"
             );
         }
     }

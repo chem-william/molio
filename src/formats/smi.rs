@@ -11,7 +11,7 @@ use crate::property::Property;
 use crate::residue::Residue;
 use crate::topology::Topology;
 use crate::{
-    error::{Error, Result},
+    error::{FormatError, FormatResult},
     format::{Codec, TextFile},
     frame::Frame,
 };
@@ -229,7 +229,7 @@ impl SMIFormat {
         }
     }
 
-    fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> Result<()> {
+    fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> FormatResult<()> {
         let mut needs_brackets = false;
         let mut symbol = Cow::Borrowed(atom.symbol.as_str());
 
@@ -374,7 +374,7 @@ impl SMIFormat {
 // N->Co(<-N)(<-N)(<-N)
 // CCl.[O-]>C(Cl)Cl>CO.[Cl-]
 impl Codec for SMIFormat {
-    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> FormatResult<Frame> {
         let mut frame = Frame::new();
         let mut topology = Topology::default();
         let mut residues = vec![Residue::new("group 1")];
@@ -401,7 +401,7 @@ impl Codec for SMIFormat {
         let mut builder = Builder::default();
         let mut trace = Trace::default();
         let parse_error = |e: &dyn std::fmt::Display| {
-            Error::Generic(format!("could not parse the SMILES '{smiles}': {e}"))
+            FormatError::Message(format!("could not parse the SMILES '{smiles}': {e}"))
         };
         read(smiles, &mut builder, Some(&mut trace)).map_err(|e| parse_error(&e))?;
         let mut parsed_smiles = builder.build().map_err(|e| parse_error(&e))?;
@@ -505,7 +505,7 @@ impl Codec for SMIFormat {
         Ok(frame)
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()> {
         if frame.is_empty() {
             // Without a SMILES in front of it, the name would be read as one
             writeln!(writer)?;
@@ -655,7 +655,7 @@ impl Codec for SMIFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let pos: u64;
 
         let mut line = String::new();

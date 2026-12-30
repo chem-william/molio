@@ -4,12 +4,12 @@
 //
 // See LICENSE at the project root for full text.
 
-use crate::error::{Error, Result};
+use crate::error::{Error, FormatResult, Result};
 use crate::format::{FormatKind, FormatReader, FormatWriter};
 use crate::frame::Frame;
 use log::warn;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A handle to a trajectory file for reading.
 ///
@@ -44,6 +44,10 @@ use std::path::Path;
 /// # Ok::<(), molio::Error>(())
 /// ```
 pub struct TrajectoryReader {
+    /// The file and its format, for the errors.
+    path: PathBuf,
+    format: FormatKind,
+
     /// Number of frames in the file
     size: usize,
 
@@ -68,6 +72,10 @@ impl fmt::Debug for TrajectoryReader {
 /// The file is finalized by [`TrajectoryWriter::finish`], or when the writer is
 /// dropped.
 pub struct TrajectoryWriter {
+    /// The file and its format, for the errors.
+    path: PathBuf,
+    format: FormatKind,
+
     strategy: FormatWriter,
     frame_count: usize,
     /// Whether the file has been finalized, so `Drop` does not do it again.
@@ -101,16 +109,23 @@ impl Trajectory {
     ///
     /// # Errors
     ///
-    /// Returns an error if the file cannot be opened or the format fails to
-    /// initialize.
+    /// Returns [`Error::Io`] if the file cannot be opened, or
+    /// [`Error::Decode`] if its content is not valid for the format. The text
+    /// formats look for the start of all frames here, so this is also where
+    /// they find a frame that is cut short.
     pub fn open_with_format(
         path: impl AsRef<Path>,
         format: FormatKind,
     ) -> Result<TrajectoryReader> {
-        let strategy = FormatReader::open(path.as_ref(), format)?;
-        let size = strategy.len()?;
+        let path = path.as_ref();
+        let strategy = FormatReader::open(path, format)?;
+        let size = strategy
+            .len()
+            .map_err(|error| error.decode(path, format, None))?;
 
         Ok(TrajectoryReader {
+            path: path.to_path_buf(),
+            format,
             size,
             strategy,
             index: 0,
@@ -145,9 +160,12 @@ impl Trajectory {
         path: impl AsRef<Path>,
         format: FormatKind,
     ) -> Result<TrajectoryWriter> {
-        let strategy = FormatWriter::open(path.as_ref(), format)?;
+        let path = path.as_ref();
+        let strategy = FormatWriter::open(path, format)?;
 
         Ok(TrajectoryWriter {
+            path: path.to_path_buf(),
+            format,
             strategy,
             frame_count: 0,
             finished: false,
@@ -175,9 +193,12 @@ impl Trajectory {
         path: impl AsRef<Path>,
         format: FormatKind,
     ) -> Result<TrajectoryWriter> {
-        let strategy = FormatWriter::create(path.as_ref(), format)?;
+        let path = path.as_ref();
+        let strategy = FormatWriter::create(path, format)?;
 
         Ok(TrajectoryWriter {
+            path: path.to_path_buf(),
+            format,
             strategy,
             frame_count: 0,
             finished: false,
@@ -190,8 +211,9 @@ impl TrajectoryReader {
     ///
     /// # Errors
     ///
-    /// Returns an error if the format fails while reading. The next call then
-    /// returns the frame after the one that failed.
+    /// Returns [`Error::Decode`] with the index of the frame if its content
+    /// is not valid for the format, or [`Error::Io`] if reading the file
+    /// fails. The next call then returns the frame after the one that failed.
     pub fn read(&mut self) -> Result<Option<Frame>> {
         if self.index >= self.size {
             return Ok(None);
@@ -220,7 +242,8 @@ impl TrajectoryReader {
     /// # Errors
     ///
     /// Returns [`Error::FrameOutOfBounds`] if `index` is not smaller than
-    /// [`Self::len`], or another error if the frame cannot be read.
+    /// [`Self::len`], or the same errors as [`Self::read`] if the frame cannot
+    /// be read.
     ///
     #[cfg_attr(feature = "xyz", doc = "```")]
     #[cfg_attr(not(feature = "xyz"), doc = "```ignore")]
@@ -250,12 +273,13 @@ impl TrajectoryReader {
     ///
     /// This also happens after an error, as iterating over the reader would
     /// otherwise never end.
-    fn finish_read(&mut self, index: usize, result: Result<Frame>) -> Result<Frame> {
+    fn finish_read(&mut self, index: usize, result: FormatResult<Frame>) -> Result<Frame> {
         self.index = index + 1;
         // after an error, `strategy` can be anywhere in the file
         self.needs_seek = result.is_err();
 
-        let mut frame = result?;
+        let mut frame =
+            result.map_err(|error| error.decode(&self.path, self.format, Some(index)))?;
         frame.set_frame_index(index);
         Ok(frame)
     }
@@ -288,9 +312,12 @@ impl TrajectoryWriter {
     ///
     /// # Errors
     ///
-    /// Returns an error if writing fails.
+    /// Returns [`Error::Encode`] if the format can not store the frame, or
+    /// [`Error::Io`] if writing to the file fails.
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
-        self.strategy.write(frame)?;
+        self.strategy
+            .write(frame)
+            .map_err(|error| error.encode(&self.path, self.format, Some(self.frame_count)))?;
         self.frame_count += 1;
         Ok(())
     }
@@ -306,7 +333,9 @@ impl TrajectoryWriter {
     pub fn finish(mut self) -> Result<()> {
         // Set first so `Drop` does not retry a failed finalization.
         self.finished = true;
-        self.strategy.finish()
+        self.strategy
+            .finish()
+            .map_err(|error| error.encode(&self.path, self.format, None))
     }
 
     /// Returns the number of frames written so far.
@@ -321,6 +350,7 @@ impl Drop for TrajectoryWriter {
         if !self.finished
             && let Err(error) = self.strategy.finish()
         {
+            let error = error.encode(&self.path, self.format, None);
             warn!("Failed to finalize trajectory file: {error}");
         }
     }
@@ -359,18 +389,62 @@ mod tests {
     #[test]
     fn test_format_errors() {
         let error = Trajectory::open("file.unknown").unwrap_err();
-        assert!(matches!(error, Error::UnknownExtension(_)));
+        assert!(
+            matches!(&error, Error::UnknownExtension { path } if path == Path::new("file.unknown"))
+        );
         assert_eq!(
             error.to_string(),
             "can not guess the format of `file.unknown` from its extension"
         );
+        assert!(matches!(
+            Trajectory::open("no_extension").unwrap_err(),
+            Error::UnknownExtension { .. }
+        ));
 
         let error = Trajectory::append("file.xyz").unwrap_err();
-        assert!(matches!(error, Error::UnsupportedOperation { .. }));
+        assert!(matches!(
+            error,
+            Error::UnsupportedOperation {
+                format: FormatKind::Xyz,
+                operation: "appending"
+            }
+        ));
         assert_eq!(
             error.to_string(),
             "the XYZ format does not support appending"
         );
+    }
+
+    #[test]
+    #[cfg(not(feature = "pdb"))]
+    fn format_without_its_feature() {
+        let error = Trajectory::open("file.PDB").unwrap_err();
+        assert!(matches!(
+            &error,
+            Error::FeatureDisabled { path, feature: "pdb" } if path == Path::new("file.PDB")
+        ));
+        assert_eq!(
+            error.to_string(),
+            "can not guess the format of `file.PDB`: its extension needs the `pdb` feature of molio, which is not enabled"
+        );
+    }
+
+    #[test]
+    fn io_errors_have_the_path() {
+        let path = Path::new("./src/tests-data/xyz/does-not-exist.xyz");
+        for error in [
+            Trajectory::open(path).unwrap_err(),
+            Trajectory::create(path.join("in-a-missing-directory.xyz")).unwrap_err(),
+        ] {
+            let Error::Io { path: file, error } = &error else {
+                panic!("expected an I/O error, got {error:?}");
+            };
+            assert!(file.starts_with(path));
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        }
+
+        let message = Trajectory::open(path).unwrap_err().to_string();
+        assert!(message.starts_with("`./src/tests-data/xyz/does-not-exist.xyz`: "));
     }
 
     #[test]

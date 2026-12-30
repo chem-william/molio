@@ -83,13 +83,21 @@ impl Frame {
         &self.topology
     }
 
+    /// Replaces the topology of this frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidTopology`] if `topology` does not contain as
+    /// many atoms as this frame.
     pub fn set_topology(&mut self, topology: Topology) -> Result<()> {
         if topology.len() != self.len() {
-            return Err(Error::Generic(format!(
-                "the topology contains {} atoms, but the frame contains {} atoms",
-                topology.len(),
-                self.len(),
-            )));
+            return Err(Error::InvalidTopology {
+                message: format!(
+                    "the topology contains {} atoms, but the frame contains {} atoms",
+                    topology.len(),
+                    self.len(),
+                ),
+            });
         }
 
         self.topology = topology;
@@ -160,8 +168,8 @@ impl Frame {
     ///
     /// # Errors
     ///
-    /// Returns an error if any atom in the given [`Residue`] is out of bounds, or is already
-    /// part of another residue.
+    /// Returns [`Error::AtomOutOfBounds`] if any atom in the given [`Residue`] is out of
+    /// bounds, or [`Error::InvalidTopology`] if it is already part of another residue.
     pub fn add_residue(&mut self, residue: Residue) -> Result<()> {
         self.topology.add_residue(residue)
     }
@@ -210,8 +218,8 @@ impl Frame {
     ///
     /// # Errors
     ///
-    /// Returns an error if any existing bond or residue contains an atom index >= `size`,
-    /// and leaves the frame unchanged. Remove them first:
+    /// Returns [`Error::InvalidTopology`] if any existing bond or residue contains an atom
+    /// index >= `size`, and leaves the frame unchanged. Remove them first:
     ///
     /// ```
     /// use molio::{Atom, Frame, Residue};
@@ -272,7 +280,8 @@ impl Frame {
     ///
     /// # Errors
     ///
-    /// Returns an error if `i` or `j` is out of bounds, or if `i == j`.
+    /// Returns [`Error::AtomOutOfBounds`] if `i` or `j` is out of bounds, or
+    /// [`Error::InvalidTopology`] if `i == j`.
     pub fn add_bond(&mut self, i: usize, j: usize, bond_order: BondOrder) -> Result<()> {
         self.topology.add_bond(i, j, bond_order)
     }

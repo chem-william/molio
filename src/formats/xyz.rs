@@ -5,7 +5,7 @@
 // See LICENSE at the project root for full text.
 
 use crate::atom::Atom;
-use crate::error::{Error, Result};
+use crate::error::{FormatError, FormatResult};
 use crate::extendedxyzparser::ExtendedXyzParser;
 use crate::format::{Codec, TextFile};
 use crate::frame::Frame;
@@ -37,39 +37,41 @@ struct PropertyColumns {
 
 impl XYZFormat {
     /// Parse the first line of a frame.
-    fn parse_atom_count(line: &str) -> Result<usize> {
+    fn parse_atom_count(line: &str) -> FormatResult<usize> {
         let count = line.trim();
         count.parse().map_err(|e| {
-            Error::Generic(format!(
-                "XYZ format: expected the number of atoms, got '{count}': {e}"
-            ))
+            FormatError::Message(format!("expected the number of atoms, got '{count}': {e}"))
         })
     }
 
     /// Parse the value of an extended XYZ `Lattice` key into a unit cell.
     ///
     /// The nine numbers are the cell vectors a, b and c, one after the other.
-    fn parse_unitcell(lattice: &str) -> Result<UnitCell> {
+    fn parse_unitcell(lattice: &str) -> FormatResult<UnitCell> {
         let mut matrix = [[0.0; 3]; 3];
         let mut values = lattice.split_whitespace();
         for entry in matrix.as_flattened_mut() {
             let value = values.next().ok_or_else(|| {
-                Error::Generic(format!("expected 9 values in Lattice, got '{lattice}'"))
+                FormatError::Message(format!("expected 9 values in Lattice, got '{lattice}'"))
             })?;
-            *entry = value
-                .parse::<f64>()
-                .map_err(|e| Error::Generic(format!("invalid value '{value}' in Lattice: {e}")))?;
+            *entry = value.parse::<f64>().map_err(|e| {
+                FormatError::Message(format!("invalid value '{value}' in Lattice: {e}"))
+            })?;
         }
 
-        UnitCell::from_matrix(matrix)
+        Ok(UnitCell::from_matrix(matrix)?)
     }
 
     fn read_atomic_properties(
         properties: &[PropertyColumns],
         tokens: &mut SplitAsciiWhitespace<'_>,
         atom: &mut Atom,
-    ) -> Result<()> {
-        let mut next = || tokens.next().ok_or(Error::MissingToken);
+    ) -> FormatResult<()> {
+        let mut next = |name: &str| {
+            tokens.next().ok_or_else(|| {
+                FormatError::Message(format!("missing value for the atomic property '{name}'"))
+            })
+        };
         for &PropertyColumns {
             ref name,
             kind,
@@ -78,14 +80,14 @@ impl XYZFormat {
         {
             if kind == PropertyKind::Vector3D {
                 // The three columns of a vector are one property
-                let vector = Property::parse_vector3d([next()?, next()?, next()?])?;
+                let vector = Property::parse_vector3d([next(name)?, next(name)?, next(name)?])?;
                 atom.properties.insert(name.clone(), vector);
             } else if count == 1 {
-                let value = Property::parse_value(next()?, kind)?;
+                let value = Property::parse_value(next(name)?, kind)?;
                 atom.properties.insert(name.clone(), value);
             } else {
                 for i in 0..count {
-                    let value = Property::parse_value(next()?, kind)?;
+                    let value = Property::parse_value(next(name)?, kind)?;
                     atom.properties.insert(format!("{name}_{i}"), value);
                 }
             }
@@ -94,11 +96,13 @@ impl XYZFormat {
         Ok(())
     }
 
-    fn parse_property_list(line: &str) -> Result<Vec<PropertyColumns>> {
+    fn parse_property_list(line: &str) -> FormatResult<Vec<PropertyColumns>> {
         const PREFIX: &str = "species:S:1:pos:R:3";
 
         let rest = line.strip_prefix(PREFIX).ok_or_else(|| {
-            Error::Generic("invalid property list format: missing expected prefix".to_string())
+            FormatError::Message(
+                "invalid property list format: missing expected prefix".to_string(),
+            )
         })?;
         let rest = if rest.is_empty() {
             // there was just a default definition of which properties to expect.
@@ -106,7 +110,7 @@ impl XYZFormat {
             return Ok(Vec::new());
         } else {
             rest.strip_prefix(':').ok_or_else(|| {
-                Error::Generic(
+                FormatError::Message(
                     "invalid property list format: expected ':' before property definitions"
                         .to_string(),
                 )
@@ -116,7 +120,7 @@ impl XYZFormat {
         let fields: Vec<&str> = rest.split(':').collect();
 
         if !fields.len().is_multiple_of(3) {
-            return Err(Error::Generic(
+            return Err(FormatError::Message(
                 "invalid property list format: property definitions must be in groups of 3 (name:type:count)".to_string(),
             ));
         }
@@ -131,16 +135,18 @@ impl XYZFormat {
                 "S" => PropertyKind::String,
                 "L" => PropertyKind::Bool,
                 unknown => {
-                    return Err(Error::Generic(format!("unknown property type: {unknown}")));
+                    return Err(FormatError::Message(format!(
+                        "unknown property type: {unknown}"
+                    )));
                 }
             };
 
             let count = chunk[2].parse::<usize>().map_err(|e| {
-                Error::Generic(format!("invalid property count '{}': {e}", chunk[2]))
+                FormatError::Message(format!("invalid property count '{}': {e}", chunk[2]))
             })?;
 
             if count == 0 {
-                return Err(Error::Generic(format!(
+                return Err(FormatError::Message(format!(
                     "invalid count of 0 for property '{name}'"
                 )));
             }
@@ -173,7 +179,10 @@ impl XYZFormat {
             .unwrap_or_else(|_| Property::String(value.to_string()))
     }
 
-    fn read_extended_comment_line(line: &str, frame: &mut Frame) -> Result<Vec<PropertyColumns>> {
+    fn read_extended_comment_line(
+        line: &str,
+        frame: &mut Frame,
+    ) -> FormatResult<Vec<PropertyColumns>> {
         if !line.contains('=') && !line.contains("Lattice") {
             return Ok(Vec::new());
         }
@@ -329,7 +338,10 @@ impl XYZFormat {
         all_properties.into_iter().collect()
     }
 
-    fn write_extended_comment_line(frame: &Frame, properties: &PropertiesList) -> Result<String> {
+    fn write_extended_comment_line(
+        frame: &Frame,
+        properties: &PropertiesList,
+    ) -> FormatResult<String> {
         let mut result = "Properties=species:S:1:pos:R:3".to_string();
 
         for property in properties {
@@ -391,7 +403,7 @@ impl XYZFormat {
             // a string value is always in quotes
             let string = match item.1.as_str() {
                 Some(value) => XYZFormat::quote(value).ok_or_else(|| {
-                    Error::Generic(format!(
+                    FormatError::Message(format!(
                         "the value of the frame property '{}' contains both single and double quotes, it can not be written in extended XYZ format",
                         item.0
                     ))
@@ -429,8 +441,25 @@ impl XYZFormat {
     }
 }
 
+/// Parses a token of the atom `line` as the coordinate of the atom along
+/// `axis`.
+fn parse_coordinate(token: Option<&str>, axis: char, line: &str) -> FormatResult<f64> {
+    let token = token.ok_or_else(|| {
+        FormatError::Message(format!(
+            "missing {axis} coordinate in the atom line '{}'",
+            line.trim_end()
+        ))
+    })?;
+    token.parse().map_err(|e| {
+        FormatError::Message(format!(
+            "invalid {axis} coordinate '{token}' in the atom line '{}': {e}",
+            line.trim_end()
+        ))
+    })
+}
+
 impl Codec for XYZFormat {
-    fn read_next(&mut self, reader: &mut TextFile) -> Result<Frame> {
+    fn read_next(&mut self, reader: &mut TextFile) -> FormatResult<Frame> {
         let mut line = String::new();
         let _ = reader.read_line(&mut line)?;
 
@@ -447,11 +476,13 @@ impl Codec for XYZFormat {
             let _ = reader.read_line(&mut line)?;
             let mut tokens = line.split_ascii_whitespace();
 
-            let name = tokens.next().ok_or(Error::UnexpectedSymbol)?;
+            let name = tokens.next().ok_or_else(|| {
+                FormatError::Message("expected an atom, got an empty line".to_string())
+            })?;
 
-            let x: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
-            let y: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
-            let z: f64 = tokens.next().ok_or(Error::MissingToken)?.parse()?;
+            let x = parse_coordinate(tokens.next(), 'x', &line)?;
+            let y = parse_coordinate(tokens.next(), 'y', &line)?;
+            let z = parse_coordinate(tokens.next(), 'z', &line)?;
 
             let mut atom = Atom::new(name);
             XYZFormat::read_atomic_properties(&properties, &mut tokens, &mut atom)?;
@@ -462,7 +493,7 @@ impl Codec for XYZFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut TextFile) -> Result<Option<u64>> {
+    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut line = String::new();
 
         let bytes = reader.read_line(&mut line)?;
@@ -475,18 +506,19 @@ impl Codec for XYZFormat {
         for i in 0..=n_atoms {
             let bytes = reader.skip_until(b'\n')?;
             if bytes == 0 {
-                return Err(Error::UnexpectedEof {
-                    format: "XYZ".to_string(),
-                    expected: n_atoms.saturating_add(2), // first count line + n_atoms atom lines + blank/comment?
-                    got: i + 1,                          // how many we actually read
-                });
+                return Err(FormatError::Message(format!(
+                    "not enough lines (expected {}, got {})",
+                    // the count line, the comment line and the atoms
+                    n_atoms.saturating_add(2),
+                    i + 1
+                )));
             }
         }
         let position = reader.stream_position()?;
         Ok(Some(position))
     }
 
-    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> Result<()> {
+    fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()> {
         let positions = frame.positions();
         let properties = XYZFormat::get_atom_properties(frame);
         // before anything is written, as this can fail
@@ -704,7 +736,7 @@ mod tests {
     const BAD_EXTENDED: &str = "./src/tests-data/xyz/bad_extended.xyz";
 
     #[test]
-    #[should_panic(expected = "MissingToken")]
+    #[should_panic(expected = "missing value for the atomic property")]
     fn read_bad_files0() {
         assert_read_at_fails!(0);
     }
@@ -714,7 +746,7 @@ mod tests {
         assert_read_at_fails!(1);
     }
     #[test]
-    #[should_panic(expected = "MissingToken")]
+    #[should_panic(expected = "missing value for the atomic property")]
     fn read_bad_files2() {
         assert_read_at_fails!(2);
     }
@@ -724,7 +756,7 @@ mod tests {
         assert_read_at_fails!(3);
     }
     #[test]
-    #[should_panic(expected = "MissingToken")]
+    #[should_panic(expected = "missing value for the atomic property")]
     fn read_bad_files4() {
         assert_read_at_fails!(4);
     }
@@ -734,7 +766,7 @@ mod tests {
         assert_read_at_fails!(5);
     }
     #[test]
-    #[should_panic(expected = "MissingToken")]
+    #[should_panic(expected = "missing value for the atomic property")]
     fn read_bad_files6() {
         assert_read_at_fails!(6);
     }
@@ -744,7 +776,7 @@ mod tests {
         assert_read_at_fails!(7);
     }
     #[test]
-    #[should_panic(expected = "MissingToken")]
+    #[should_panic(expected = "missing value for the atomic property")]
     fn read_bad_files8() {
         assert_read_at_fails!(8);
     }
@@ -780,11 +812,11 @@ mod tests {
             ("10 0 0 0 10 0", "expected 9 values in Lattice"),
             (
                 "-10 0 0 0 10 0 0 0 10",
-                "invalid unit cell matrix with negative determinant",
+                "the matrix has a negative determinant",
             ),
             (
                 "nan 0 0 0 10 0 0 0 10",
-                "a unit cell matrix can not contain non-finite values",
+                "the matrix can not contain non-finite values",
             ),
         ] {
             let file = Builder::new().suffix(".xyz").tempfile().unwrap();
@@ -1010,8 +1042,8 @@ X 0.0 0.0 0.0
         let file = Builder::new().suffix(".xyz").tempfile().unwrap();
         let mut trajectory = Trajectory::create(file.path()).unwrap();
         assert_eq!(
-            trajectory.write(&frame).unwrap_err().to_string(),
-            "generic error: the value of the frame property 'title' contains both single and double quotes, it can not be written in extended XYZ format"
+            trajectory.write(&frame).unwrap_err().message(),
+            "the value of the frame property 'title' contains both single and double quotes, it can not be written in extended XYZ format"
         );
 
         // nothing of the frame is in the file
@@ -1168,6 +1200,9 @@ O 0.0 0.0 0.0 9007199254740993 0.0 -1.0 2.0 7 -8
         std::fs::write(file.path(), content).unwrap();
 
         let error = Trajectory::open(file.path()).unwrap().read().unwrap_err();
-        assert!(matches!(error, crate::Error::MissingToken), "{error}");
+        assert_eq!(
+            error.message(),
+            "missing value for the atomic property 'bad'"
+        );
     }
 }
