@@ -77,7 +77,8 @@ pub struct TrajectoryWriter {
     format: FormatKind,
 
     strategy: FormatWriter,
-    frame_count: usize,
+    /// Number of frames written with this writer.
+    len: usize,
     /// Whether the file has been finalized, so `Drop` does not do it again.
     finished: bool,
 }
@@ -85,7 +86,7 @@ pub struct TrajectoryWriter {
 impl fmt::Debug for TrajectoryWriter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TrajectoryWriter")
-            .field("frame_count", &self.frame_count)
+            .field("len", &self.len)
             .field("finished", &self.finished)
             .finish_non_exhaustive()
     }
@@ -253,7 +254,7 @@ impl TrajectoryWriter {
             path: path.to_path_buf(),
             format,
             strategy,
-            frame_count: 0,
+            len: 0,
             finished: false,
         })
     }
@@ -289,7 +290,7 @@ impl TrajectoryWriter {
             path: path.to_path_buf(),
             format,
             strategy,
-            frame_count: 0,
+            len: 0,
             finished: false,
         })
     }
@@ -303,8 +304,8 @@ impl TrajectoryWriter {
     pub fn write(&mut self, frame: &Frame) -> Result<()> {
         self.strategy
             .write(frame)
-            .map_err(|error| error.encode(&self.path, self.format, Some(self.frame_count)))?;
-        self.frame_count += 1;
+            .map_err(|error| error.encode(&self.path, self.format, Some(self.len)))?;
+        self.len += 1;
         Ok(())
     }
 
@@ -324,10 +325,19 @@ impl TrajectoryWriter {
             .map_err(|error| error.encode(&self.path, self.format, None))
     }
 
-    /// Returns the number of frames written so far.
+    /// Returns the number of frames written with this writer.
+    ///
+    /// The frames that a file opened with [`Self::append`] already had are
+    /// not counted.
     #[must_use]
-    pub fn frame_count(&self) -> usize {
-        self.frame_count
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns whether no frame was written with this writer yet.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
     }
 }
 
@@ -603,16 +613,18 @@ mod tests {
     }
 
     #[test]
-    fn test_writer_frame_count() {
+    fn test_writer_len() {
         let tmpfile = tempfile::Builder::new().suffix(".xyz").tempfile().unwrap();
         let mut writer = TrajectoryWriter::create(tmpfile.path()).unwrap();
-        assert_eq!(writer.frame_count(), 0);
+        assert_eq!(writer.len(), 0);
+        assert!(writer.is_empty());
 
         let mut frame = Frame::new();
         frame.resize(1).unwrap();
         writer.write(&frame).unwrap();
         writer.write(&frame).unwrap();
-        assert_eq!(writer.frame_count(), 2);
+        assert_eq!(writer.len(), 2);
+        assert!(!writer.is_empty());
     }
 
     #[test]
@@ -667,7 +679,7 @@ mod tests {
         let writer = TrajectoryWriter::create(tmpfile.path()).unwrap();
         assert_eq!(
             format!("{writer:?}"),
-            "TrajectoryWriter { frame_count: 0, finished: false, .. }"
+            "TrajectoryWriter { len: 0, finished: false, .. }"
         );
     }
 }
