@@ -1,8 +1,9 @@
 # Fuzzing
 
-Each target feeds arbitrary bytes to the reader of one format and reads the
-frames. Readers must return an error for malformed input, so a panic, a hang or
-an unbounded allocation is a bug.
+Each target feeds arbitrary bytes to the reader of one format, reads the
+frames, and computes the angles, dihedrals and impropers of each one. Readers
+must return an error for malformed input, so a panic, a hang or an unbounded
+allocation is a bug.
 
 Fuzzing needs a nightly toolchain and [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz):
 
