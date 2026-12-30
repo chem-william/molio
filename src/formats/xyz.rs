@@ -471,9 +471,9 @@ impl Codec for XYZFormat {
         }
         let n_atoms = Self::parse_atom_count(&line)?;
 
+        // the comment line and the atoms
         for i in 0..=n_atoms {
-            line.clear();
-            let bytes = reader.read_line(&mut line)?;
+            let bytes = reader.skip_until(b'\n')?;
             if bytes == 0 {
                 return Err(Error::UnexpectedEof {
                     format: "XYZ".to_string(),
