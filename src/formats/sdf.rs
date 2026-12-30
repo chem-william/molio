@@ -571,16 +571,16 @@ mod tests {
         let count = |order| orders.iter().filter(|&&o| o == order).count();
         assert_eq!(count(BondOrder::Single), 16);
         assert_eq!(count(BondOrder::Double), 5);
-        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
-        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Double);
+        assert_eq!(topology.bond_order(0, 4), Some(BondOrder::Single));
+        assert_eq!(topology.bond_order(2, 10), Some(BondOrder::Double));
 
         let path = Path::new("./src/tests-data/sdf/aspirin_charged.sdf");
         let frame = Trajectory::open(path).unwrap().read().unwrap().unwrap();
         let topology = frame.topology();
 
-        assert_eq!(topology.bond_order(0, 4).unwrap(), BondOrder::Single);
-        assert_eq!(topology.bond_order(2, 10).unwrap(), BondOrder::Aromatic);
-        assert_eq!(topology.bond_order(8, 9).unwrap(), BondOrder::Triple);
+        assert_eq!(topology.bond_order(0, 4), Some(BondOrder::Single));
+        assert_eq!(topology.bond_order(2, 10), Some(BondOrder::Aromatic));
+        assert_eq!(topology.bond_order(8, 9), Some(BondOrder::Triple));
     }
 
     #[test]

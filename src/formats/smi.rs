@@ -560,7 +560,11 @@ impl Codec for SMIFormat {
 
                 // Print the bond symbol unless this is the very first atom in this chain
                 if current_atom != previous_atom {
-                    let order = frame.topology().bond_order(previous_atom, current_atom)?;
+                    // the atoms are neighbors, so there is a bond between them
+                    let order = frame
+                        .topology()
+                        .bond_order(previous_atom, current_atom)
+                        .unwrap_or_default();
                     let order = directed(order, previous_atom, current_atom);
                     write!(writer, "{}", bond_symbol(order))?;
                 }
@@ -598,7 +602,10 @@ impl Codec for SMIFormat {
                         // Remove the first element
                         let ring_num = rings.remove(0);
 
-                        let order = frame.topology().bond_order(current_atom, neighbor)?;
+                        let order = frame
+                            .topology()
+                            .bond_order(current_atom, neighbor)
+                            .unwrap_or_default();
                         let order = directed(order, current_atom, neighbor);
                         write!(writer, "{}", bond_symbol(order))?;
 
@@ -1218,10 +1225,10 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
 
         // the direction is the one from the atom with the lower index
         let frame = reader.read_at(1).unwrap();
-        assert_eq!(frame.topology().bond_order(0, 1).unwrap(), BondOrder::Up);
-        assert_eq!(frame.topology().bond_order(2, 3).unwrap(), BondOrder::Down);
+        assert_eq!(frame.topology().bond_order(0, 1), Some(BondOrder::Up));
+        assert_eq!(frame.topology().bond_order(2, 3), Some(BondOrder::Down));
         let frame = reader.read_at(2).unwrap();
-        assert_eq!(frame.topology().bond_order(2, 5).unwrap(), BondOrder::Up);
+        assert_eq!(frame.topology().bond_order(2, 5), Some(BondOrder::Up));
         assert!(
             reader
                 .read_at(3)

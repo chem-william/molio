@@ -2037,7 +2037,7 @@ FOO   an unknown record
             let atoms = ATOMS.replacen("    1", serial, 1);
             let frame = read_content(format!("{atoms}CONECT    1    2\nEND\n")).unwrap();
             assert_eq!(frame.len(), 2, "{serial}");
-            assert!(frame.topology().bond_order(0, 1).is_ok(), "{serial}");
+            assert!(frame.topology().bond_order(0, 1).is_some(), "{serial}");
         }
         for serial in ["abc#5", "   -5", "     "] {
             let frame = read_content(format!("{ATOMS}TER   {serial}      HOH A   2\nEND\n"));
@@ -2499,8 +2499,12 @@ END
                 .unwrap()
         };
 
-        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "P")).is_ok());
-        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "O3'")).is_err());
+        assert!(topology.bond_order(atom(3, "O3'"), atom(4, "P")).is_some());
+        assert!(
+            topology
+                .bond_order(atom(3, "O3'"), atom(4, "O3'"))
+                .is_none()
+        );
     }
 
     #[test]

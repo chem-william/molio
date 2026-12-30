@@ -284,14 +284,27 @@ impl Topology {
         Ok(())
     }
 
-    /// Returns the [`BondOrder`] between two atoms.
+    /// Returns the [`BondOrder`] of the bond between the atoms at index `i`
+    /// and `j`, or `None` if there is no bond between them.
     ///
-    /// # Errors
+    /// ```
+    /// use molio::{Atom, BondOrder, Frame};
     ///
-    /// Returns an error if no bond exists between the specified atom indices,
-    /// if the indices are out of bounds, or if `i == j`.
-    pub fn bond_order(&self, i: usize, j: usize) -> Result<BondOrder> {
-        self.check_bond_indices(i, j)?;
+    /// let mut frame = Frame::new();
+    /// for symbol in ["O", "C", "O"] {
+    ///     frame.add_atom(Atom::new(symbol), [0.0; 3]);
+    /// }
+    /// frame.add_bond(0, 1, BondOrder::Double)?;
+    ///
+    /// let topology = frame.topology();
+    /// assert_eq!(topology.bond_order(1, 0), Some(BondOrder::Double));
+    /// assert_eq!(topology.bond_order(1, 2), None);
+    /// // an atom that does not exist has no bonds
+    /// assert_eq!(topology.bond_order(1, 7), None);
+    /// # Ok::<(), molio::Error>(())
+    /// ```
+    #[must_use]
+    pub fn bond_order(&self, i: usize, j: usize) -> Option<BondOrder> {
         self.connect.bond_order(i, j)
     }
 
@@ -432,7 +445,7 @@ mod tests {
         assert!(topology.remove_bond(0, 1).is_ok());
 
         // Bond should no longer exist
-        assert!(topology.bond_order(0, 1).is_err());
+        assert_eq!(topology.bond_order(0, 1), None);
 
         // Removing a non-existent bond should still return Ok
         assert!(topology.remove_bond(0, 1).is_ok());
@@ -639,9 +652,9 @@ mod tests {
 
         assert!(topology.add_bond(0, 0, BondOrder::Single).is_err());
         assert!(topology.remove_bond(1, 1).is_err());
-        assert!(topology.bond_order(0, 0).is_err());
+        assert_eq!(topology.bond_order(0, 0), None);
 
         // the existing bond is untouched
-        assert_eq!(topology.bond_order(0, 1).unwrap(), BondOrder::Single);
+        assert_eq!(topology.bond_order(0, 1), Some(BondOrder::Single));
     }
 }
