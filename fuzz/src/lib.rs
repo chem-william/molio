@@ -11,8 +11,7 @@ use std::io::Write;
 use molio::{FormatKind, Frame, Trajectory};
 use tempfile::NamedTempFile;
 
-/// A binary header can claim billions of frames that are not in the file.
-/// Reading only the first ones keeps such an input from timing out.
+/// Reading only the first frames keeps malformed input from timing out.
 const MAX_FRAMES: usize = 64;
 
 /// Reads `data` as a file in the given `format`: the first frames in order,
