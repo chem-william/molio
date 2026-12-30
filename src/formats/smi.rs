@@ -6,6 +6,7 @@
 
 use crate::atom::Atom;
 use crate::bond::BondOrder;
+use crate::periodic_table;
 use crate::property::Property;
 use crate::residue::Residue;
 use crate::topology::Topology;
@@ -232,10 +233,10 @@ impl SMIFormat {
         let mut needs_brackets = false;
         let mut symbol = Cow::Borrowed(atom.symbol.as_str());
 
-        // The mass must be an integer is the only check we need as all atoms in the
-        // periodic table have non-integer masses. Therefore, if the the mass is
-        // an integer, then we know the user has set an isotope.
-        let mass_int = SMIFormat::as_integer(atom.mass);
+        // An integer mass is an isotope, unless it is the atomic weight of the
+        // element, which is an integer for some radioactive elements.
+        let mass_int = SMIFormat::as_integer(atom.mass)
+            .filter(|_| periodic_table::mass(&atom.symbol) != Some(atom.mass));
         if mass_int.is_some() {
             needs_brackets = true;
         }
@@ -1282,6 +1283,23 @@ C/C(/C=C2\\Sc1ccc(cc1N\\2C))=C5\\SC4=NccN4C\\5=O
         let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         std::fs::write(input.path(), SMILES).unwrap();
         let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+
+        let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = Trajectory::create(output.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
+    }
+
+    #[test]
+    fn write_isotopes() {
+        // the atomic weight of polonium is 209, which is not an isotope
+        const SMILES: &str = "[13C].[Po].[210Po]\n";
+        let input = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        std::fs::write(input.path(), SMILES).unwrap();
+        let frame = Trajectory::open(input.path()).unwrap().read_at(0).unwrap();
+        let masses: Vec<_> = frame.iter().map(|atom| atom.mass).collect();
+        assert_eq!(masses, [13.0, 209.0, 210.0]);
 
         let output = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
         let mut writer = Trajectory::create(output.path()).unwrap();

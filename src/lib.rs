@@ -17,6 +17,7 @@ mod format;
 mod formats;
 mod frame;
 mod improper;
+mod periodic_table;
 mod property;
 mod residue;
 mod topology;
