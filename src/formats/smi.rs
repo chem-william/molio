@@ -245,7 +245,7 @@ impl SMIFormat {
         let chirality = atom
             .properties
             .get("chirality")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or_default();
         if !chirality.is_empty() {
             needs_brackets = true;
@@ -646,7 +646,7 @@ impl Codec for SMIFormat {
 
         let name = frame.properties.get("name");
         if let Some(name) = name
-            && name.as_string().is_some()
+            && name.as_str().is_some()
         {
             write!(writer, "\t{}", name.expect_string())?;
         }

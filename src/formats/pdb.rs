@@ -811,7 +811,7 @@ impl PDBFormat {
         info.chainid = residue
             .properties
             .get("chainid")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or(" ")
             .to_string();
         if info.chainid.len() > 1 {
@@ -825,7 +825,7 @@ impl PDBFormat {
         info.insertion_code = residue
             .properties
             .get("insertion_code")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or("")
             .to_string();
         if info.insertion_code.len() > 1 {
@@ -839,7 +839,7 @@ impl PDBFormat {
         info.segment = residue
             .properties
             .get("segname")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or("")
             .to_string();
         if info.segment.len() > 4 {
@@ -853,7 +853,7 @@ impl PDBFormat {
         info.composition_type = residue
             .properties
             .get("composition_type")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or("")
             .to_string();
 
@@ -910,7 +910,7 @@ impl Codec for PDBFormat {
                     let current = frame
                         .properties
                         .get("name")
-                        .and_then(|p| p.as_string())
+                        .and_then(|p| p.as_str())
                         .unwrap_or_default();
                     let new_title = if current.is_empty() {
                         title.to_string()
@@ -1041,7 +1041,7 @@ impl Codec for PDBFormat {
             let mut altloc = frame[idx]
                 .properties
                 .get("altloc")
-                .and_then(|prop| prop.as_string())
+                .and_then(|prop| prop.as_str())
                 .unwrap_or(" ")
                 .to_string();
             if altloc.len() > 1 {

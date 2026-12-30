@@ -260,7 +260,7 @@ impl XYZFormat {
                     continue;
                 }
 
-                if let Some(string_prop) = property.as_string()
+                if let Some(string_prop) = property.as_str()
                     && XYZFormat::should_be_quoted(string_prop)
                 {
                     warn!(
@@ -367,7 +367,7 @@ impl XYZFormat {
             // the comment is a single line, so not even quotes allow a line break
             let line_breaks = ['\n', '\r'];
             if item.0.contains(line_breaks)
-                || item.1.as_string().is_some_and(|s| s.contains(line_breaks))
+                || item.1.as_str().is_some_and(|s| s.contains(line_breaks))
             {
                 warn!(
                     "frame property '{}' contains a line break. it will not be saved",
@@ -389,7 +389,7 @@ impl XYZFormat {
                 continue;
             };
             // a string value is always in quotes
-            let string = match item.1.as_string() {
+            let string = match item.1.as_str() {
                 Some(value) => XYZFormat::quote(value).ok_or_else(|| {
                     Error::Generic(format!(
                         "the value of the frame property '{}' contains both single and double quotes, it can not be written in extended XYZ format",

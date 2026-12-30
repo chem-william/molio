@@ -237,7 +237,7 @@ impl Codec for SDFFormat {
         let mut frame_name = frame
             .properties
             .get("name")
-            .and_then(Property::as_string)
+            .and_then(Property::as_str)
             .unwrap_or_default();
         if frame_name.len() > 80 {
             warn!(

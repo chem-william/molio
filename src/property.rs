@@ -352,7 +352,7 @@ impl Property {
 
     /// Returns the string slice if this is a [`Property::String`] property, or `None` otherwise.
     #[must_use]
-    pub fn as_string(&self) -> Option<&str> {
+    pub fn as_str(&self) -> Option<&str> {
         if let Property::String(ref s) = *self {
             Some(s)
         } else {
@@ -581,7 +581,7 @@ mod tests {
     #[test]
     fn test_string_property() {
         let prop = Property::String("test".to_string());
-        assert_eq!(prop.as_string(), Some("test"));
+        assert_eq!(prop.as_str(), Some("test"));
         assert_eq!(prop.expect_string(), "test");
         assert_eq!(prop.as_double(), None);
     }
