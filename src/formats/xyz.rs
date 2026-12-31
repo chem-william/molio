@@ -521,7 +521,16 @@ impl Codec for XYZFormat {
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()> {
         let positions = frame.positions();
         let properties = XYZFormat::get_atom_properties(frame);
-        // before anything is written, as this can fail
+        // before anything is written, as these can fail
+        for atom in frame.iter() {
+            // the name is a column, and these have no quotes
+            if atom.name.contains(|c: char| c.is_ascii_whitespace()) {
+                return Err(FormatError::Message(format!(
+                    "the atom name '{}' contains whitespace, it can not be written in XYZ format",
+                    atom.name.escape_debug()
+                )));
+            }
+        }
         let comment = XYZFormat::write_extended_comment_line(frame, &properties)?;
 
         writeln!(writer, "{}", frame.len())?;
@@ -1210,6 +1219,32 @@ O 0.0 0.0 0.0 9007199254740993 0.0 -1.0 2.0 7 -8
         assert_eq!(
             error.message(),
             "missing value for the atomic property 'bad'"
+        );
+    }
+
+    #[test]
+    fn atom_name_with_whitespace() {
+        let file = Builder::new().suffix(".xyz").tempfile().unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
+
+        // "C 1 10.0 9.0 8.0" would be read as an atom at [1.0, 10.0, 9.0]
+        for name in ["C 1", " C", "C\t1", "C\n1", " "] {
+            let mut frame = Frame::new();
+            frame.add_atom(Atom::new("H"), [0.0; 3]);
+            frame.add_atom(Atom::with_symbol(name, "C"), [10.0, 9.0, 8.0]);
+            let error = trajectory.write(&frame).unwrap_err();
+            assert!(error.message().contains("whitespace"), "{name:?}: {error}");
+        }
+
+        // nothing of the rejected frames is in the file
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::with_symbol("O5'", "O"), [1.0; 3]);
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+        let contents = std::fs::read_to_string(file.path()).unwrap();
+        assert_eq!(
+            contents,
+            "1\nProperties=species:S:1:pos:R:3\nO5' 1.0 1.0 1.0\n"
         );
     }
 }

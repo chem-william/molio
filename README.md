@@ -83,7 +83,7 @@ fn main() -> molio::Result<()> {
 
 ### Format specific notes
 
-- Extended XYZ: a string value of a frame property is written in double quotes, or in single quotes if it contains a double quote. ASE and chemfiles both read such a line. There is no way to write a value with both kinds of quote that they both read, so writing a frame with such a value is an error.
+- Extended XYZ: a string value of a frame property is written in double quotes, or in single quotes if it contains a double quote. ASE and chemfiles both read such a line. There is no way to write a value with both kinds of quote that they both read, so writing a frame with such a value is an error. The name of an atom can not be quoted, so writing a frame with whitespace in one is an error too.
 
 A frame property is not saved, with a warning, if its name contains both kinds of quote, or if its name or its string value contains a line break.
 
