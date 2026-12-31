@@ -17,7 +17,7 @@ use log::warn;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{BufRead, BufWriter, Seek, Write};
+use std::io::{BufRead, BufWriter, Seek, SeekFrom, Write};
 
 /// Maximum value for a width 4 number
 const MAX_HYBRID36_W4_NUMBER: i64 = 2_436_111;
@@ -933,6 +933,7 @@ impl Codec for PDBFormat {
                         )?;
                         if get_record(&peek_buf) == Record::END {
                             // If that is the case then wait for the next Record
+                            buf.clear();
                             continue;
                         }
                     }
@@ -977,8 +978,26 @@ impl Codec for PDBFormat {
     fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut buf = Vec::new();
         let start = reader.stream_position()?;
+        // the first frame does not need any atoms, but the records after the
+        // last model (CONECT, MASTER, ...) are not a frame of their own
+        let mut is_frame = start == 0;
+        let mut empty_end = None;
 
         while reader.read_until(b'\n', &mut buf)? > 0 {
+            if !is_frame
+                && matches!(
+                    get_record(&buf),
+                    Record::MODEL | Record::ATOM | Record::HETATM
+                )
+            {
+                if let Some(end) = empty_end {
+                    // there are more frames, so keep the empty one before them
+                    reader.seek(SeekFrom::Start(end))?;
+                    return Ok(Some(end));
+                }
+                is_frame = true;
+            }
+
             if buf.starts_with(Self::ENDMDL_RECORD) {
                 let mut next_buf = Vec::new();
                 let bytes = reader.read_until(b'\n', &mut next_buf)?;
@@ -987,12 +1006,17 @@ impl Codec for PDBFormat {
                     -(i64::try_from(bytes).expect("failed to convert bytes offset")),
                 )?;
                 if next_buf.trim_ascii().starts_with(Self::END_RECORD) {
+                    buf.clear();
                     continue;
                 }
             }
 
             if buf.starts_with(Self::END_RECORD) {
-                return Ok(Some(reader.stream_position()?));
+                let end = reader.stream_position()?;
+                if is_frame {
+                    return Ok(Some(end));
+                }
+                empty_end.get_or_insert(end);
             }
 
             buf.clear();
@@ -1237,7 +1261,9 @@ mod tests {
 
         let path = Path::new("./src/tests-data/pdb/2hkb.pdb");
         let trajectory = TrajectoryReader::open(path).unwrap();
-        assert_eq!(trajectory.len(), 11);
+        // chemfiles reports 11, as it counts the MASTER and END records after the
+        // last model as a frame
+        assert_eq!(trajectory.len(), 10);
     }
 
     #[test]
@@ -2492,5 +2518,66 @@ END
         let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 0);
         assert!(trajectory.read().unwrap().is_none());
+    }
+
+    /// The number of atoms of all frames in `content`, which has to be the same
+    /// for reading the frames in order and by index.
+    fn frame_sizes(content: &str) -> Vec<usize> {
+        let named_tmpfile = Builder::new().suffix(".pdb").tempfile().unwrap();
+        std::fs::write(named_tmpfile.path(), content).unwrap();
+
+        let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
+        let by_index: Vec<_> = (0..trajectory.len())
+            .map(|index| trajectory.read_at(index).unwrap().len())
+            .collect();
+
+        let trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
+        let in_order: Vec<_> = trajectory.map(|frame| frame.unwrap().len()).collect();
+        assert_eq!(in_order, by_index, "{content}");
+        in_order
+    }
+
+    #[test]
+    fn records_after_the_last_frame_are_not_a_frame() {
+        let model = format!("MODEL        1\n{ATOMS}ENDMDL\n");
+        let atoms = frame_sizes(&format!("{ATOMS}END\n"))[0];
+
+        for tail in [
+            "",
+            "\n",
+            "END\n",
+            "\nEND\n",
+            "END\nEND\n",
+            "MASTER        0\nEND\n",
+            "CONECT    1    2\n",
+            "CONECT    1    2\nMASTER        0\nEND\n",
+        ] {
+            assert_eq!(frame_sizes(&format!("{model}{tail}")), [atoms], "{tail:?}");
+            assert_eq!(
+                frame_sizes(&format!("{model}{model}{tail}")),
+                [atoms, atoms],
+                "{tail:?}"
+            );
+        }
+        assert_eq!(frame_sizes(&format!("{ATOMS}END\nEND\n")), [atoms]);
+    }
+
+    #[test]
+    fn empty_frames_are_kept() {
+        let model = format!("MODEL        1\n{ATOMS}ENDMDL\n");
+        let empty = "MODEL        2\nENDMDL\n";
+        let atoms = frame_sizes(&model)[0];
+
+        assert_eq!(frame_sizes("HEADER\nEND\n"), [0]);
+        assert_eq!(frame_sizes(&format!("{model}{empty}END\n")), [atoms, 0]);
+        assert_eq!(
+            frame_sizes(&format!("{model}{empty}{model}END\n")),
+            [atoms, 0, atoms]
+        );
+        // an END without a model only counts when there are more frames after it
+        assert_eq!(
+            frame_sizes(&format!("{model}END\nEND\n{model}END\n")),
+            [atoms, 0, atoms]
+        );
     }
 }
