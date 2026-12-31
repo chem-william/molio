@@ -850,8 +850,6 @@ $$$$
         frame.properties.insert("vector property", [1.0, 2.0, 3.0]);
         trajectory.write(&frame).unwrap();
 
-        // we have to check the properties separately as Properties is a HashMap thus
-        // unordered
         let mut read_trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         let last_frame = read_trajectory.read_at(5).unwrap();
         // properties are indiscriminately encoded as strings
@@ -966,5 +964,26 @@ $$$$
         let mut trajectory = TrajectoryReader::open(named_tmpfile.path()).unwrap();
         assert_eq!(trajectory.len(), 1);
         assert_eq!(trajectory.read().unwrap().unwrap().len(), 999);
+    }
+
+    #[test]
+    fn properties_are_sorted_by_name() {
+        let names = ["b", "e", "a", "d", "f", "c"];
+        let mut frame = Frame::new();
+        for name in names {
+            frame.properties.insert(name, name);
+        }
+
+        let file = Builder::new().suffix(".sdf").tempfile().unwrap();
+        let mut trajectory = TrajectoryWriter::create(file.path()).unwrap();
+        trajectory.write(&frame).unwrap();
+        trajectory.finish().unwrap();
+
+        let contents = std::fs::read_to_string(file.path()).unwrap();
+        let written: Vec<_> = contents
+            .lines()
+            .filter_map(|line| line.strip_prefix("> <")?.strip_suffix('>'))
+            .collect();
+        assert_eq!(written, ["a", "b", "c", "d", "e", "f"]);
     }
 }

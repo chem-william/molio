@@ -371,11 +371,8 @@ impl XYZFormat {
             write!(result, " Lattice=\"{}\"", join_values(m.as_flattened())).unwrap();
         }
 
-        // sort properties to have reproducible output
-        let sorted_properties: BTreeMap<_, _> = frame.properties.iter().collect();
-
         // support for generic frame properties
-        for item in sorted_properties {
+        for item in &frame.properties {
             // the comment is a single line, so not even quotes allow a line break
             let line_breaks = ['\n', '\r'];
             if item.0.contains(line_breaks)
