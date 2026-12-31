@@ -4,7 +4,7 @@
 //
 // See LICENSE at the project root for full text.
 
-use std::collections::{HashMap, hash_map};
+use std::collections::{BTreeMap, btree_map};
 use std::ops::Index;
 
 use crate::error::{FormatError, FormatResult};
@@ -95,7 +95,8 @@ impl From<Vec<f64>> for Property {
     }
 }
 
-/// The named [`Property`] values of a frame, an atom or a residue.
+/// The named [`Property`] values of a frame, an atom or a residue, sorted by
+/// name.
 ///
 /// ```
 /// use molio::{Properties, Property};
@@ -109,12 +110,12 @@ impl From<Vec<f64>> for Property {
 /// assert_eq!(properties.get("missing"), None);
 /// ```
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct Properties(HashMap<String, Property>);
+pub struct Properties(BTreeMap<String, Property>);
 
 impl Properties {
     #[must_use]
     pub fn new() -> Self {
-        Properties(HashMap::new())
+        Properties(BTreeMap::new())
     }
 
     /// Returns the number of properties.
@@ -166,14 +167,14 @@ impl Properties {
         self.0.clear();
     }
 
-    /// Returns an iterator over the names and values of the properties, in
-    /// no particular order.
+    /// Returns an iterator over the names and values of the properties,
+    /// sorted by name.
     pub fn iter(&self) -> PropertiesIter<'_> {
         PropertiesIter(self.0.iter())
     }
 
     /// Returns an iterator over the names of the properties and mutable
-    /// references to their values, in no particular order.
+    /// references to their values, sorted by name.
     pub fn iter_mut(&mut self) -> PropertiesIterMut<'_> {
         PropertiesIterMut(self.0.iter_mut())
     }
@@ -231,7 +232,7 @@ impl<'a> IntoIterator for &'a mut Properties {
 /// Iterator over the names and values of [`Properties`], returned by
 /// [`Properties::iter`].
 #[derive(Clone, Debug)]
-pub struct PropertiesIter<'a>(hash_map::Iter<'a, String, Property>);
+pub struct PropertiesIter<'a>(btree_map::Iter<'a, String, Property>);
 
 impl<'a> Iterator for PropertiesIter<'a> {
     type Item = (&'a str, &'a Property);
@@ -250,7 +251,7 @@ impl ExactSizeIterator for PropertiesIter<'_> {}
 /// Iterator over the names of [`Properties`] and mutable references to their
 /// values, returned by [`Properties::iter_mut`].
 #[derive(Debug)]
-pub struct PropertiesIterMut<'a>(hash_map::IterMut<'a, String, Property>);
+pub struct PropertiesIterMut<'a>(btree_map::IterMut<'a, String, Property>);
 
 impl<'a> Iterator for PropertiesIterMut<'a> {
     type Item = (&'a str, &'a mut Property);
@@ -985,5 +986,17 @@ mod tests {
             assert!(key == "bool_prop" || key == "double_prop");
         }
         assert_eq!(prop_count, 2);
+    }
+
+    #[test]
+    fn properties_are_sorted_by_name() {
+        let mut properties = Properties::new();
+        for name in ["b", "e", "a", "d", "f", "c"] {
+            properties.insert(name, name);
+        }
+
+        let sorted = ["a", "b", "c", "d", "e", "f"];
+        assert!(properties.iter().map(|(name, _)| name).eq(sorted));
+        assert!(properties.iter_mut().map(|(name, _)| name).eq(sorted));
     }
 }

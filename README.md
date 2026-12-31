@@ -83,9 +83,17 @@ fn main() -> molio::Result<()> {
 
 ### Format specific notes
 
-- Extended XYZ: a string value of a frame property is written in double quotes, or in single quotes if it contains a double quote. ASE and chemfiles both read such a line. There is no way to write a value with both kinds of quote that they both read, so writing a frame with such a value is an error.
+- Extended XYZ: a string value of a frame property is written in double quotes, or in single quotes if it contains a double quote. ASE and chemfiles both read such a line. There is no way to write a value with both kinds of quote that they both read, so writing a frame with such a value is an error. The name of an atom can not be quoted, so writing a frame with whitespace in one is an error too.
 
 A frame property is not saved, with a warning, if its name contains both kinds of quote, or if its name or its string value contains a line break.
+
+- SMILES: `@` and `@@` say whether the neighbors of an atom go counterclockwise or clockwise, seen from the first neighbor. A SMILES string lists the neighbors in the order they are written, but the `chirality` property lists them by atom index. An implicit hydrogen is sorted as if it had the index of the atom it belongs to.
+
+  For atoms in rings, the two orders can differ. The property can then be `@@` where the file has `@`, but it describes the same molecule. The writer converts it back to match the SMILES it writes.
+
+  Other tags, like `@SP1`, can not be converted. They are dropped with a warning if the two orders differ.
+
+  Writing an atom to SMILES is an error if its symbol is not an element or `*`.
 
 - AMBER: we use [netcdf3](https://docs.rs/netcdf3/latest/netcdf3/), a pure Rust implementation for reading and writing NetCDF-3 files, to read AMBER trajectories. However, due to the way that lib performs, writes to disk won't happen until we hit `finish()`. There are no partial writes.
 

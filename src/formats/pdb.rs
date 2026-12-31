@@ -259,6 +259,9 @@ pub(crate) fn encode_hybrid36(width: usize, value: i64) -> String {
     "*".repeat(width)
 }
 
+/// The final residue of a secondary structure, and its written description
+type SecondaryStructure = (FullResidueId, &'static str);
+
 #[derive(Default)]
 pub struct PDBFormat {
     /// Residue information in the current step
@@ -271,20 +274,28 @@ pub struct PDBFormat {
     /// This will be None when no secondary structure information should be
     /// read. Else it is set to the final residue of a secondary structure and
     /// the text description which should be set.
-    pub current_secinfo: Option<(FullResidueId, &'static str)>,
+    pub current_secinfo: Option<SecondaryStructure>,
 
-    /// Store secondary structure information. Keys are the
-    /// starting residue of the secondary structure, and values are pairs
-    /// containing the ending residue and a string which is a written
-    /// description of the secondary structure
-    pub secinfo: BTreeMap<FullResidueId, (FullResidueId, &'static str)>,
+    /// Secondary structure information of the whole file, collected when it is
+    /// opened. A record also counts for the frames after it, so the frame with
+    /// the record might not be read. Keys are the starting residue of the
+    /// secondary structure, and values are the records for it by their
+    /// position in the file.
+    pub secinfo: BTreeMap<FullResidueId, BTreeMap<u64, SecondaryStructure>>,
 
     /// Number of models read/written to the file
     models: usize,
 }
 
 impl PDBFormat {
-    fn parse_atom(&mut self, frame: &mut Frame, line: &[u8], is_hetatm: bool) -> FormatResult<()> {
+    /// Parses an ATOM or HETATM record that ends at `position` in the file.
+    fn parse_atom(
+        &mut self,
+        frame: &mut Frame,
+        line: &[u8],
+        position: u64,
+        is_hetatm: bool,
+    ) -> FormatResult<()> {
         debug_assert!(&line[..6] == b"ATOM  " || &line[..6] == b"HETATM");
 
         if line.len() < 54 {
@@ -399,7 +410,11 @@ impl PDBFormat {
             }
 
             // Are we at the start of a secondary information sequence?
-            if let Some(secinfo_for_residue) = self.secinfo.get(&full_residue_id) {
+            if let Some((_, secinfo_for_residue)) = self
+                .secinfo
+                .get(&full_residue_id)
+                .and_then(|records| records.range(..position).next_back())
+            {
                 self.current_secinfo = Some(secinfo_for_residue.clone());
                 residue
                     .properties
@@ -498,11 +513,13 @@ impl PDBFormat {
         Ok(())
     }
 
-    fn parse_helix(&mut self, line: &[u8]) -> FormatResult<()> {
+    /// Parses a HELIX record. Returns its first residue and the rest of the
+    /// secondary structure, or `None` with a warning if it is malformed.
+    fn parse_helix(line: &[u8]) -> FormatResult<Option<(FullResidueId, SecondaryStructure)>> {
         // the helix class in columns 39-40 is the last field we need
         if line.len() < 40 {
             warn!("HELIX record too short: {}", lossy(line));
-            return Ok(());
+            return Ok(None);
         }
 
         let chain_start = line[19] as char;
@@ -517,12 +534,12 @@ impl PDBFormat {
             decode_hybrid36(4, &line[33..37]),
         ) else {
             warn!("HELIX record contains invalid numbers: '{}'", lossy(line));
-            return Ok(());
+            return Ok(None);
         };
 
         if chain_start != chain_end {
             warn!("HELIX chain {chain_start} and {chain_end} are not the same");
-            return Ok(());
+            return Ok(None);
         }
 
         let start = FullResidueId {
@@ -542,22 +559,27 @@ impl PDBFormat {
         let helix_type = lossy(line[38..40].trim_ascii());
         let Ok(helix_type) = helix_type.parse::<usize>() else {
             warn!("could not parse helix type: '{helix_type}'");
-            return Ok(());
+            return Ok(None);
         };
 
-        match helix_type.checked_sub(1).and_then(helix_type_name) {
-            Some(helix) => {
-                self.secinfo.insert(start, (end, helix));
-            }
-            None => warn!("invalid HELIX type {helix_type}"),
-        }
-        Ok(())
+        let Some(helix) = helix_type.checked_sub(1).and_then(helix_type_name) else {
+            warn!("invalid HELIX type {helix_type}");
+            return Ok(None);
+        };
+
+        Ok(Some((start, (end, helix))))
     }
 
-    fn parse_secondary(&mut self, line: &[u8], start: usize, end: usize) -> FormatResult<()> {
+    /// Parses a SHEET or TURN record like [`Self::parse_helix`]. `start` and
+    /// `end` are the columns of its first and last residue.
+    fn parse_secondary(
+        line: &[u8],
+        start: usize,
+        end: usize,
+    ) -> FormatResult<Option<(FullResidueId, SecondaryStructure)>> {
         if line.len() < end + 10 {
             warn!("secondary structure record too short: '{}'", lossy(line));
-            return Ok(());
+            return Ok(None);
         }
 
         let resname_start = line[start..start + 3].trim_ascii();
@@ -567,7 +589,7 @@ impl PDBFormat {
 
         if chain_start != chain_end {
             warn!("secondary structure chain {chain_start} and {chain_end} are not the same");
-            return Ok(());
+            return Ok(None);
         }
 
         let (Ok(resid_start), Ok(resid_end)) = (
@@ -578,7 +600,7 @@ impl PDBFormat {
                 "secondary structure record contains invalid numbers: '{}'",
                 lossy(line)
             );
-            return Ok(());
+            return Ok(None);
         };
         let inscode_start = line[start + 9] as char;
         let inscode_end = line[end + 9] as char;
@@ -597,8 +619,20 @@ impl PDBFormat {
             insertion_code: inscode_end,
         };
 
-        self.secinfo.insert(start, (end, "extended"));
-        Ok(())
+        Ok(Some((start, (end, "extended"))))
+    }
+
+    /// Parses `line` if it is a HELIX, SHEET or TURN record.
+    fn parse_secinfo(
+        record: &Record,
+        line: &[u8],
+    ) -> FormatResult<Option<(FullResidueId, SecondaryStructure)>> {
+        match record {
+            Record::HELIX => Self::parse_helix(line),
+            Record::SHEET => Self::parse_secondary(line, 17, 28),
+            Record::TURN => Self::parse_secondary(line, 15, 26),
+            _ => Ok(None),
+        }
     }
 
     fn chain_ended(&mut self, frame: &mut Frame) {
@@ -611,8 +645,24 @@ impl PDBFormat {
         }
     }
 
-    const END_RECORD: &[u8] = b"END";
-    const ENDMDL_RECORD: &[u8] = b"ENDMDL";
+    /// Returns whether the frame ends at the ENDMDL record that was just read.
+    ///
+    /// It does not if the next record is an END, as that one ends it then. Any
+    /// repeated ENDMDL records in between are ignored.
+    fn is_end_of_frame(reader: &mut TextFile) -> FormatResult<bool> {
+        let mut buf = Vec::new();
+        let mut bytes = 0;
+        let next = loop {
+            buf.clear();
+            bytes += reader.read_until(b'\n', &mut buf)?;
+            match get_record(&buf) {
+                Record::ENDMDL => {}
+                record => break record,
+            }
+        };
+        reader.seek_relative(-(i64::try_from(bytes).expect("failed to convert bytes offset")))?;
+        Ok(next != Record::END)
+    }
 
     fn link_standard_residue_bonds(frame: &mut Frame) {
         let mut link_previous_peptide = false;
@@ -872,14 +922,18 @@ impl Codec for PDBFormat {
     fn read_next(&mut self, reader: &mut TextFile) -> FormatResult<Frame> {
         self.residues.clear();
         self.atom_offsets.clear();
+        self.current_secinfo = None;
 
         let mut frame = Frame::new();
         let mut buf = Vec::new();
 
         let mut got_end = false;
+        // whether there is something that an ENDMDL can end
+        let mut in_model = false;
         while !got_end && reader.read_until(b'\n', &mut buf)? > 0 {
             let line = buf.as_slice();
             let record = get_record(line);
+            in_model |= matches!(record, Record::MODEL | Record::ATOM | Record::HETATM);
 
             match record {
                 Record::HEADER => {
@@ -919,30 +973,23 @@ impl Codec for PDBFormat {
                     frame.properties.insert("name", new_title);
                 }
                 Record::CRYST1 => PDBFormat::parse_cryst1(&mut frame, line)?,
-                Record::ATOM => self.parse_atom(&mut frame, line, false)?,
-                Record::HETATM => self.parse_atom(&mut frame, line, true)?,
+                Record::ATOM => {
+                    self.parse_atom(&mut frame, line, reader.stream_position()?, false)?
+                }
+                Record::HETATM => {
+                    self.parse_atom(&mut frame, line, reader.stream_position()?, true)?
+                }
                 Record::CONECT => self.parse_conect(&mut frame, line)?,
                 Record::MODEL => self.models += 1,
+                // `forward` already warned about the ones that are ignored
                 Record::ENDMDL => {
-                    // look one line ahead to see if the next Record is an `END`
-                    let mut peek_buf = Vec::new();
-                    let bytes = reader.read_until(b'\n', &mut peek_buf)?;
-                    if bytes > 0 {
-                        reader.seek_relative(
-                            -(i64::try_from(bytes).expect("failed to convert bytes offset")),
-                        )?;
-                        if get_record(&peek_buf) == Record::END {
-                            // If that is the case then wait for the next Record
-                            buf.clear();
-                            continue;
-                        }
-                    }
-                    // Else we have read a frame
-                    got_end = true;
+                    got_end = in_model && Self::is_end_of_frame(reader)?;
+                    in_model = false;
                 }
-                Record::HELIX => self.parse_helix(line)?,
-                Record::SHEET => self.parse_secondary(line, 17, 28)?,
-                Record::TURN => self.parse_secondary(line, 15, 26)?,
+                Record::HELIX | Record::SHEET | Record::TURN => {
+                    // `forward` already stored it, this only reports errors
+                    Self::parse_secinfo(&record, line)?;
+                }
                 Record::TER => {
                     if line.len() >= 12 {
                         let ter_serial = decode_hybrid36(5, &line[6..11])
@@ -975,43 +1022,51 @@ impl Codec for PDBFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
+    fn forward(&mut self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut buf = Vec::new();
         let start = reader.stream_position()?;
         // the first frame does not need any atoms, but the records after the
         // last model (CONECT, MASTER, ...) are not a frame of their own
         let mut is_frame = start == 0;
         let mut empty_end = None;
+        // the same as in `read_next`
+        let mut in_model = false;
 
         while reader.read_until(b'\n', &mut buf)? > 0 {
-            if !is_frame
-                && matches!(
-                    get_record(&buf),
-                    Record::MODEL | Record::ATOM | Record::HETATM
-                )
-            {
+            let record = get_record(&buf);
+            // an invalid record is an error of the frame it is in, so leave
+            // that to `read_next`
+            if let Ok(Some((start, secondary))) = Self::parse_secinfo(&record, &buf) {
+                let position = reader.stream_position()?;
+                self.secinfo
+                    .entry(start)
+                    .or_default()
+                    .insert(position, secondary);
+            }
+
+            if matches!(record, Record::MODEL | Record::ATOM | Record::HETATM) {
                 if let Some(end) = empty_end {
                     // there are more frames, so keep the empty one before them
                     reader.seek(SeekFrom::Start(end))?;
                     return Ok(Some(end));
                 }
                 is_frame = true;
+                in_model = true;
             }
 
-            if buf.starts_with(Self::ENDMDL_RECORD) {
-                let mut next_buf = Vec::new();
-                let bytes = reader.read_until(b'\n', &mut next_buf)?;
-
-                reader.seek_relative(
-                    -(i64::try_from(bytes).expect("failed to convert bytes offset")),
-                )?;
-                if next_buf.trim_ascii().starts_with(Self::END_RECORD) {
-                    buf.clear();
-                    continue;
+            let is_end = match record {
+                Record::ENDMDL if !in_model => {
+                    warn!("ignoring an ENDMDL record without a model before it");
+                    false
                 }
-            }
-
-            if buf.starts_with(Self::END_RECORD) {
+                Record::ENDMDL => {
+                    in_model = false;
+                    Self::is_end_of_frame(reader)?
+                }
+                Record::END => true,
+                _ => false,
+            };
+            if is_end {
                 let end = reader.stream_position()?;
                 if is_frame {
                     return Ok(Some(end));
@@ -2578,6 +2633,110 @@ END
         assert_eq!(
             frame_sizes(&format!("{model}END\nEND\n{model}END\n")),
             [atoms, 0, atoms]
+        );
+    }
+
+    #[test]
+    fn repeated_endmdl() {
+        let model = format!("MODEL        1\n{ATOMS}ENDMDL\n");
+        let atoms = frame_sizes(&model)[0];
+
+        for repeated in [
+            format!("{model}ENDMDL\n{model}END\n"),
+            format!("{model}ENDMDL\nENDMDL\n{model}END\n"),
+            format!("{model}ENDMDL\nEND\n{model}END\n"),
+            format!("{model}\nENDMDL\n{model}END\n"),
+            format!("{model}{model}ENDMDL\n"),
+            format!("{model}{model}ENDMDL\nEND\n"),
+            format!("ENDMDL\n{model}{model}END\n"),
+            // without MODEL, an ENDMDL after atoms still ends a frame
+            format!("{ATOMS}ENDMDL\nENDMDL\n{ATOMS}ENDMDL\n"),
+        ] {
+            assert_eq!(frame_sizes(&repeated), [atoms, atoms], "{repeated}");
+        }
+
+        // an empty model is a frame, but only once
+        assert_eq!(
+            frame_sizes(&format!(
+                "{model}MODEL        2\nENDMDL\nENDMDL\n{model}END\n"
+            )),
+            [atoms, 0, atoms]
+        );
+        // this is not an END record
+        assert_eq!(
+            frame_sizes(&format!("{model} END\n{model}END\n")),
+            [atoms, atoms]
+        );
+    }
+
+    /// The secondary structure of the residues in each frame of `content`,
+    /// which has to be the same for all the ways to read the frames.
+    fn secondary_structures(content: &str) -> Vec<Vec<Option<String>>> {
+        let file = Builder::new().suffix(".pdb").tempfile().unwrap();
+        std::fs::write(file.path(), content).unwrap();
+        let open = || TrajectoryReader::open(file.path()).unwrap();
+        let get = |frame: Frame| -> Vec<_> {
+            let residues = frame.topology().residues().iter();
+            residues
+                .map(|residue| {
+                    let value = residue.properties.get("secondary_structure")?;
+                    Some(value.expect_str().to_string())
+                })
+                .collect()
+        };
+
+        let in_order: Vec<_> = open().map(|frame| get(frame.unwrap())).collect();
+
+        let mut reader = open();
+        for index in (0..in_order.len()).rev() {
+            // the first frame that a reader reads, and one after later frames
+            assert_eq!(get(open().read_at(index).unwrap()), in_order[index]);
+            assert_eq!(get(reader.read_at(index).unwrap()), in_order[index]);
+        }
+        in_order
+    }
+
+    #[test]
+    fn secondary_structure_does_not_depend_on_the_order_of_reading() {
+        const HELIX: &str =
+            "HELIX    1   1 ALA A    1  ALA A    2  1                                   2\n";
+        const SHEET: &str = "SHEET    1   A 2 ALA A   1  ALA A   2  0\n";
+        const RESIDUES: &str = "\
+ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00  0.00           C
+ATOM      2  CA  ALA A   2       4.000   5.000   6.000  1.00  0.00           C
+ATOM      3  CA  ALA A   3       7.000   8.000   9.000  1.00  0.00           C
+";
+        let helix = Some("right-handed alpha helix".to_string());
+        let sheet = Some("extended".to_string());
+        let in_helix = vec![helix.clone(), helix.clone(), None];
+        let in_sheet = vec![sheet.clone(), sheet, None];
+        let model = format!("MODEL        1\n{RESIDUES}ENDMDL\n");
+
+        // the records before the first model are for all the models
+        assert_eq!(
+            secondary_structures(&format!("{HELIX}{model}{model}{model}END\n")),
+            [in_helix.clone(), in_helix.clone(), in_helix.clone()]
+        );
+        // they only count from where they are in the file
+        assert_eq!(
+            secondary_structures(&format!(
+                "{RESIDUES}END\n{HELIX}{RESIDUES}END\n{RESIDUES}END\n{SHEET}{RESIDUES}END\n"
+            )),
+            [vec![None; 3], in_helix.clone(), in_helix.clone(), in_sheet]
+        );
+        // and are only read once when the empty frame before them is kept
+        assert_eq!(
+            secondary_structures(&format!("{model}END\nEND\n{HELIX}{model}END\n")),
+            [vec![None; 3], vec![], in_helix]
+        );
+
+        // a helix with an end that is not in the file stops with its frame
+        let no_end = HELIX.replace("ALA A    2", "ALA A    9");
+        let first = format!("{RESIDUES}END\n");
+        let second = first.replace("ALA A   1", "ALA A   4");
+        assert_eq!(
+            secondary_structures(&format!("{no_end}{first}{second}")),
+            [vec![helix.clone(), helix.clone(), helix], vec![None; 3]]
         );
     }
 }
