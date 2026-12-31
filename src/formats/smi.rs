@@ -220,11 +220,13 @@ impl SMIFormat {
     }
 
     /// Returns the value of `property` if it is a number without a fractional
-    /// part, and not 0.
+    /// part, or a string with one, and not 0. The reader stores the class of an
+    /// atom as a string.
     fn integer_property(property: &Property) -> Option<i64> {
         match *property {
             Property::Integer(value) => Some(value).filter(|&value| value != 0),
             Property::Double(value) => Self::as_integer(value).map(i64::from),
+            Property::String(ref value) => value.parse().ok().filter(|&value| value != 0),
             _ => None,
         }
     }
@@ -1389,5 +1391,27 @@ C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
             .unwrap();
         assert_eq!(read[0].charge, 1.0);
         assert_eq!(read[0].properties["smiles_class"].expect_str(), "2");
+    }
+
+    /// Reads `smiles`, and returns what the writer makes of it.
+    fn rewrite(smiles: &str) -> String {
+        let mut frame = read_smiles(smiles).unwrap();
+        write_smiles(&mut frame).unwrap()
+    }
+
+    fn write_smiles(frame: &mut Frame) -> crate::Result<String> {
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = TrajectoryWriter::create(file.path()).unwrap();
+        writer.write(frame)?;
+        writer.finish()?;
+        let contents = std::fs::read_to_string(file.path()).unwrap();
+        Ok(contents.trim_end().to_string())
+    }
+
+    #[test]
+    fn write_the_class_of_a_file() {
+        for smiles in ["[CH4:1]", "C[NH3+:2]", "[13CH3:12]O"] {
+            assert_eq!(rewrite(smiles), smiles);
+        }
     }
 }
