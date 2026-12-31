@@ -645,8 +645,24 @@ impl PDBFormat {
         }
     }
 
-    const END_RECORD: &[u8] = b"END";
-    const ENDMDL_RECORD: &[u8] = b"ENDMDL";
+    /// Returns whether the frame ends at the ENDMDL record that was just read.
+    ///
+    /// It does not if the next record is an END, as that one ends it then. Any
+    /// repeated ENDMDL records in between are ignored.
+    fn is_end_of_frame(reader: &mut TextFile) -> FormatResult<bool> {
+        let mut buf = Vec::new();
+        let mut bytes = 0;
+        let next = loop {
+            buf.clear();
+            bytes += reader.read_until(b'\n', &mut buf)?;
+            match get_record(&buf) {
+                Record::ENDMDL => {}
+                record => break record,
+            }
+        };
+        reader.seek_relative(-(i64::try_from(bytes).expect("failed to convert bytes offset")))?;
+        Ok(next != Record::END)
+    }
 
     fn link_standard_residue_bonds(frame: &mut Frame) {
         let mut link_previous_peptide = false;
@@ -912,9 +928,12 @@ impl Codec for PDBFormat {
         let mut buf = Vec::new();
 
         let mut got_end = false;
+        // whether there is something that an ENDMDL can end
+        let mut in_model = false;
         while !got_end && reader.read_until(b'\n', &mut buf)? > 0 {
             let line = buf.as_slice();
             let record = get_record(line);
+            in_model |= matches!(record, Record::MODEL | Record::ATOM | Record::HETATM);
 
             match record {
                 Record::HEADER => {
@@ -962,22 +981,10 @@ impl Codec for PDBFormat {
                 }
                 Record::CONECT => self.parse_conect(&mut frame, line)?,
                 Record::MODEL => self.models += 1,
+                // `forward` already warned about the ones that are ignored
                 Record::ENDMDL => {
-                    // look one line ahead to see if the next Record is an `END`
-                    let mut peek_buf = Vec::new();
-                    let bytes = reader.read_until(b'\n', &mut peek_buf)?;
-                    if bytes > 0 {
-                        reader.seek_relative(
-                            -(i64::try_from(bytes).expect("failed to convert bytes offset")),
-                        )?;
-                        if get_record(&peek_buf) == Record::END {
-                            // If that is the case then wait for the next Record
-                            buf.clear();
-                            continue;
-                        }
-                    }
-                    // Else we have read a frame
-                    got_end = true;
+                    got_end = in_model && Self::is_end_of_frame(reader)?;
+                    in_model = false;
                 }
                 Record::HELIX | Record::SHEET | Record::TURN => {
                     // `forward` already stored it, this only reports errors
@@ -1022,6 +1029,8 @@ impl Codec for PDBFormat {
         // last model (CONECT, MASTER, ...) are not a frame of their own
         let mut is_frame = start == 0;
         let mut empty_end = None;
+        // the same as in `read_next`
+        let mut in_model = false;
 
         while reader.read_until(b'\n', &mut buf)? > 0 {
             let record = get_record(&buf);
@@ -1035,29 +1044,29 @@ impl Codec for PDBFormat {
                     .insert(position, secondary);
             }
 
-            if !is_frame && matches!(record, Record::MODEL | Record::ATOM | Record::HETATM) {
+            if matches!(record, Record::MODEL | Record::ATOM | Record::HETATM) {
                 if let Some(end) = empty_end {
                     // there are more frames, so keep the empty one before them
                     reader.seek(SeekFrom::Start(end))?;
                     return Ok(Some(end));
                 }
                 is_frame = true;
+                in_model = true;
             }
 
-            if buf.starts_with(Self::ENDMDL_RECORD) {
-                let mut next_buf = Vec::new();
-                let bytes = reader.read_until(b'\n', &mut next_buf)?;
-
-                reader.seek_relative(
-                    -(i64::try_from(bytes).expect("failed to convert bytes offset")),
-                )?;
-                if next_buf.trim_ascii().starts_with(Self::END_RECORD) {
-                    buf.clear();
-                    continue;
+            let is_end = match record {
+                Record::ENDMDL if !in_model => {
+                    warn!("ignoring an ENDMDL record without a model before it");
+                    false
                 }
-            }
-
-            if buf.starts_with(Self::END_RECORD) {
+                Record::ENDMDL => {
+                    in_model = false;
+                    Self::is_end_of_frame(reader)?
+                }
+                Record::END => true,
+                _ => false,
+            };
+            if is_end {
                 let end = reader.stream_position()?;
                 if is_frame {
                     return Ok(Some(end));
@@ -2624,6 +2633,39 @@ END
         assert_eq!(
             frame_sizes(&format!("{model}END\nEND\n{model}END\n")),
             [atoms, 0, atoms]
+        );
+    }
+
+    #[test]
+    fn repeated_endmdl() {
+        let model = format!("MODEL        1\n{ATOMS}ENDMDL\n");
+        let atoms = frame_sizes(&model)[0];
+
+        for repeated in [
+            format!("{model}ENDMDL\n{model}END\n"),
+            format!("{model}ENDMDL\nENDMDL\n{model}END\n"),
+            format!("{model}ENDMDL\nEND\n{model}END\n"),
+            format!("{model}\nENDMDL\n{model}END\n"),
+            format!("{model}{model}ENDMDL\n"),
+            format!("{model}{model}ENDMDL\nEND\n"),
+            format!("ENDMDL\n{model}{model}END\n"),
+            // without MODEL, an ENDMDL after atoms still ends a frame
+            format!("{ATOMS}ENDMDL\nENDMDL\n{ATOMS}ENDMDL\n"),
+        ] {
+            assert_eq!(frame_sizes(&repeated), [atoms, atoms], "{repeated}");
+        }
+
+        // an empty model is a frame, but only once
+        assert_eq!(
+            frame_sizes(&format!(
+                "{model}MODEL        2\nENDMDL\nENDMDL\n{model}END\n"
+            )),
+            [atoms, 0, atoms]
+        );
+        // this is not an END record
+        assert_eq!(
+            frame_sizes(&format!("{model} END\n{model}END\n")),
+            [atoms, atoms]
         );
     }
 
