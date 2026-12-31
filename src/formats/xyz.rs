@@ -490,7 +490,7 @@ impl Codec for XYZFormat {
         Ok(frame)
     }
 
-    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
+    fn forward(&mut self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut line = String::new();
 
         let bytes = reader.read_line(&mut line)?;

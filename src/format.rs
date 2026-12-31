@@ -214,7 +214,7 @@ pub(crate) trait Codec {
     /// # Errors
     ///
     /// Returns an error if an I/O or parsing error occurs.
-    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>>;
+    fn forward(&mut self, reader: &mut TextFile) -> FormatResult<Option<u64>>;
 
     /// Writes the next [`Frame`] to `writer`.
     ///
@@ -246,7 +246,7 @@ impl<C: Codec> TextReader<C> {
     ///
     /// This is the one function of the formats that returns an [`Error`], as
     /// only it knows which frame is the invalid one in the file.
-    pub(crate) fn open(path: &Path, kind: FormatKind, codec: C) -> Result<Self> {
+    pub(crate) fn open(path: &Path, kind: FormatKind, mut codec: C) -> Result<Self> {
         let io = |error: io::Error| FormatError::from(error).decode(path, kind, None);
         let file = TrackedFile {
             file: File::open(path).map_err(io)?,

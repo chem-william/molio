@@ -655,7 +655,7 @@ impl Codec for SMIFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
+    fn forward(&mut self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let pos: u64;
 
         let mut line = String::new();

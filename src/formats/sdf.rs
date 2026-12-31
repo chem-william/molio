@@ -328,7 +328,7 @@ impl Codec for SDFFormat {
         Ok(())
     }
 
-    fn forward(&self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
+    fn forward(&mut self, reader: &mut TextFile) -> FormatResult<Option<u64>> {
         let mut buf = Vec::with_capacity(256); // Pre-allocate a reasonable size
 
         // Ignore header lines: molecule name, metadata, and general comment line
