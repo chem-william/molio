@@ -301,10 +301,6 @@ impl SMIFormat {
 
         write!(writer, "{symbol}")?;
 
-        if let Some(smi_class) = smi_class {
-            write!(writer, ":{smi_class}")?;
-        }
-
         let mut is_good_tag = false;
         match chirality.len() {
             0 => is_good_tag = true,
@@ -359,6 +355,11 @@ impl SMIFormat {
             if val.unsigned_abs() != 1 {
                 write!(writer, "{}", val.unsigned_abs())?;
             }
+        }
+
+        // OpenSMILES only allows the class at the end
+        if let Some(smi_class) = smi_class {
+            write!(writer, ":{smi_class}")?;
         }
 
         if needs_brackets {
@@ -1112,7 +1113,7 @@ C1~N(P(#F:1)$B)=O
 C12~N(P(#F:1)$B\2)=O	test
 C12(~N(P(#F:1)$B\2)=O)~I	test
 C12(~N(P(#F:1)$B\2)(=O)~S)~I	test
-[WH5+3].[35Cl-][c:1@H][te@SP3]\[C@@]
+[WH5+3].[35Cl-][c@H:1][te@SP3]\[C@@]
 O.O.O
 ";
         let named_tmpfile = tempfile::Builder::new()
@@ -1361,5 +1362,32 @@ C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
         writer.finish().unwrap();
 
         assert_eq!(std::fs::read_to_string(output.path()).unwrap(), SMILES);
+    }
+
+    #[test]
+    fn write_class_after_the_other_parts_of_an_atom() {
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("N"), [0.0; 3]);
+        frame[0].mass = 15.0;
+        frame[0].charge = 1.0;
+        frame[0].properties.insert("hydrogen_count", 4);
+        frame[0].properties.insert("smiles_class", 2);
+
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = TrajectoryWriter::create(file.path()).unwrap();
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(file.path()).unwrap(),
+            "[15NH4+:2]\n"
+        );
+
+        let read = TrajectoryReader::open(file.path())
+            .unwrap()
+            .read()
+            .unwrap()
+            .unwrap();
+        assert_eq!(read[0].charge, 1.0);
+        assert_eq!(read[0].properties["smiles_class"].expect_str(), "2");
     }
 }
