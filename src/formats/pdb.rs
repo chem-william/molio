@@ -1032,7 +1032,7 @@ impl Codec for PDBFormat {
     }
 
     fn write_next(&mut self, writer: &mut BufWriter<File>, frame: &Frame) -> FormatResult<()> {
-        writeln!(writer, "MODEL {:>4}", self.models + 1)?;
+        writeln!(writer, "MODEL     {:>4}", self.models + 1)?;
 
         let lengths = frame.unit_cell().lengths();
         let angles = frame.unit_cell().angles();
@@ -2263,7 +2263,7 @@ FOO   an unknown record
 
     #[test]
     fn write_file() {
-        const EXPECTED: &str = r"MODEL    1
+        const EXPECTED: &str = r"MODEL        1
 CRYST1   22.000   22.000   22.000  90.00  90.00  90.00 P 1           1
 HETATM    1 A   A        1       1.000   2.000   3.000  1.00  0.00           A
 HETATM    2 B   B        2       1.000   2.000   3.000  1.00  0.00           B
@@ -2272,7 +2272,7 @@ HETATM    4 D            4       1.000   2.000   3.000  1.00  0.00           D
 CONECT    1    2
 CONECT    2    1
 ENDMDL
-MODEL    2
+MODEL        2
 CRYST1   22.000   22.000   22.000  90.00  90.00  90.00 P 1           1
 HETATM    1 A   A        4       1.000   2.000   3.000  1.00  0.00           A
 ATOM      2 B   Bfoo A   3       1.000   2.000   3.000  1.00  0.00           B
