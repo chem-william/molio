@@ -87,6 +87,8 @@ fn main() -> molio::Result<()> {
 
 A frame property is not saved, with a warning, if its name contains both kinds of quote, or if its name or its string value contains a line break.
 
+- SMILES: writing an atom whose symbol is not an element or `*` is an error.
+
 - AMBER: we use [netcdf3](https://docs.rs/netcdf3/latest/netcdf3/), a pure Rust implementation for reading and writing NetCDF-3 files, to read AMBER trajectories. However, due to the way that lib performs, writes to disk won't happen until we hit `finish()`. There are no partial writes.
 
 This also means that we can only read AMBER trajectories based on NetCDF-3 files.

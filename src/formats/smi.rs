@@ -208,6 +208,30 @@ impl SMIFormat {
         children
     }
 
+    /// Returns the symbol of the element of `atom` in the case that SMILES
+    /// needs, as other formats also have symbols like `FE`.
+    fn element_symbol(atom: &Atom) -> FormatResult<Cow<'_, str>> {
+        let symbol = atom.symbol.as_str();
+        if symbol == "*" {
+            return Ok(symbol.into());
+        }
+        if periodic_table::mass(symbol).is_none() {
+            return Err(FormatError::Message(format!(
+                "'{}' is not the symbol of an element, it can not be written in SMILES format",
+                symbol.escape_debug()
+            )));
+        }
+
+        // all of these have one or two ASCII letters
+        let (first, second) = symbol.split_at(1);
+        if first.bytes().all(|c| c.is_ascii_uppercase())
+            && second.bytes().all(|c| c.is_ascii_lowercase())
+        {
+            return Ok(symbol.into());
+        }
+        Ok((first.to_ascii_uppercase() + &second.to_ascii_lowercase()).into())
+    }
+
     /// Returns `Some(int_part)` if `value` has no fractional part;
     /// otherwise returns `None`.
     fn as_integer(value: f64) -> Option<i32> {
@@ -231,9 +255,13 @@ impl SMIFormat {
         }
     }
 
-    fn write_atom_smiles(writer: &mut BufWriter<File>, atom: &Atom) -> FormatResult<()> {
+    /// Writes `atom` with its `symbol` from [`Self::element_symbol`].
+    fn write_atom_smiles(
+        writer: &mut BufWriter<File>,
+        atom: &Atom,
+        mut symbol: Cow<'_, str>,
+    ) -> FormatResult<()> {
         let mut needs_brackets = false;
-        let mut symbol = Cow::Borrowed(atom.symbol.as_str());
 
         // An integer mass is an isotope, unless it is the atomic weight of the
         // element, which is an integer for some radioactive elements.
@@ -515,6 +543,12 @@ impl Codec for SMIFormat {
             return Ok(());
         }
 
+        // before anything is written, as this can fail
+        let symbols = frame
+            .iter()
+            .map(SMIFormat::element_symbol)
+            .collect::<FormatResult<Vec<_>>>()?;
+
         let mut adj_list = vec![Vec::new(); frame.len()];
         for (bond, _) in frame.topology().bonds() {
             adj_list[bond[0]].push(bond[1]);
@@ -572,7 +606,8 @@ impl Codec for SMIFormat {
                     let order = directed(order, previous_atom, current_atom);
                     write!(writer, "{}", bond_symbol(order))?;
                 }
-                SMIFormat::write_atom_smiles(writer, &frame[current_atom])?;
+                let symbol = symbols[current_atom].clone();
+                SMIFormat::write_atom_smiles(writer, &frame[current_atom], symbol)?;
 
                 // We already know all rings in the structure, so the number of potential rings
                 // for the current atom can be printed.
@@ -1413,5 +1448,41 @@ C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
         for smiles in ["[CH4:1]", "C[NH3+:2]", "[13CH3:12]O"] {
             assert_eq!(rewrite(smiles), smiles);
         }
+    }
+
+    #[test]
+    fn write_only_symbols_of_elements() {
+        for (symbol, expected) in [
+            ("C", "C"),
+            ("FE", "[Fe]"),
+            ("zn", "[Zn]"),
+            ("CL", "Cl"),
+            ("*", "[*]"),
+        ] {
+            let mut frame = Frame::new();
+            frame.add_atom(Atom::new(symbol), [0.0; 3]);
+            assert_eq!(write_smiles(&mut frame).unwrap(), expected);
+            assert_eq!(rewrite(expected), expected);
+        }
+
+        let file = tempfile::Builder::new().suffix(".smi").tempfile().unwrap();
+        let mut writer = TrajectoryWriter::create(file.path()).unwrap();
+        for symbol in ["", "X", "D", "HOP32", "C1", "C]", "C\n"] {
+            let mut frame = Frame::new();
+            frame.add_atom(Atom::new("C"), [0.0; 3]);
+            frame.add_atom(Atom::new(symbol), [0.0; 3]);
+            let error = writer.write(&frame).unwrap_err();
+            assert!(
+                error.message().contains("is not the symbol of an element"),
+                "{symbol:?}: {error}"
+            );
+        }
+
+        // nothing of the rejected frames is in the file
+        let mut frame = Frame::new();
+        frame.add_atom(Atom::new("O"), [0.0; 3]);
+        writer.write(&frame).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "O\n");
     }
 }
