@@ -178,13 +178,16 @@ impl SMIFormat {
         ring_atoms
     }
 
-    /// Returns, for each atom, the atoms to write as its continuations, in order.
+    /// Returns, for each atom, the atoms to write as its continuations, in order,
+    /// and its position in the order in which all atoms are written.
     ///
     /// These are the bonds of a depth-first walk. The remaining bonds close
     /// rings, so a neighbor reached first through a ring is not included.
-    fn find_children(adj_list: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    fn find_children(adj_list: &[Vec<usize>]) -> (Vec<Vec<usize>>, Vec<usize>) {
         let mut children = vec![Vec::new(); adj_list.len()];
         let mut visited = vec![false; adj_list.len()];
+        let mut positions = vec![0; adj_list.len()];
+        let mut count = 0;
 
         for start in 0..adj_list.len() {
             if visited[start] {
@@ -196,6 +199,8 @@ impl SMIFormat {
                     continue;
                 }
                 visited[current] = true;
+                positions[current] = count;
+                count += 1;
                 if current != previous {
                     children[previous].push(current);
                 }
@@ -205,7 +210,119 @@ impl SMIFormat {
             }
         }
 
-        children
+        (children, positions)
+    }
+
+    /// Returns the chirality tag to write for the atom `current`, or an empty
+    /// string if it has none. Warns if there is one that can not be written.
+    fn written_chirality<'a>(
+        atom: &'a Atom,
+        current: usize,
+        previous: Option<usize>,
+        neighbors: &[usize],
+        children: &[usize],
+        positions: &[usize],
+    ) -> Cow<'a, str> {
+        let chirality = atom
+            .properties
+            .get("chirality")
+            .and_then(Property::as_str)
+            .unwrap_or_default();
+        if chirality.is_empty() {
+            return "".into();
+        }
+        let Some(tag) = SMIFormat::chirality_tag(chirality) else {
+            warn!("invalid chirality tag '{chirality}'");
+            return "".into();
+        };
+
+        // The rings come before the children. The ones that start at this atom
+        // are first, numbered in the order in which they are closed.
+        let is_ring = |atom: &&usize| Some(**atom) != previous && !children.contains(atom);
+        let mut rings: Vec<usize> = neighbors.iter().filter(is_ring).copied().collect();
+        rings.sort_by_key(|&atom| {
+            let starts_here = positions[atom] > positions[current];
+            (
+                !starts_here,
+                if starts_here { positions[atom] } else { atom },
+            )
+        });
+
+        let after = rings.into_iter().chain(children.iter().copied());
+        let has_hydrogen = SMIFormat::has_hydrogen(atom);
+        match SMIFormat::reorder_chirality(&tag, current, has_hydrogen, previous, after) {
+            Some(reordered) if reordered == tag => tag,
+            Some(reordered) => reordered.to_string().into(),
+            None => {
+                warn!("the chirality '{chirality}' can not be written for this order of the atoms");
+                "".into()
+            }
+        }
+    }
+
+    /// Returns `true` if `atom` has hydrogens that are not atoms of the frame.
+    fn has_hydrogen(atom: &Atom) -> bool {
+        let count = atom.properties.get("hydrogen_count");
+        count
+            .and_then(SMIFormat::integer_property)
+            .is_some_and(|count| count > 0)
+    }
+
+    /// Converts the `chirality` of the atom `center` between two orders of its
+    /// neighbors: the one of a SMILES, given in `before` and `after`, and the
+    /// one of their indexes, which is the order for the property of the atom.
+    ///
+    /// In a SMILES, the implicit hydrogen (or lone pair) of the atom comes
+    /// between `before`, the atom in front of it if any, and `after`. In the
+    /// order of the indexes, it has the index of the atom itself.
+    ///
+    /// Returns `None` if there is no chirality in the other order that we know.
+    fn reorder_chirality(
+        chirality: &str,
+        center: usize,
+        has_hydrogen: bool,
+        before: Option<usize>,
+        after: impl Iterator<Item = usize>,
+    ) -> Option<&str> {
+        let mut order: Vec<usize> = before.into_iter().chain([center]).chain(after).collect();
+        let neighbors = order.len() - 1;
+        if neighbors < 3 {
+            return Some(chirality);
+        }
+        if neighbors > 3 && !has_hydrogen {
+            order.retain(|&index| index != center);
+        }
+
+        // swapping two neighbors gives the mirror image
+        let swaps: usize = (0..order.len())
+            .map(|i| order[i..].iter().filter(|&&j| j < order[i]).count())
+            .sum();
+        match chirality {
+            _ if swaps == 0 => Some(chirality),
+            "@" | "@@" if swaps % 2 == 0 => Some(chirality),
+            "@" => Some("@@"),
+            "@@" => Some("@"),
+            _ => None,
+        }
+    }
+
+    /// Returns the SMILES of a `chirality` property, which is either written
+    /// like in a SMILES (`@`, `@@`, `@SP1`), or like in chemfiles (`CCW`, `CW`,
+    /// `CCW SP1`). Returns `None` if it is not valid.
+    fn chirality_tag(chirality: &str) -> Option<Cow<'_, str>> {
+        match chirality {
+            "@" | "CCW" => return Some("@".into()),
+            "@@" | "CW" => return Some("@@".into()),
+            _ => {}
+        }
+        let class = chirality
+            .strip_prefix("CCW ")
+            .or_else(|| chirality.strip_prefix('@'))?;
+        let (name, number) = class.split_at_checked(2)?;
+        let is_valid = SMIFormat::is_chirality_tag(name)
+            && matches!(number.len(), 1 | 2)
+            && number.bytes().all(|c| c.is_ascii_digit());
+        is_valid.then(|| format!("@{class}").into())
     }
 
     /// Returns the symbol of the element of `atom` in the case that SMILES
@@ -255,11 +372,13 @@ impl SMIFormat {
         }
     }
 
-    /// Writes `atom` with its `symbol` from [`Self::element_symbol`].
+    /// Writes `atom` with its `symbol` from [`Self::element_symbol`]. The
+    /// `chirality` is a tag for the order in which its neighbors are written.
     fn write_atom_smiles(
         writer: &mut BufWriter<File>,
         atom: &Atom,
         mut symbol: Cow<'_, str>,
+        chirality: &str,
     ) -> FormatResult<()> {
         let mut needs_brackets = false;
 
@@ -272,14 +391,11 @@ impl SMIFormat {
         }
 
         // If any of these values are set / not a default value
-        let chirality = atom
+        needs_brackets |= atom
             .properties
             .get("chirality")
             .and_then(Property::as_str)
-            .unwrap_or_default();
-        if !chirality.is_empty() {
-            needs_brackets = true;
-        }
+            .is_some_and(|value| !value.is_empty());
 
         let non_negative = |name: &str| {
             let value = atom
@@ -331,40 +447,7 @@ impl SMIFormat {
 
         write!(writer, "{symbol}")?;
 
-        let mut is_good_tag = false;
-        match chirality.len() {
-            0 => is_good_tag = true,
-            2 if chirality == "CW" => {
-                is_good_tag = true;
-                write!(writer, "@@")?;
-            }
-            3 if chirality == "CCW" => {
-                is_good_tag = true;
-                write!(writer, "@")?;
-            }
-            7 if chirality.starts_with("CC")
-                && SMIFormat::is_chirality_tag(&chirality[4..6])
-                && chirality.as_bytes().get(6).is_some_and(u8::is_ascii_digit) =>
-            {
-                is_good_tag = true;
-                write!(writer, "@{}", &chirality[4..])?;
-            }
-            8 if chirality.starts_with("CCW")
-                && SMIFormat::is_chirality_tag(&chirality[4..6])
-                && chirality
-                    .as_bytes()
-                    .get(6..8)
-                    .is_some_and(|b| b[0].is_ascii_digit() && b[1].is_ascii_digit()) =>
-            {
-                is_good_tag = true;
-                write!(writer, "@{}", &chirality[4..])?;
-            }
-            _ => {}
-        }
-
-        if !is_good_tag {
-            warn!("invalid chirality tag '{chirality}'");
-        }
+        write!(writer, "{chirality}")?;
 
         if let Some(val) = explicit_h {
             if val == 1 {
@@ -504,9 +587,19 @@ impl Codec for SMIFormat {
                 }
 
                 if let Some(configuration) = configuration {
-                    new_atom
-                        .properties
-                        .insert("chirality", configuration.to_string());
+                    let chirality = configuration.to_string();
+                    let has_hydrogen = SMIFormat::has_hydrogen(&new_atom);
+                    // `yowl` gives the neighbors in the order of the SMILES
+                    let mut after = yowl_atom.bonds.iter().map(|bond| bond.tid);
+                    let before = if has_parent { after.next() } else { None };
+                    match SMIFormat::reorder_chirality(&chirality, i, has_hydrogen, before, after) {
+                        Some(chirality) => {
+                            new_atom.properties.insert("chirality", chirality);
+                        }
+                        None => warn!(
+                            "ignoring the chirality '{chirality}' of atom {i} in '{smiles}', this is not supported for its ring bonds"
+                        ),
+                    }
                 }
             }
             residues
@@ -556,7 +649,7 @@ impl Codec for SMIFormat {
         }
 
         let ring_atoms = SMIFormat::find_rings(&adj_list);
-        let children = SMIFormat::find_children(&adj_list);
+        let (children, positions) = SMIFormat::find_children(&adj_list);
         let mut written = vec![false; frame.len()];
 
         let mut ring_stack: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -606,8 +699,17 @@ impl Codec for SMIFormat {
                     let order = directed(order, previous_atom, current_atom);
                     write!(writer, "{}", bond_symbol(order))?;
                 }
+                let atom = &frame[current_atom];
+                let chirality = SMIFormat::written_chirality(
+                    atom,
+                    current_atom,
+                    (current_atom != previous_atom).then_some(previous_atom),
+                    current_atom_bonds,
+                    &children[current_atom],
+                    &positions,
+                );
                 let symbol = symbols[current_atom].clone();
-                SMIFormat::write_atom_smiles(writer, &frame[current_atom], symbol)?;
+                SMIFormat::write_atom_smiles(writer, atom, symbol, &chirality)?;
 
                 // We already know all rings in the structure, so the number of potential rings
                 // for the current atom can be printed.
@@ -1083,7 +1185,7 @@ mod tests {
     }
 
     #[test]
-    fn chirality_is_the_one_in_the_smiles() {
+    fn chirality_follows_the_order_of_the_atoms() {
         for (smiles, atom, chirality) in [
             ("C[C@H](F)Cl", 1, "@"),
             ("C[C@@H](F)Cl", 1, "@@"),
@@ -1096,7 +1198,11 @@ mod tests {
             ("[Co@SP1H](F)(Cl)Br", 0, "@SP1"),
             ("CC.[C@H](F)(Cl)Br", 2, "@"),
             ("C(.[C@H](F)(Cl)Br)C", 1, "@"),
-            ("C1.[C@H]1(F)Cl", 1, "@"),
+            // the neighbors in the order of their indexes, which for a ring
+            // is not always the one in the SMILES
+            ("C1.[C@H]1(F)Cl", 1, "@@"),
+            ("O[C@H]1CCCCN1", 1, "@@"),
+            ("O[C@]1(F)CCCCN1", 1, "@"),
         ] {
             let frame = read_smiles(smiles).unwrap();
             assert_eq!(
@@ -1447,6 +1553,54 @@ C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
     fn write_the_class_of_a_file() {
         for smiles in ["[CH4:1]", "C[NH3+:2]", "[13CH3:12]O"] {
             assert_eq!(rewrite(smiles), smiles);
+        }
+    }
+
+    #[test]
+    fn write_chirality_and_class() {
+        for smiles in [
+            "C[C@H](F)Cl",
+            "C[C@@H:7]([NH3+:2])Cl",
+            "[C@H](F)(Cl)Br",
+            "C[S@](=O)CC",
+            "[S@](C)(=O)CC",
+            "O[C@H]1CCCC[C@@H]1N",
+            "S[As@TB15](F)(Cl)(Br)N",
+        ] {
+            assert_eq!(rewrite(smiles), smiles);
+        }
+
+        // these are written with the neighbors of an atom in another order,
+        // checked with RDKit to be the same molecule
+        for (smiles, expected) in [
+            ("C1.[C@H]1(F)Cl", "C[C@@H](F)Cl"),
+            (
+                "F[C@]12C[C@H]([C@](CC2)(C)O)CC1",
+                "F[C@@]12C[C@H]([C@](CC1)(C)O)CC2",
+            ),
+        ] {
+            assert_eq!(rewrite(smiles), expected);
+        }
+
+        // only `@` and `@@` can be changed to another order
+        assert_eq!(rewrite("C1.[Pt@SP1]1(F)(Cl)Br"), "C[Pt@SP1](F)(Cl)Br");
+        assert_eq!(rewrite("[Pt@SP1]1(F)(Cl)OC1"), "[Pt]1(F)(Cl)OC1");
+    }
+
+    #[test]
+    fn chirality_of_chemfiles() {
+        for (chirality, expected) in [
+            ("CCW", "C[C@](F)(Cl)Br"),
+            ("CW", "C[C@@](F)(Cl)Br"),
+            ("CCW SP2", "C[C@SP2](F)(Cl)Br"),
+            ("CCW OH12", "C[C@OH12](F)(Cl)Br"),
+            ("CCW OH123", "C[C](F)(Cl)Br"),
+            ("CCW \u{e9}1", "C[C](F)(Cl)Br"),
+            ("@\u{e9}", "C[C](F)(Cl)Br"),
+        ] {
+            let mut frame = read_smiles("C[C](F)(Cl)Br").unwrap();
+            frame[1].properties.insert("chirality", chirality);
+            assert_eq!(write_smiles(&mut frame).unwrap(), expected, "{chirality}");
         }
     }
 
