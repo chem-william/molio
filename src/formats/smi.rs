@@ -361,13 +361,13 @@ impl SMIFormat {
     }
 
     /// Returns the value of `property` if it is a number without a fractional
-    /// part, or a string with one, and not 0. The reader stores the class of an
-    /// atom as a string.
+    /// part, or a string with one. The reader stores the class of an atom as a
+    /// string.
     fn integer_property(property: &Property) -> Option<i64> {
         match *property {
-            Property::Integer(value) => Some(value).filter(|&value| value != 0),
-            Property::Double(value) => Self::as_integer(value).map(i64::from),
-            Property::String(ref value) => value.parse().ok().filter(|&value| value != 0),
+            Property::Integer(value) => Some(value),
+            Property::Double(value) => (value.fract() == 0.0).then_some(value as i64),
+            Property::String(ref value) => value.parse().ok(),
             _ => None,
         }
     }
@@ -408,7 +408,10 @@ impl SMIFormat {
             }
             Some(value)
         };
-        let smi_class = non_negative("smiles_class");
+        // 0 is the same as no class
+        let smi_class = non_negative("smiles_class").filter(|&class| class != 0);
+        // With 0 hydrogens the atom still needs brackets, as it would get
+        // implicit hydrogens without them.
         let explicit_h = non_negative("hydrogen_count");
         needs_brackets |= smi_class.is_some() || explicit_h.is_some();
 
@@ -450,10 +453,10 @@ impl SMIFormat {
         write!(writer, "{chirality}")?;
 
         if let Some(val) = explicit_h {
-            if val == 1 {
-                write!(writer, "H")?;
-            } else {
-                write!(writer, "H{val}")?;
+            match val {
+                0 => {}
+                1 => write!(writer, "H")?,
+                _ => write!(writer, "H{val}")?,
             }
         }
 
@@ -572,11 +575,11 @@ impl Codec for SMIFormat {
                     new_atom.mass = f64::from(isotope);
                 }
 
-                if let Some(hcount) = hcount {
-                    new_atom
-                        .properties
-                        .insert("hydrogen_count", i64::from(u8::from(&hcount)));
-                }
+                // an atom in brackets has no implicit hydrogens
+                let hcount = hcount.map_or(0, |hcount| u8::from(&hcount));
+                new_atom
+                    .properties
+                    .insert("hydrogen_count", i64::from(hcount));
 
                 if let Some(charge) = charge {
                     new_atom.charge = f64::from(i8::from(charge));
@@ -1638,5 +1641,29 @@ C1(CC(C1)(F)Cl)(O)CC(N)C.C(F)(Cl)Br
         writer.write(&frame).unwrap();
         writer.finish().unwrap();
         assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "O\n");
+    }
+
+    #[test]
+    fn brackets_without_hydrogens() {
+        for (smiles, expected) in [
+            // without the brackets, these would get implicit hydrogens:
+            // methane, propane and hydrogen peroxide
+            ("[C]", "[C]"),
+            ("[CH0]", "[C]"),
+            ("C[C]C", "C[C]C"),
+            ("[O][O]", "[O][O]"),
+            // the nitrogen of pyridine has no hydrogen, with or without them
+            ("c1cc[n]cc1", "c1cc[n]cc1"),
+            // the charge already needs brackets
+            ("[Na+].[Cl-]", "[Na+].[Cl-]"),
+            // no brackets are added
+            ("CC", "CC"),
+        ] {
+            assert_eq!(rewrite(smiles), expected);
+        }
+
+        let frame = read_smiles("[C]C").unwrap();
+        assert_eq!(frame[0].properties["hydrogen_count"].expect_integer(), 0);
+        assert_eq!(frame[1].properties.get("hydrogen_count"), None);
     }
 }
